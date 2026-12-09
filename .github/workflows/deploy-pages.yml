@@ -48,8 +48,6 @@ jobs:
         id: pages_cfg
         continue-on-error: true
         uses: actions/configure-pages@v5
-        with:
-          enablement: true
 
       - name: Upload Pages Artifact
         if: steps.pages_cfg.outcome == 'success'
