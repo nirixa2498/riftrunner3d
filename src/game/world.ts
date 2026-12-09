@@ -1071,24 +1071,34 @@ export class WorldManager {
       const safeH = Math.max(1, height);
       const pixelRatio = this.renderer.getPixelRatio();
 
-      // Hardware-safe MSAA WebGLRenderTarget so Ultra-HD bloom retains razor-clean edges
+      // Hardware-safe MSAA WebGLRenderTarget (guarded for Android GPUs without HalfFloat renderbuffer support)
       let composer: EffectComposer;
       try {
+        const isWebGL2 = Boolean(this.renderer.capabilities?.isWebGL2);
+        const hasFloatColorBuffer =
+          this.renderer.extensions.has('EXT_color_buffer_float') ||
+          this.renderer.extensions.has('EXT_color_buffer_half_float');
         const maxSamples = this.renderer.capabilities?.maxSamples ?? 0;
         const targetSamples =
-          maxSamples > 0
+          isWebGL2 && hasFloatColorBuffer && maxSamples > 0
             ? Math.min(maxSamples, quality === 'high' ? 4 : 2)
             : 0;
-        const rt = new THREE.WebGLRenderTarget(
-          Math.max(1, Math.floor(safeW * pixelRatio)),
-          Math.max(1, Math.floor(safeH * pixelRatio)),
-          {
-            type: THREE.HalfFloatType,
-            samples: targetSamples,
-          }
-        );
-        this.composerTarget = rt;
-        composer = new EffectComposer(this.renderer, rt);
+
+        if (isWebGL2 && hasFloatColorBuffer) {
+          const rt = new THREE.WebGLRenderTarget(
+            Math.max(1, Math.floor(safeW * pixelRatio)),
+            Math.max(1, Math.floor(safeH * pixelRatio)),
+            {
+              type: THREE.HalfFloatType,
+              samples: targetSamples,
+            }
+          );
+          this.composerTarget = rt;
+          composer = new EffectComposer(this.renderer, rt);
+        } else {
+          this.composerTarget = null;
+          composer = new EffectComposer(this.renderer);
+        }
       } catch {
         this.composerTarget = null;
         composer = new EffectComposer(this.renderer);
