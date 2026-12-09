@@ -1,0 +1,631 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useEffect, useRef } from 'react';
+import * as THREE from 'three';
+import { HeroCharacter } from '../game/hero';
+import { WorldManager, isSoftwareGl } from '../game/world';
+import { PhysicsEngine, InputState } from '../game/physics';
+import {
+  GameState,
+  LevelConfig,
+  PlayerStats,
+  UserSettings,
+  ArmorCosmetic,
+  SwordCosmetic,
+  BossState,
+  LiveJitterSnapshot,
+} from '../types/game';
+
+interface GameCanvasProps {
+  gameState: GameState;
+  runSessionId: number;
+  reviveToken: number;
+  levelConfig: LevelConfig;
+  initialStats: PlayerStats;
+  settings: UserSettings;
+  selectedArmor: ArmorCosmetic;
+  selectedSword: SwordCosmetic;
+  selectedAuraColor?: string;
+  adaptiveDensityFactor: number;
+  magnetRadius: number;
+  energyRegenRate: number;
+  inputState: InputState;
+  onGoalReached: (finalStats: PlayerStats) => void;
+  onGameOver: (finalStats: PlayerStats) => void;
+  onBossDefeated: (finalStats: PlayerStats) => void;
+  onUpdateStats: (stats: PlayerStats) => void;
+  onBossUpdate?: (boss: BossState | null) => void;
+  onFpsUpdate?: (fps: number) => void;
+  onJitterUpdate?: (snapshot: LiveJitterSnapshot) => void;
+  cycleAtmosphereToken?: number;
+}
+
+interface JitterAccumulator {
+  totalFrames: number;
+  jitterFrames: number;
+  sumFrameMs: number;
+  maxFrameMs: number;
+  optimalFrames: number;
+  fairFrames: number;
+  moderateJitterFrames: number;
+  heavyStallFrames: number;
+  lastRunFrameNow: number;
+}
+
+function createEmptyJitterAcc(): JitterAccumulator {
+  return {
+    totalFrames: 0,
+    jitterFrames: 0,
+    sumFrameMs: 0,
+    maxFrameMs: 0,
+    optimalFrames: 0,
+    fairFrames: 0,
+    moderateJitterFrames: 0,
+    heavyStallFrames: 0,
+    lastRunFrameNow: 0,
+  };
+}
+
+function toJitterSnapshot(acc: JitterAccumulator): LiveJitterSnapshot {
+  const total = acc.totalFrames;
+  const jitterFreq = total > 0 ? Number(((acc.jitterFrames / total) * 100).toFixed(2)) : 0;
+  const avgMs = total > 0 ? Number((acc.sumFrameMs / total).toFixed(2)) : 16.6;
+  return {
+    totalFrames: total,
+    jitterFrames: acc.jitterFrames,
+    jitterFrequencyPct: jitterFreq,
+    avgFrameMs: avgMs,
+    maxFrameMs: Number(acc.maxFrameMs.toFixed(1)),
+    optimalFrames: acc.optimalFrames,
+    fairFrames: acc.fairFrames,
+    moderateJitterFrames: acc.moderateJitterFrames,
+    heavyStallFrames: acc.heavyStallFrames,
+  };
+}
+
+export const GameCanvas: React.FC<GameCanvasProps> = ({
+  gameState,
+  runSessionId,
+  reviveToken,
+  levelConfig,
+  initialStats,
+  settings,
+  selectedArmor,
+  selectedSword,
+  selectedAuraColor,
+  adaptiveDensityFactor,
+  magnetRadius,
+  energyRegenRate,
+  inputState,
+  onGoalReached,
+  onGameOver,
+  onBossDefeated,
+  onUpdateStats,
+  onBossUpdate,
+  onFpsUpdate,
+  onJitterUpdate,
+  cycleAtmosphereToken = 0,
+}) => {
+  const mountRef = useRef<HTMLDivElement>(null);
+
+  // Core references
+  const worldRef = useRef<WorldManager | null>(null);
+  const heroRef = useRef<HeroCharacter | null>(null);
+  const physicsRef = useRef<PhysicsEngine | null>(null);
+
+  // Authoritative simulation stats ref (never overwritten by mid-run React re-renders)
+  const liveStatsRef = useRef<PlayerStats>({ ...initialStats });
+  const runEndedRef = useRef<boolean>(false);
+  const prevHeroXRef = useRef<number>(0);
+  const cameraSwayRollRef = useRef<number>(0);
+
+  // Mutable refs for all props & callbacks to avoid stale closures in tick()
+  const gameStateRef = useRef(gameState);
+  gameStateRef.current = gameState;
+
+  const isTutorialRef = useRef(levelConfig.id === 0);
+  isTutorialRef.current = levelConfig.id === 0;
+
+  const adaptiveDensityRef = useRef(adaptiveDensityFactor);
+  adaptiveDensityRef.current = adaptiveDensityFactor;
+
+  const inputRef = useRef(inputState);
+  inputRef.current = inputState;
+
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+
+  const magnetRadiusRef = useRef(magnetRadius);
+  magnetRadiusRef.current = magnetRadius;
+
+  const energyRegenRef = useRef(energyRegenRate);
+  energyRegenRef.current = energyRegenRate;
+
+  const swordMultRef = useRef(selectedSword.damageMultiplier);
+  swordMultRef.current = selectedSword.damageMultiplier;
+
+  const onGoalReachedRef = useRef(onGoalReached);
+  onGoalReachedRef.current = onGoalReached;
+
+  const onGameOverRef = useRef(onGameOver);
+  onGameOverRef.current = onGameOver;
+
+  const onBossDefeatedRef = useRef(onBossDefeated);
+  onBossDefeatedRef.current = onBossDefeated;
+
+  const onUpdateStatsRef = useRef(onUpdateStats);
+  onUpdateStatsRef.current = onUpdateStats;
+
+  const onBossUpdateRef = useRef(onBossUpdate);
+  onBossUpdateRef.current = onBossUpdate;
+
+  const onFpsUpdateRef = useRef(onFpsUpdate);
+  onFpsUpdateRef.current = onFpsUpdate;
+
+  const onJitterUpdateRef = useRef(onJitterUpdate);
+  onJitterUpdateRef.current = onJitterUpdate;
+
+  const jitterAccRef = useRef<JitterAccumulator>(createEmptyJitterAcc());
+
+  // Initialize Three.js scene once
+  useEffect(() => {
+    if (!mountRef.current) return;
+
+    const canvas = document.createElement('canvas');
+    canvas.className = 'w-full h-full block';
+    mountRef.current.appendChild(canvas);
+
+    const world = new WorldManager(canvas, settingsRef.current.graphicsQuality);
+    worldRef.current = world;
+
+    const hero = new HeroCharacter();
+    hero.applyTextureSharpness(world.getMaxAnisotropy());
+    hero.applyArmorCosmetic(selectedArmor);
+    hero.applySwordCosmetic(selectedSword);
+    hero.applyVanityAura(selectedAuraColor);
+    hero.group.position.set(0, 0.2, 0);
+    world.scene.add(hero.group);
+    heroRef.current = hero;
+
+    const physics = new PhysicsEngine();
+    physics.reset(hero.group.position);
+    physicsRef.current = physics;
+
+    // Generate initial level with adaptive difficulty density factor
+    world.generateLevel(levelConfig, adaptiveDensityRef.current);
+
+    // Safe WebGL context loss listeners
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+      worldRef.current?.setContextLost(true);
+    };
+    const handleContextRestored = () => {
+      if (mountRef.current && worldRef.current) {
+        worldRef.current.setContextLost(false);
+        const w = Math.max(1, mountRef.current.clientWidth || window.innerWidth);
+        const h = Math.max(1, mountRef.current.clientHeight || window.innerHeight);
+        worldRef.current.resize(w, h);
+      }
+    };
+    canvas.addEventListener('webglcontextlost', handleContextLost);
+    canvas.addEventListener('webglcontextrestored', handleContextRestored);
+
+    // Resize handler + ResizeObserver so canvas never mounts at 0x0
+    const handleResize = () => {
+      if (!mountRef.current || !world) return;
+      const width = Math.max(1, mountRef.current.clientWidth || window.innerWidth);
+      const height = Math.max(1, mountRef.current.clientHeight || window.innerHeight);
+      world.resize(width, height);
+    };
+    window.addEventListener('resize', handleResize);
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => handleResize())
+        : null;
+    if (resizeObserver && mountRef.current) {
+      resizeObserver.observe(mountRef.current);
+    }
+    handleResize();
+
+    let frameId = 0;
+    let frameCount = 0;
+    let fpsTimer = performance.now();
+    let hudSyncTimer = performance.now();
+    let lastCoins = -1;
+    let lastCrystals = -1;
+    let lastHp = -1;
+    let lastCombo = -1;
+    let lastSlides = -1;
+    let lastMultVal = 1;
+    let lastShield = false;
+    let lastAtmosphere = '';
+    let lastTutorialStep = -1;
+    let isDisposed = false;
+
+    // Rolling frame-time window for >33ms adaptive particle/shadow auto-adjustment
+    const perfWindowMs: number[] = [];
+    let perfWindowSum = 0;
+    let lastPerfAdjustAt = 0;
+
+    let hasLoggedLoopError = false;
+
+    function afterDraw(cb: () => void) {
+      const gl = world.renderer.getContext() as WebGL2RenderingContext | null;
+      if (
+        !gl ||
+        typeof gl.fenceSync !== 'function' ||
+        (typeof gl.isContextLost === 'function' && gl.isContextLost())
+      ) {
+        frameId = isSoftwareGl ? window.setTimeout(cb, 80) : requestAnimationFrame(cb);
+        return;
+      }
+      try {
+        const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        gl.flush();
+        const poll = () => {
+          if (isDisposed) return;
+          if (typeof gl.isContextLost === 'function' && gl.isContextLost()) {
+            frameId = window.setTimeout(cb, 80);
+            return;
+          }
+          try {
+            const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+            if (state === gl.UNSIGNALED) {
+              frameId = window.setTimeout(poll, 5);
+            } else {
+              if (sync) gl.deleteSync(sync);
+              frameId = isSoftwareGl ? window.setTimeout(cb, 80) : requestAnimationFrame(cb);
+            }
+          } catch {
+            frameId = isSoftwareGl ? window.setTimeout(cb, 80) : requestAnimationFrame(cb);
+          }
+        };
+        frameId = window.setTimeout(poll, 5);
+      } catch {
+        frameId = isSoftwareGl ? window.setTimeout(cb, 80) : requestAnimationFrame(cb);
+      }
+    }
+
+    const clock = new THREE.Clock();
+
+    const tick = () => {
+      if (isDisposed) return;
+
+      try {
+        const now = performance.now();
+        const rawDt = clock.getDelta();
+        const dt = Math.max(0.001, Math.min(Number.isFinite(rawDt) ? rawDt : 0.016, 0.05));
+
+      // FPS + Run Jitter Frequency (>30ms frame time) tracking
+      frameCount++;
+      if (now - fpsTimer >= 500) {
+        const fps = Math.round((frameCount * 1000) / (now - fpsTimer));
+        if (onFpsUpdateRef.current) onFpsUpdateRef.current(fps);
+        if (onJitterUpdateRef.current) {
+          onJitterUpdateRef.current(toJitterSnapshot(jitterAccRef.current));
+        }
+        frameCount = 0;
+        fpsTimer = now;
+      }
+
+      const currentGameState = gameStateRef.current;
+      const heroPos = hero.group.position;
+
+      if (currentGameState === 'running' && !runEndedRef.current) {
+        const acc = jitterAccRef.current;
+        if (acc.lastRunFrameNow > 0) {
+          const frameMs = now - acc.lastRunFrameNow;
+          if (frameMs > 0 && frameMs < 450) {
+            acc.totalFrames += 1;
+            acc.sumFrameMs += frameMs;
+            if (frameMs > acc.maxFrameMs) acc.maxFrameMs = frameMs;
+            if (frameMs <= 16.7) {
+              acc.optimalFrames += 1;
+            } else if (frameMs <= 30) {
+              acc.fairFrames += 1;
+            } else if (frameMs <= 50) {
+              acc.moderateJitterFrames += 1;
+              acc.jitterFrames += 1;
+            } else {
+              acc.heavyStallFrames += 1;
+              acc.jitterFrames += 1;
+            }
+
+            // Auto-adjustment: step down particle complexity & shadow resolution if frame-time avg consistently > 33ms
+            if (!isSoftwareGl && frameMs < 180) {
+              perfWindowMs.push(frameMs);
+              perfWindowSum += frameMs;
+              if (perfWindowMs.length > 48) {
+                perfWindowSum -= perfWindowMs.shift()!;
+              }
+
+              if (
+                perfWindowMs.length >= 42 &&
+                now - lastPerfAdjustAt >= 3500
+              ) {
+                const rollingAvg = perfWindowSum / perfWindowMs.length;
+                const currentTier = world.getAdaptivePerfTier();
+                if (rollingAvg > 33 && currentTier < 2) {
+                  const nextTier = (currentTier + 1) as 1 | 2;
+                  world.setAdaptivePerfTier(nextTier);
+                  perfWindowMs.length = 0;
+                  perfWindowSum = 0;
+                  lastPerfAdjustAt = now;
+                }
+              }
+            }
+          }
+        }
+        acc.lastRunFrameNow = now;
+
+        const stats = liveStatsRef.current;
+
+        const { died, reachedGoal, bossDefeated } = physics.update(
+          dt,
+          inputRef.current,
+          hero,
+          world,
+          stats,
+          magnetRadiusRef.current,
+          energyRegenRef.current,
+          swordMultRef.current,
+          isTutorialRef.current
+        );
+
+        world.update(dt, heroPos.z);
+
+        const atmoInfo = world.getAtmosphereInfo();
+        stats.atmosphereLabel = atmoInfo.label;
+        stats.weatherType = atmoInfo.weather;
+
+        // Push immediate HUD update on important collectible/stat/tutorial change, or ~30Hz
+        const importantChanged =
+          stats.coins !== lastCoins ||
+          stats.crystals !== lastCrystals ||
+          stats.currentHealth !== lastHp ||
+          stats.comboCount !== lastCombo ||
+          stats.slidesCount !== lastSlides ||
+          stats.scoreMultiplierValue !== lastMultVal ||
+          stats.hasShield !== lastShield ||
+          atmoInfo.label !== lastAtmosphere ||
+          (stats.tutorialStep || -1) !== lastTutorialStep;
+
+        if (importantChanged || now - hudSyncTimer >= 33) {
+          lastCoins = stats.coins;
+          lastCrystals = stats.crystals;
+          lastHp = stats.currentHealth;
+          lastCombo = stats.comboCount;
+          lastSlides = stats.slidesCount;
+          lastMultVal = stats.scoreMultiplierValue;
+          lastShield = stats.hasShield;
+          lastAtmosphere = atmoInfo.label;
+          lastTutorialStep = stats.tutorialStep || -1;
+          hudSyncTimer = now;
+          onUpdateStatsRef.current({ ...stats });
+          if (onBossUpdateRef.current) {
+            onBossUpdateRef.current(world.boss ? { ...world.boss.state } : null);
+          }
+        }
+
+        if (died) {
+          runEndedRef.current = true;
+          jitterAccRef.current.lastRunFrameNow = 0;
+          if (onJitterUpdateRef.current) {
+            onJitterUpdateRef.current(toJitterSnapshot(jitterAccRef.current));
+          }
+          onUpdateStatsRef.current({ ...stats });
+          onGameOverRef.current({ ...stats });
+        } else if (bossDefeated) {
+          runEndedRef.current = true;
+          jitterAccRef.current.lastRunFrameNow = 0;
+          if (onJitterUpdateRef.current) {
+            onJitterUpdateRef.current(toJitterSnapshot(jitterAccRef.current));
+          }
+          onUpdateStatsRef.current({ ...stats });
+          onBossDefeatedRef.current({ ...stats });
+        } else if (reachedGoal) {
+          runEndedRef.current = true;
+          jitterAccRef.current.lastRunFrameNow = 0;
+          if (onJitterUpdateRef.current) {
+            onJitterUpdateRef.current(toJitterSnapshot(jitterAccRef.current));
+          }
+          onUpdateStatsRef.current({ ...stats });
+          onGoalReachedRef.current({ ...stats });
+        }
+
+        // Third-Person Dynamic Chase Camera + ScreenShakeUtility offsets
+        const targetCamX = THREE.MathUtils.damp(
+          world.camera.position.x,
+          heroPos.x * 0.45,
+          10,
+          dt
+        );
+        const targetCamY = THREE.MathUtils.damp(
+          world.camera.position.y,
+          heroPos.y + 3.8,
+          8,
+          dt
+        );
+        const targetCamZ = THREE.MathUtils.damp(
+          world.camera.position.z,
+          heroPos.z - 6.8,
+          14,
+          dt
+        );
+
+        const shakeOffset = physics.screenShakeUtil.getOffset();
+
+        // Procedural Camera Sway: subtly tilt camera roll based on lateral velocity & forward speed
+        const lateralVel = (heroPos.x - prevHeroXRef.current) / Math.max(0.008, dt);
+        prevHeroXRef.current = heroPos.x;
+        const speedFactor = THREE.MathUtils.clamp(stats.speed / 16, 0.75, 1.45);
+        const targetSwayRoll = THREE.MathUtils.clamp(
+          -lateralVel * 0.011 * speedFactor,
+          -0.095,
+          0.095
+        );
+        cameraSwayRollRef.current = THREE.MathUtils.damp(
+          cameraSwayRollRef.current,
+          targetSwayRoll,
+          11,
+          dt
+        );
+
+        world.camera.position.set(
+          targetCamX + shakeOffset.x,
+          targetCamY + shakeOffset.y,
+          targetCamZ
+        );
+
+        const safeFov = Number.isFinite(settingsRef.current.cameraFOV)
+          ? THREE.MathUtils.clamp(settingsRef.current.cameraFOV, 50, 90)
+          : 65;
+        const targetFOV = stats.isDashing || stats.feverTimer > 0 ? 82 : safeFov;
+        world.camera.fov = THREE.MathUtils.damp(world.camera.fov, targetFOV, 12, dt);
+        world.camera.updateProjectionMatrix();
+
+        world.camera.lookAt(heroPos.x, heroPos.y + 1.5, heroPos.z + 5.0);
+        world.camera.rotation.z += cameraSwayRollRef.current + shakeOffset.roll;
+      } else if (currentGameState === 'countdown' || currentGameState === 'ready') {
+        jitterAccRef.current.lastRunFrameNow = 0;
+        hero.update(dt, 0, true);
+        world.update(dt, heroPos.z);
+        prevHeroXRef.current = heroPos.x;
+        cameraSwayRollRef.current = THREE.MathUtils.damp(cameraSwayRollRef.current, 0, 12, dt);
+
+        world.camera.position.x = THREE.MathUtils.damp(world.camera.position.x, 0, 10, dt);
+        world.camera.position.y = THREE.MathUtils.damp(world.camera.position.y, 3.8, 10, dt);
+        world.camera.position.z = THREE.MathUtils.damp(world.camera.position.z, -6.8, 10, dt);
+        world.camera.lookAt(0, 1.5, 5.0);
+      } else {
+        jitterAccRef.current.lastRunFrameNow = 0;
+        // Showcase angle on menu/modals: keep hero & sky bridge cleanly visible on the right/center
+        const sway = Math.sin(now * 0.0005) * 1.4;
+        world.camera.position.set(heroPos.x - 2.2 + sway * 0.5, heroPos.y + 2.3, heroPos.z + 5.6);
+        world.camera.lookAt(heroPos.x - 1.1, heroPos.y + 1.25, heroPos.z + 0.5);
+        hero.update(dt, 6.5, true);
+        world.update(dt, heroPos.z);
+      }
+
+      // Render with Post-Processing Bloom during Rift Dash when GPU & quality permit
+      world.renderFrame(
+        currentGameState === 'running' && liveStatsRef.current.isDashing,
+        dt
+      );
+      } catch (err) {
+        if (!hasLoggedLoopError) {
+          hasLoggedLoopError = true;
+          console.error('Game loop frame error recovered:', err);
+        }
+      }
+
+      if (!isDisposed) {
+        if (isSoftwareGl) {
+          afterDraw(tick);
+        } else {
+          frameId = requestAnimationFrame(tick);
+        }
+      }
+    };
+
+    tick();
+
+    return () => {
+      isDisposed = true;
+      window.removeEventListener('resize', handleResize);
+      resizeObserver?.disconnect();
+      canvas.removeEventListener('webglcontextlost', handleContextLost);
+      canvas.removeEventListener('webglcontextrestored', handleContextRestored);
+      if (frameId) {
+        cancelAnimationFrame(frameId);
+        clearTimeout(frameId);
+      }
+      hero.dispose();
+      world.dispose();
+      if (mountRef.current && canvas.parentNode === mountRef.current) {
+        mountRef.current.removeChild(canvas);
+      }
+    };
+  }, []);
+
+  // Unconditional, clean run reset on session ID or level change
+  useEffect(() => {
+    runEndedRef.current = false;
+    prevHeroXRef.current = 0;
+    cameraSwayRollRef.current = 0;
+    liveStatsRef.current = { ...initialStats };
+    jitterAccRef.current = createEmptyJitterAcc();
+    if (onJitterUpdateRef.current) {
+      onJitterUpdateRef.current(toJitterSnapshot(jitterAccRef.current));
+    }
+
+    if (worldRef.current && physicsRef.current && heroRef.current) {
+      physicsRef.current.reset(heroRef.current.group.position);
+      worldRef.current.generateLevel(levelConfig, adaptiveDensityRef.current);
+      heroRef.current.group.position.set(0, 0.2, 0);
+      heroRef.current.group.rotation.set(0, 0, 0);
+      heroRef.current.animState = 'idle';
+
+      worldRef.current.camera.position.set(0, 3.8, -6.8);
+      worldRef.current.camera.lookAt(0, 1.5, 5.0);
+
+      if (onBossUpdateRef.current) {
+        onBossUpdateRef.current(
+          worldRef.current.boss ? { ...worldRef.current.boss.state } : null
+        );
+      }
+    }
+  }, [runSessionId, levelConfig]);
+
+  // Second Chance Revive on active run
+  useEffect(() => {
+    if (reviveToken <= 0) return;
+    if (worldRef.current && physicsRef.current && heroRef.current) {
+      physicsRef.current.revive(heroRef.current, worldRef.current, liveStatsRef.current);
+      runEndedRef.current = false;
+      onUpdateStatsRef.current({ ...liveStatsRef.current });
+    }
+  }, [reviveToken]);
+
+  // Update hero cosmetics & streak vanity aura in real-time
+  useEffect(() => {
+    if (heroRef.current) {
+      heroRef.current.applyArmorCosmetic(selectedArmor);
+    }
+  }, [selectedArmor]);
+
+  useEffect(() => {
+    if (heroRef.current) {
+      heroRef.current.applySwordCosmetic(selectedSword);
+    }
+  }, [selectedSword]);
+
+  useEffect(() => {
+    if (heroRef.current) {
+      heroRef.current.applyVanityAura(selectedAuraColor);
+    }
+  }, [selectedAuraColor]);
+
+  // Update graphic quality
+  useEffect(() => {
+    if (worldRef.current) {
+      worldRef.current.setQuality(settings.graphicsQuality);
+    }
+  }, [settings.graphicsQuality]);
+
+  // Dynamic atmosphere / weather manual toggle
+  useEffect(() => {
+    if (cycleAtmosphereToken <= 0) return;
+    worldRef.current?.cycleEndlessAtmosphere();
+  }, [cycleAtmosphereToken]);
+
+  return (
+    <div
+      ref={mountRef}
+      className="absolute inset-0 w-full h-full overflow-hidden select-none bg-slate-950 pointer-events-none"
+    />
+  );
+};

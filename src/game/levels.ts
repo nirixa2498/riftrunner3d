@@ -1,0 +1,305 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import {
+  LevelConfig,
+  ArmorCosmetic,
+  SwordCosmetic,
+  UpgradeItem,
+  VanityAuraOption,
+} from '../types/game';
+
+export const TUTORIAL_LEVEL: LevelConfig = {
+  id: 0,
+  name: 'Rift Academy Tutorial',
+  subtitle: 'Interactive Combat & Acrobatics',
+  description:
+    'Master lane switching, jumping, sliding under lasers, Rift Dashing through energy gates, and sword slashes with glowing 3D hologram guides.',
+  trackLength: 195,
+  crystalTarget: 6,
+  parTime: 35,
+  theme: 'sky_bridge',
+  skyColors: {
+    top: '#0c4a6e',
+    bottom: '#38bdf8',
+    fog: '#bae6fd',
+    sun: '#fef08a',
+  },
+  features: [
+    '3D Hologram Guides',
+    'Dash Through Energy Gates',
+    'Slide Under Lasers',
+    'Slash Target Crystals',
+  ],
+};
+
+export const GAME_LEVELS: LevelConfig[] = [
+  {
+    id: 1,
+    name: 'Sky Bridge Ascent',
+    subtitle: 'Sanctuary of the Winds',
+    description:
+      'Learn basic running, single and double jumps, coin gathering, and reach the glowing Rift Portal.',
+    trackLength: 180,
+    crystalTarget: 12,
+    parTime: 24,
+    theme: 'sky_bridge',
+    skyColors: {
+      top: '#0284c7',
+      bottom: '#38bdf8',
+      fog: '#bae6fd',
+      sun: '#fef08a',
+    },
+    features: ['Floating Stone Islands', 'Coin Arcs', 'Double Jump Chasm', 'Rift Finish Portal'],
+  },
+  {
+    id: 2,
+    name: 'Ancient Temple Run',
+    subtitle: 'Ruins of the Sun Monarch',
+    description:
+      'Navigate collapsing sky tiles, rotating blade traps, and use your Rift Dash to pierce energy barriers.',
+    trackLength: 260,
+    crystalTarget: 22,
+    parTime: 32,
+    theme: 'ancient_temple',
+    skyColors: {
+      top: '#b45309',
+      bottom: '#fbbf24',
+      fog: '#fde68a',
+      sun: '#fffbeb',
+    },
+    features: ['Collapsing Stone Tiles', 'Rotating Razor Blades', 'Rift Dash Energy Gate', 'Speed Boost Pads'],
+  },
+  {
+    id: 3,
+    name: 'Broken Island Escape',
+    subtitle: 'The Shattered Archipelago',
+    description:
+      'Leap across swaying floating islands over the bottomless sky abyss, dodging lethal laser grids.',
+    trackLength: 350,
+    crystalTarget: 32,
+    parTime: 42,
+    theme: 'broken_island',
+    skyColors: {
+      top: '#4c1d95',
+      bottom: '#a855f7',
+      fog: '#e9d5ff',
+      sun: '#fbcfe8',
+    },
+    features: ['Oscillating Platforms', 'Laser Grid Barriers', 'Precision Double Jumps', 'Aerial Crystal Rings'],
+  },
+  {
+    id: 4,
+    name: 'Crystal Cave Challenge',
+    subtitle: 'The Celestial Cavern',
+    description:
+      'Master timed slide maneuvers under spiked rollers and weave through dense crystal spires.',
+    trackLength: 440,
+    crystalTarget: 40,
+    parTime: 52,
+    theme: 'crystal_cave',
+    skyColors: {
+      top: '#047857',
+      bottom: '#10b981',
+      fog: '#a7f3d0',
+      sun: '#ecfdf5',
+    },
+    features: ['Spiked Rolling Cylinders', 'Low Ceiling Slide Traps', 'High-Altitude Jump Pads', 'Vertical Crystals'],
+  },
+  {
+    id: 5,
+    name: 'Guardian Arena',
+    subtitle: 'The Rift Colossus',
+    description:
+      'Survive the gauntlet and defeat the Ancient Sky Guardian using your energy blade and acrobatic dodges!',
+    trackLength: 520,
+    crystalTarget: 50,
+    parTime: 65,
+    theme: 'guardian_arena',
+    skyColors: {
+      top: '#881337',
+      bottom: '#f43f5e',
+      fog: '#fecdd3',
+      sun: '#fff1f2',
+    },
+    features: ['Sky Colossus Boss', 'Ground Shockwaves', 'Homing Energy Bolts', 'Vulnerable Core Slashes'],
+  },
+];
+
+export const ARMOR_COSMETICS: ArmorCosmetic[] = [
+  {
+    id: 'armor_azure',
+    name: 'Sky Runner Azure',
+    description: 'Standard issue aerodynamic light alloy armor attuned to sky currents.',
+    primaryColor: '#0f172a',
+    accentColor: '#38bdf8',
+    emissiveColor: '#38bdf8',
+    cost: 0,
+    unlocked: true,
+  },
+  {
+    id: 'armor_void',
+    name: 'Void Knight Amethyst',
+    description: 'Forged from fallen meteors in the deep void beyond the sky islands.',
+    primaryColor: '#1e1b4b',
+    accentColor: '#c084fc',
+    emissiveColor: '#e879f9',
+    cost: 150,
+    unlocked: false,
+  },
+  {
+    id: 'armor_solar',
+    name: 'Solar Flare Gold',
+    description: 'Infused with raw solar radiation for radiant aerial presence.',
+    primaryColor: '#451a03',
+    accentColor: '#fbbf24',
+    emissiveColor: '#f59e0b',
+    cost: 300,
+    unlocked: false,
+  },
+  {
+    id: 'armor_cyber',
+    name: 'Cyber Overdrive',
+    description: 'High-tech composite polymer with active neon cooling conduits.',
+    primaryColor: '#052e16',
+    accentColor: '#22c55e',
+    emissiveColor: '#4ade80',
+    cost: 500,
+    unlocked: false,
+  },
+  {
+    id: 'armor_celestial_valkyrie',
+    name: 'Celestial Valkyrie',
+    description: 'Mythic winged plates forged only for Weekly Bounty champions. Cannot be bought with crystals.',
+    primaryColor: '#311042',
+    accentColor: '#f472b6',
+    emissiveColor: '#fda4af',
+    cost: 0,
+    unlocked: false,
+    weeklyExclusive: true,
+    unlockHint: 'Complete Weekly Bounty: Shatter 60 Obstacles',
+  },
+  {
+    id: 'armor_obsidian_sovereign',
+    name: 'Obsidian Sovereign',
+    description: 'Abyssal titanium battle-suit crowned with crimson Rift circuitry. Weekly Bounty exclusive.',
+    primaryColor: '#09090b',
+    accentColor: '#f43f5e',
+    emissiveColor: '#fb7185',
+    cost: 0,
+    unlocked: false,
+    weeklyExclusive: true,
+    unlockHint: 'Complete Weekly Bounty: Travel 5,000m Total',
+  },
+  {
+    id: 'armor_aether_seraph',
+    name: 'Aether Seraph',
+    description: 'Radiant prismatic armor woven from pure sky lightning. Weekly Bounty exclusive.',
+    primaryColor: '#042f2e',
+    accentColor: '#2dd4bf',
+    emissiveColor: '#99f6e4',
+    cost: 0,
+    unlocked: false,
+    weeklyExclusive: true,
+    unlockHint: 'Complete Weekly Bounty: Gather 450 Coins',
+  },
+];
+
+export const SWORD_COSMETICS: SwordCosmetic[] = [
+  {
+    id: 'sword_astral',
+    name: 'Astral Edge',
+    description: 'A crystalline energy blade tuned to harmonic frequencies.',
+    bladeColor: '#0284c7',
+    glowColor: '#38bdf8',
+    trailColor: '#7dd3fc',
+    damageMultiplier: 1.0,
+    cost: 0,
+    unlocked: true,
+  },
+  {
+    id: 'sword_plasma',
+    name: 'Plasma Saber',
+    description: 'Superheated ionized gas blade that slices through solid stone.',
+    bladeColor: '#9333ea',
+    glowColor: '#c084fc',
+    trailColor: '#e879f9',
+    damageMultiplier: 1.25,
+    cost: 200,
+    unlocked: false,
+  },
+  {
+    id: 'sword_sunfire',
+    name: 'Sunfire Claymore',
+    description: 'Pulsing with incandescent solar fire, devastating in combat.',
+    bladeColor: '#d97706',
+    glowColor: '#fbbf24',
+    trailColor: '#fef08a',
+    damageMultiplier: 1.5,
+    cost: 450,
+    unlocked: false,
+  },
+];
+
+export const UPGRADES: UpgradeItem[] = [
+  {
+    id: 'upgrade_health',
+    name: 'Max Hull Integrity',
+    description: 'Increases maximum warrior health by +25 HP per rank.',
+    level: 1,
+    maxLevel: 5,
+    baseCost: 50,
+    costMultiplier: 1.8,
+  },
+  {
+    id: 'upgrade_energy',
+    name: 'Rift Capacitor',
+    description: 'Accelerates Rift Dash energy recharge rate by +25% per rank.',
+    level: 1,
+    maxLevel: 5,
+    baseCost: 60,
+    costMultiplier: 1.9,
+  },
+  {
+    id: 'upgrade_magnet',
+    name: 'Crystal Magnet',
+    description: 'Extends Magnet Power-Up duration (+2.5s) and magnetic pull radius when active.',
+    level: 1,
+    maxLevel: 5,
+    baseCost: 75,
+    costMultiplier: 2.0,
+  },
+];
+
+export const VANITY_AURAS: VanityAuraOption[] = [
+  {
+    id: 'aura_sky_spark',
+    name: 'Skyward Halo',
+    color: '#38bdf8',
+    requiredStreak: 3,
+    badgeName: '3-Day Sky Scout',
+  },
+  {
+    id: 'aura_solar_pulse',
+    name: 'Solar Flare Ring',
+    color: '#fbbf24',
+    requiredStreak: 5,
+    badgeName: '5-Day Horizon Keeper',
+  },
+  {
+    id: 'aura_void_prism',
+    name: 'Nebula Amethyst Aura',
+    color: '#e879f9',
+    requiredStreak: 7,
+    badgeName: '7-Day Rift Champion',
+  },
+  {
+    id: 'aura_emerald_storm',
+    name: 'Tempest Sovereign Aura',
+    color: '#34d399',
+    requiredStreak: 14,
+    badgeName: '14-Day Eternal Legend',
+  },
+];

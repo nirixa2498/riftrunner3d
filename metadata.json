@@ -1,0 +1,6 @@
+{
+  "name": "Rift Runner 3D: Sky Adventure",
+  "description": "High-octane stylized Android 3D action runner across floating sky islands with fluid acrobatics, combat, rift dashing, and multi-level challenges.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.RiftRunner3D" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">#020617</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:statusBarColor">#020617</item>
+        <item name="android:navigationBarColor">#020617</item>
+    </style>
+</resources>

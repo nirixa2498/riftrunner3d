@@ -1,0 +1,649 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import * as THREE from 'three';
+import { ArmorCosmetic, HeroAnimationState, SwordCosmetic } from '../types/game';
+
+// Pre-allocated math variables for zero-GC in render loop
+const _v1 = new THREE.Vector3();
+const _v2 = new THREE.Vector3();
+
+export class HeroCharacter {
+  public group: THREE.Group;
+  public shadowDisc: THREE.Mesh;
+
+  // Body parts for articulation
+  public torso: THREE.Mesh;
+  public chestCore: THREE.Mesh;
+  public headGroup: THREE.Group;
+  public helmet: THREE.Mesh;
+  public visor: THREE.Mesh;
+  public leftShoulder: THREE.Mesh;
+  public rightShoulder: THREE.Mesh;
+  public leftArm: THREE.Group;
+  public rightArm: THREE.Group;
+  public leftLeg: THREE.Group;
+  public rightLeg: THREE.Group;
+  public leftShin: THREE.Mesh;
+  public rightShin: THREE.Mesh;
+  public capeMesh: THREE.Mesh;
+  public capeGeometry: THREE.PlaneGeometry;
+
+  // Weapon & FX
+  public swordGroup: THREE.Group;
+  public swordBlade: THREE.Mesh;
+  public swordGlow: THREE.Mesh;
+  public swordTrailParticles: THREE.Points;
+  public swordTrailPositions: Float32Array;
+  public swordTrailLifetimes: Float32Array;
+
+  // Dash ghosting & Streak Vanity Aura
+  public dashGhosts: THREE.Group[] = [];
+  private vanityAuraRing: THREE.Mesh;
+  private vanityAuraHalo: THREE.Mesh;
+  private vanityAuraMaterial: THREE.MeshBasicMaterial;
+  private hasVanityAura: boolean = false;
+
+  // Material & sharp texture references for live cosmetic swapping
+  private armorMaterial: THREE.MeshStandardMaterial;
+  private accentMaterial: THREE.MeshStandardMaterial;
+  private glowMaterial: THREE.MeshBasicMaterial;
+  private swordBladeMaterial: THREE.MeshStandardMaterial;
+  private swordGlowMaterial: THREE.MeshBasicMaterial;
+  private capeMaterial: THREE.MeshStandardMaterial;
+  private armorAlbedoMap: THREE.CanvasTexture;
+  private armorRoughnessMap: THREE.CanvasTexture;
+  private armorBumpMap: THREE.CanvasTexture;
+  private capeWeaveMap: THREE.CanvasTexture;
+
+  // Animation timeline state
+  public animState: HeroAnimationState = 'idle';
+  private animTimer: number = 0;
+  private runCycle: number = 0;
+  private attackPhase: number = 0;
+  private attackDuration: number = 0.28;
+
+  private createArmorTextureSet(): {
+    map: THREE.CanvasTexture;
+    roughnessMap: THREE.CanvasTexture;
+    bumpMap: THREE.CanvasTexture;
+  } {
+    const size = 512;
+
+    const mapCanvas = document.createElement('canvas');
+    mapCanvas.width = size;
+    mapCanvas.height = size;
+    const mCtx = mapCanvas.getContext('2d');
+
+    const roughCanvas = document.createElement('canvas');
+    roughCanvas.width = size;
+    roughCanvas.height = size;
+    const rCtx = roughCanvas.getContext('2d');
+
+    const bumpCanvas = document.createElement('canvas');
+    bumpCanvas.width = size;
+    bumpCanvas.height = size;
+    const bCtx = bumpCanvas.getContext('2d');
+
+    if (mCtx && rCtx && bCtx) {
+      // Base neutral bright albedo so armor tint colors stay faithful and punchy
+      mCtx.fillStyle = '#e2e8f0';
+      mCtx.fillRect(0, 0, size, size);
+
+      rCtx.fillStyle = '#5a5a5a';
+      rCtx.fillRect(0, 0, size, size);
+
+      bCtx.fillStyle = '#808080';
+      bCtx.fillRect(0, 0, size, size);
+
+      // Fine brushed metallic micro-grain
+      for (let y = 0; y < size; y += 4) {
+        const shade = y % 8 === 0 ? 242 : 220;
+        mCtx.fillStyle = `rgb(${shade},${shade + 2},${shade + 4})`;
+        mCtx.fillRect(0, y, size, 2);
+      }
+
+      // Crisp tactical carbon-diamond weave pattern
+      mCtx.strokeStyle = 'rgba(15, 23, 42, 0.14)';
+      mCtx.lineWidth = 2;
+      rCtx.strokeStyle = '#9a9a9a';
+      rCtx.lineWidth = 2;
+      bCtx.strokeStyle = '#505050';
+      bCtx.lineWidth = 2;
+
+      const step = 32;
+      for (let i = -size; i < size * 2; i += step) {
+        mCtx.beginPath();
+        mCtx.moveTo(i, 0);
+        mCtx.lineTo(i + size, size);
+        mCtx.moveTo(i + size, 0);
+        mCtx.lineTo(i, size);
+        mCtx.stroke();
+
+        rCtx.beginPath();
+        rCtx.moveTo(i, 0);
+        rCtx.lineTo(i + size, size);
+        rCtx.stroke();
+
+        bCtx.beginPath();
+        bCtx.moveTo(i, 0);
+        bCtx.lineTo(i + size, size);
+        bCtx.stroke();
+      }
+
+      // Sharp segmented armor plate borders & bevel highlights
+      const panels = 2;
+      const pSize = size / panels;
+      for (let row = 0; row < panels; row++) {
+        for (let col = 0; col < panels; col++) {
+          const px = col * pSize;
+          const py = row * pSize;
+
+          mCtx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
+          mCtx.lineWidth = 6;
+          mCtx.strokeRect(px + 6, py + 6, pSize - 12, pSize - 12);
+
+          mCtx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+          mCtx.lineWidth = 3;
+          mCtx.strokeRect(px + 11, py + 11, pSize - 22, pSize - 22);
+
+          rCtx.strokeStyle = '#242424';
+          rCtx.lineWidth = 5;
+          rCtx.strokeRect(px + 10, py + 10, pSize - 20, pSize - 20);
+
+          bCtx.strokeStyle = '#202020';
+          bCtx.lineWidth = 6;
+          bCtx.strokeRect(px + 6, py + 6, pSize - 12, pSize - 12);
+
+          bCtx.strokeStyle = '#d8d8d8';
+          bCtx.lineWidth = 3;
+          bCtx.strokeRect(px + 11, py + 11, pSize - 22, pSize - 22);
+        }
+      }
+    }
+
+    const map = new THREE.CanvasTexture(mapCanvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.wrapS = THREE.RepeatWrapping;
+    map.wrapT = THREE.RepeatWrapping;
+    map.minFilter = THREE.LinearMipmapLinearFilter;
+    map.magFilter = THREE.LinearFilter;
+    map.needsUpdate = true;
+
+    const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+    roughnessMap.wrapS = THREE.RepeatWrapping;
+    roughnessMap.wrapT = THREE.RepeatWrapping;
+    roughnessMap.minFilter = THREE.LinearMipmapLinearFilter;
+    roughnessMap.magFilter = THREE.LinearFilter;
+    roughnessMap.needsUpdate = true;
+
+    const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+    bumpMap.wrapS = THREE.RepeatWrapping;
+    bumpMap.wrapT = THREE.RepeatWrapping;
+    bumpMap.minFilter = THREE.LinearMipmapLinearFilter;
+    bumpMap.magFilter = THREE.LinearFilter;
+    bumpMap.needsUpdate = true;
+
+    return { map, roughnessMap, bumpMap };
+  }
+
+  private createCapeTexture(): THREE.CanvasTexture {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const grad = ctx.createLinearGradient(0, 0, 0, size);
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(0.78, '#cbd5e1');
+      grad.addColorStop(1, '#38bdf8');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, size, size);
+
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.22)';
+      ctx.lineWidth = 2;
+      for (let i = -size; i < size * 2; i += 16) {
+        ctx.beginPath();
+        ctx.moveTo(i, 0);
+        ctx.lineTo(i + size, size);
+        ctx.stroke();
+      }
+      // Crisp lower trim stripe
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+      ctx.fillRect(0, size - 22, size, 4);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  constructor() {
+    this.group = new THREE.Group();
+
+    const armorTex = this.createArmorTextureSet();
+    this.armorAlbedoMap = armorTex.map;
+    this.armorRoughnessMap = armorTex.roughnessMap;
+    this.armorBumpMap = armorTex.bumpMap;
+    this.capeWeaveMap = this.createCapeTexture();
+
+    // 1. Base Materials with crisp PBR surface detail & varying roughness/metalness
+    this.armorMaterial = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      map: this.armorAlbedoMap,
+      roughnessMap: this.armorRoughnessMap,
+      bumpMap: this.armorBumpMap,
+      bumpScale: 0.018,
+      metalness: 0.86,
+      roughness: 0.45,
+      envMapIntensity: 1.3,
+    });
+
+    this.accentMaterial = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      map: this.armorAlbedoMap,
+      bumpMap: this.armorBumpMap,
+      bumpScale: 0.012,
+      metalness: 0.72,
+      roughness: 0.36,
+      envMapIntensity: 1.15,
+    });
+
+    this.glowMaterial = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+    });
+
+    this.swordBladeMaterial = new THREE.MeshStandardMaterial({
+      color: 0x0284c7,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.85,
+      metalness: 0.92,
+      roughness: 0.1,
+    });
+
+    this.swordGlowMaterial = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+    });
+
+    // 2. Contact Ground Shadow & Streak Milestone Vanity Aura
+    const shadowGeo = new THREE.CircleGeometry(0.7, 24);
+    shadowGeo.rotateX(-Math.PI / 2);
+    const shadowMat = new THREE.MeshBasicMaterial({
+      color: 0x000000,
+      transparent: true,
+      opacity: 0.45,
+      depthWrite: false,
+    });
+    this.shadowDisc = new THREE.Mesh(shadowGeo, shadowMat);
+    this.shadowDisc.position.y = 0.02; // prevent z-fighting
+    this.group.add(this.shadowDisc);
+
+    this.vanityAuraMaterial = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.55,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const auraRingGeo = new THREE.TorusGeometry(0.88, 0.045, 8, 32);
+    auraRingGeo.rotateX(Math.PI / 2);
+    this.vanityAuraRing = new THREE.Mesh(auraRingGeo, this.vanityAuraMaterial);
+    this.vanityAuraRing.position.y = 0.08;
+    this.vanityAuraRing.visible = false;
+    this.group.add(this.vanityAuraRing);
+
+    const auraHaloGeo = new THREE.TorusGeometry(0.72, 0.03, 8, 28);
+    this.vanityAuraHalo = new THREE.Mesh(auraHaloGeo, this.vanityAuraMaterial);
+    this.vanityAuraHalo.position.set(0, 1.15, -0.15);
+    this.vanityAuraHalo.visible = false;
+    this.group.add(this.vanityAuraHalo);
+
+    // 3. Torso (Primary silhouette)
+    const torsoGeo = new THREE.BoxGeometry(0.55, 0.65, 0.35);
+    this.torso = new THREE.Mesh(torsoGeo, this.armorMaterial);
+    this.torso.position.y = 1.15;
+    this.torso.castShadow = true;
+    this.torso.receiveShadow = true;
+    this.group.add(this.torso);
+
+    // Chest energy core (accent detail)
+    const coreGeo = new THREE.CylinderGeometry(0.1, 0.1, 0.38, 16);
+    coreGeo.rotateX(Math.PI / 2);
+    this.chestCore = new THREE.Mesh(coreGeo, this.glowMaterial);
+    this.chestCore.position.set(0, 1.25, 0.02);
+    this.group.add(this.chestCore);
+
+    // 4. Head & Helmet (Secondary silhouette)
+    this.headGroup = new THREE.Group();
+    this.headGroup.position.set(0, 1.62, 0);
+
+    const helmetGeo = new THREE.BoxGeometry(0.36, 0.38, 0.38);
+    this.helmet = new THREE.Mesh(helmetGeo, this.armorMaterial);
+    this.helmet.castShadow = true;
+    this.headGroup.add(this.helmet);
+
+    // Aerodynamic helmet crest
+    const crestGeo = new THREE.ConeGeometry(0.08, 0.3, 4);
+    crestGeo.rotateX(-Math.PI / 4);
+    const crest = new THREE.Mesh(crestGeo, this.accentMaterial);
+    crest.position.set(0, 0.22, -0.05);
+    this.headGroup.add(crest);
+
+    // Glowing Visor slit (accent detail)
+    const visorGeo = new THREE.BoxGeometry(0.3, 0.08, 0.05);
+    this.visor = new THREE.Mesh(visorGeo, this.glowMaterial);
+    this.visor.position.set(0, 0.02, 0.18);
+    this.headGroup.add(this.visor);
+
+    this.group.add(this.headGroup);
+
+    // 5. Pauldrons (Shoulder armor plates)
+    const pauldronGeo = new THREE.BoxGeometry(0.22, 0.18, 0.26);
+    this.leftShoulder = new THREE.Mesh(pauldronGeo, this.accentMaterial);
+    this.leftShoulder.position.set(-0.38, 1.4, 0);
+    this.group.add(this.leftShoulder);
+
+    this.rightShoulder = new THREE.Mesh(pauldronGeo, this.accentMaterial);
+    this.rightShoulder.position.set(0.38, 1.4, 0);
+    this.group.add(this.rightShoulder);
+
+    // 6. Articulated Arms
+    // Left Arm
+    this.leftArm = new THREE.Group();
+    this.leftArm.position.set(-0.35, 1.35, 0);
+    const armGeo = new THREE.CylinderGeometry(0.08, 0.07, 0.5, 8);
+    const leftArmMesh = new THREE.Mesh(armGeo, this.armorMaterial);
+    leftArmMesh.position.y = -0.25;
+    leftArmMesh.castShadow = true;
+    this.leftArm.add(leftArmMesh);
+    this.group.add(this.leftArm);
+
+    // Right Arm (holds weapon)
+    this.rightArm = new THREE.Group();
+    this.rightArm.position.set(0.35, 1.35, 0);
+    const rightArmMesh = new THREE.Mesh(armGeo, this.armorMaterial);
+    rightArmMesh.position.y = -0.25;
+    rightArmMesh.castShadow = true;
+    this.rightArm.add(rightArmMesh);
+
+    // 7. Energy Sword
+    this.swordGroup = new THREE.Group();
+    this.swordGroup.position.set(0, -0.48, 0.12);
+    this.swordGroup.rotation.x = Math.PI / 3;
+
+    // Hilt & Guard
+    const hiltGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.28, 8);
+    const hiltMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.95, roughness: 0.2 });
+    const hiltMesh = new THREE.Mesh(hiltGeo, hiltMat);
+    this.swordGroup.add(hiltMesh);
+
+    const guardGeo = new THREE.BoxGeometry(0.24, 0.04, 0.08);
+    const guardMesh = new THREE.Mesh(guardGeo, this.accentMaterial);
+    guardMesh.position.y = 0.14;
+    this.swordGroup.add(guardMesh);
+
+    // Energy Blade
+    const bladeGeo = new THREE.BoxGeometry(0.08, 1.05, 0.03);
+    bladeGeo.translate(0, 0.65, 0);
+    this.swordBlade = new THREE.Mesh(bladeGeo, this.swordBladeMaterial);
+    this.swordBlade.castShadow = false;
+    this.swordGroup.add(this.swordBlade);
+
+    // Blade Energy Sheath Glow
+    const bladeGlowGeo = new THREE.BoxGeometry(0.12, 1.1, 0.06);
+    bladeGlowGeo.translate(0, 0.65, 0);
+    this.swordGlow = new THREE.Mesh(bladeGlowGeo, this.swordGlowMaterial);
+    this.swordGroup.add(this.swordGlow);
+
+    this.rightArm.add(this.swordGroup);
+    this.group.add(this.rightArm);
+
+    // 8. Articulated Legs
+    const legGeo = new THREE.CylinderGeometry(0.11, 0.09, 0.45, 8);
+    const shinGeo = new THREE.BoxGeometry(0.16, 0.48, 0.24);
+
+    // Left Leg
+    this.leftLeg = new THREE.Group();
+    this.leftLeg.position.set(-0.16, 0.85, 0);
+    const leftThigh = new THREE.Mesh(legGeo, this.armorMaterial);
+    leftThigh.position.y = -0.22;
+    leftThigh.castShadow = true;
+    this.leftLeg.add(leftThigh);
+
+    this.leftShin = new THREE.Mesh(shinGeo, this.accentMaterial);
+    this.leftShin.position.set(0, -0.62, 0.03);
+    this.leftShin.castShadow = true;
+    this.leftLeg.add(this.leftShin);
+    this.group.add(this.leftLeg);
+
+    // Right Leg
+    this.rightLeg = new THREE.Group();
+    this.rightLeg.position.set(0.16, 0.85, 0);
+    const rightThigh = new THREE.Mesh(legGeo, this.armorMaterial);
+    rightThigh.position.y = -0.22;
+    rightThigh.castShadow = true;
+    this.rightLeg.add(rightThigh);
+
+    this.rightShin = new THREE.Mesh(shinGeo, this.accentMaterial);
+    this.rightShin.position.set(0, -0.62, 0.03);
+    this.rightShin.castShadow = true;
+    this.rightLeg.add(this.rightShin);
+    this.group.add(this.rightLeg);
+
+    // 9. Flowing Cape (attached behind torso) with crisp tactical weave texture
+    this.capeGeometry = new THREE.PlaneGeometry(0.48, 0.85, 4, 6);
+    this.capeGeometry.translate(0, -0.42, 0);
+    this.capeMaterial = new THREE.MeshStandardMaterial({
+      color: 0x0369a1,
+      map: this.capeWeaveMap,
+      roughness: 0.62,
+      metalness: 0.18,
+      side: THREE.DoubleSide,
+    });
+    this.capeMesh = new THREE.Mesh(this.capeGeometry, this.capeMaterial);
+    this.capeMesh.position.set(0, 1.45, -0.2);
+    this.capeMesh.rotation.x = 0.15;
+    this.group.add(this.capeMesh);
+
+    // 10. Sword Trail Particles
+    const trailCount = 60;
+    const trailGeo = new THREE.BufferGeometry();
+    this.swordTrailPositions = new Float32Array(trailCount * 3);
+    this.swordTrailLifetimes = new Float32Array(trailCount);
+    trailGeo.setAttribute('position', new THREE.BufferAttribute(this.swordTrailPositions, 3));
+    const trailMat = new THREE.PointsMaterial({
+      color: 0x38bdf8,
+      size: 0.16,
+      transparent: true,
+      opacity: 0.8,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.swordTrailParticles = new THREE.Points(trailGeo, trailMat);
+    this.group.add(this.swordTrailParticles);
+  }
+
+  // Live cosmetic customization
+  public applyArmorCosmetic(armor: ArmorCosmetic) {
+    this.armorMaterial.color.set(armor.primaryColor);
+    this.accentMaterial.color.set(armor.accentColor);
+    this.capeMaterial.color.set(armor.accentColor);
+    this.glowMaterial.color.set(armor.emissiveColor);
+  }
+
+  public applyTextureSharpness(anisotropy: number) {
+    const clampedAniso = Math.max(1, Math.min(16, anisotropy || 1));
+    [
+      this.armorAlbedoMap,
+      this.armorRoughnessMap,
+      this.armorBumpMap,
+      this.capeWeaveMap,
+    ].forEach((tex) => {
+      tex.anisotropy = clampedAniso;
+      tex.needsUpdate = true;
+    });
+  }
+
+  public dispose() {
+    this.armorAlbedoMap.dispose();
+    this.armorRoughnessMap.dispose();
+    this.armorBumpMap.dispose();
+    this.capeWeaveMap.dispose();
+    this.group.traverse((child) => {
+      const obj = child as THREE.Mesh;
+      obj.geometry?.dispose();
+      if (obj.material) {
+        if (Array.isArray(obj.material)) {
+          obj.material.forEach((m) => m.dispose());
+        } else {
+          obj.material.dispose();
+        }
+      }
+    });
+  }
+
+  public applySwordCosmetic(sword: SwordCosmetic) {
+    this.swordBladeMaterial.color.set(sword.bladeColor);
+    this.swordBladeMaterial.emissive.set(sword.glowColor);
+    this.swordGlowMaterial.color.set(sword.glowColor);
+    (this.swordTrailParticles.material as THREE.PointsMaterial).color.set(sword.trailColor);
+  }
+
+  public applyVanityAura(colorHex?: string) {
+    if (!colorHex) {
+      this.hasVanityAura = false;
+      this.vanityAuraRing.visible = false;
+      this.vanityAuraHalo.visible = false;
+      return;
+    }
+    this.hasVanityAura = true;
+    this.vanityAuraMaterial.color.set(colorHex);
+    this.vanityAuraRing.visible = true;
+    this.vanityAuraHalo.visible = true;
+  }
+
+  public triggerAttack() {
+    this.animState = 'attack';
+    this.attackPhase = 0;
+  }
+
+  public update(dt: number, speedForward: number, isGrounded: boolean) {
+    this.animTimer += dt;
+
+    if (this.hasVanityAura) {
+      const auraScale = 0.94 + Math.sin(this.animTimer * 4.5) * 0.08;
+      this.vanityAuraRing.scale.setScalar(auraScale);
+      this.vanityAuraRing.rotation.z += dt * 1.8;
+      this.vanityAuraHalo.rotation.z -= dt * 2.2;
+      this.vanityAuraMaterial.opacity = 0.45 + Math.sin(this.animTimer * 5) * 0.2;
+    }
+
+    // Pulse glowing visor and core
+    const pulse = 0.85 + Math.sin(this.animTimer * 5) * 0.15;
+    this.swordBladeMaterial.emissiveIntensity = 0.7 * pulse;
+
+    // Animate Cape flutter
+    const capePos = this.capeGeometry.attributes.position;
+    for (let i = 0; i < capePos.count; i++) {
+      const y = capePos.getY(i);
+      const wave = Math.sin(this.animTimer * 12 + y * 4) * 0.12 * (speedForward > 1 ? 1.8 : 0.4);
+      capePos.setZ(i, (y * 0.4) + wave);
+    }
+    capePos.needsUpdate = true;
+
+    // Update animations based on state
+    if (this.animState === 'attack') {
+      this.attackPhase += dt;
+      const progress = this.attackPhase / this.attackDuration;
+      if (progress < 1) {
+        // Dramatic slash swing: windup then ferocious horizontal arc
+        const swing = Math.sin(progress * Math.PI);
+        this.rightArm.rotation.x = -Math.PI / 4 + swing * 2.2;
+        this.rightArm.rotation.y = -swing * 1.5;
+        this.swordGroup.rotation.z = swing * 2.0;
+
+        // Emit sword trail particles
+        this.swordBlade.getWorldPosition(_v1);
+        const idx = Math.floor(Math.random() * (this.swordTrailLifetimes.length));
+        this.swordTrailPositions[idx * 3] = _v1.x + (Math.random() - 0.5) * 0.2;
+        this.swordTrailPositions[idx * 3 + 1] = _v1.y + (Math.random() - 0.5) * 0.3;
+        this.swordTrailPositions[idx * 3 + 2] = _v1.z + (Math.random() - 0.5) * 0.2;
+        (this.swordTrailParticles.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+      } else {
+        this.animState = isGrounded ? 'run' : 'jump';
+        this.rightArm.rotation.set(0, 0, 0);
+        this.swordGroup.rotation.set(Math.PI / 3, 0, 0);
+      }
+    } else if (this.animState === 'dash') {
+      // Streamlined aerodynamic forward rocket pose
+      this.group.rotation.x = THREE.MathUtils.damp(this.group.rotation.x, 0.4, 15, dt);
+      this.leftArm.rotation.x = 0.8;
+      this.rightArm.rotation.x = -0.6;
+      this.leftLeg.rotation.x = 0.7;
+      this.rightLeg.rotation.x = 0.8;
+      this.torso.position.y = 0.95;
+    } else if (this.animState === 'slide') {
+      // Low dodge slide
+      this.group.rotation.x = THREE.MathUtils.damp(this.group.rotation.x, -0.6, 15, dt);
+      this.torso.position.y = 0.55;
+      this.leftLeg.rotation.x = -1.2;
+      this.rightLeg.rotation.x = -1.3;
+      this.leftArm.rotation.x = -0.9;
+      this.rightArm.rotation.x = -0.9;
+    } else if (!isGrounded) {
+      // In-air jump or double-jump
+      const vy = this.group.position.y;
+      if (this.animState === 'double_jump') {
+        // High acrobatic flip
+        this.group.rotation.x += dt * 14;
+      } else {
+        this.group.rotation.x = THREE.MathUtils.damp(this.group.rotation.x, -0.15, 8, dt);
+        this.torso.position.y = 1.15;
+      }
+      this.leftLeg.rotation.x = 0.45;
+      this.rightLeg.rotation.x = -0.45;
+      this.leftArm.rotation.x = -0.7;
+      this.rightArm.rotation.x = 0.5;
+    } else if (speedForward > 0.5) {
+      // Ground Running / Sprinting (normalize rotation after flip)
+      this.group.rotation.x = this.group.rotation.x % (Math.PI * 2);
+      if (this.group.rotation.x > Math.PI) this.group.rotation.x -= Math.PI * 2;
+      this.group.rotation.x = THREE.MathUtils.damp(this.group.rotation.x, 0.12, 10, dt);
+      this.runCycle += dt * (speedForward * 1.15);
+      const legAngle = Math.sin(this.runCycle) * 0.75;
+      const armAngle = -legAngle * 0.65;
+
+      this.leftLeg.rotation.x = legAngle;
+      this.rightLeg.rotation.x = -legAngle;
+      this.leftShin.rotation.x = legAngle > 0 ? legAngle * 0.6 : 0;
+      this.rightShin.rotation.x = -legAngle > 0 ? -legAngle * 0.6 : 0;
+
+      this.leftArm.rotation.x = armAngle;
+      this.rightArm.rotation.x = -armAngle;
+
+      // Slight vertical bounce
+      this.torso.position.y = 1.15 + Math.abs(Math.sin(this.runCycle * 2)) * 0.08;
+      this.headGroup.position.y = 1.62 + Math.abs(Math.sin(this.runCycle * 2)) * 0.04;
+    } else {
+      // Idle breathing
+      this.group.rotation.x = THREE.MathUtils.damp(this.group.rotation.x, 0, 10, dt);
+      this.torso.position.y = 1.15 + Math.sin(this.animTimer * 2.5) * 0.03;
+      this.headGroup.position.y = 1.62 + Math.sin(this.animTimer * 2.5) * 0.02;
+      this.leftArm.rotation.x = Math.sin(this.animTimer * 2.5) * 0.05;
+      this.rightArm.rotation.x = -Math.sin(this.animTimer * 2.5) * 0.05;
+      this.leftLeg.rotation.x = 0;
+      this.rightLeg.rotation.x = 0;
+    }
+  }
+}

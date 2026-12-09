@@ -1,0 +1,154 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React from 'react';
+import { RotateCcw, Home, ShoppingBag, AlertOctagon, Sparkles, Gem, ShieldPlus, Coins, Crown } from 'lucide-react';
+import { PlayerStats, LevelConfig } from '../types/game';
+
+interface GameOverModalProps {
+  stats: PlayerStats;
+  levelConfig: LevelConfig;
+  canRevive: boolean;
+  canDoubleCoins: boolean;
+  doubleCoinsClaimed: boolean;
+  isNewHighScore?: boolean;
+  isNewBestDistance?: boolean;
+  onReviveWithBonus: () => void;
+  onDoubleCoins: () => void;
+  onRetry: () => void;
+  onHome: () => void;
+  onShop: () => void;
+  onLeaderboard: () => void;
+}
+
+export const GameOverModal: React.FC<GameOverModalProps> = ({
+  stats,
+  levelConfig,
+  canRevive,
+  canDoubleCoins,
+  doubleCoinsClaimed,
+  isNewHighScore = false,
+  isNewBestDistance = false,
+  onReviveWithBonus,
+  onDoubleCoins,
+  onRetry,
+  onHome,
+  onShop,
+  onLeaderboard,
+}) => {
+  return (
+    <div className="absolute inset-0 z-40 bg-slate-950/85 backdrop-blur-none flex items-center justify-center p-4 select-none pointer-events-auto">
+      <div className="w-full max-w-sm rounded-3xl border border-rose-900/60 bg-slate-900/95 p-6 shadow-2xl flex flex-col items-center text-center">
+        <div className="w-12 h-12 rounded-full bg-rose-500/20 border border-rose-500/50 flex items-center justify-center text-rose-400 mb-3">
+          <AlertOctagon className="w-6 h-6" />
+        </div>
+
+        <span className="text-xs font-cyber text-rose-400 font-bold uppercase tracking-widest mb-1">
+          Warrior Defeated
+        </span>
+        <h2 className="font-game font-extrabold text-3xl text-white mb-2">
+          Rift Fracture
+        </h2>
+
+        <p className="text-xs text-slate-400 mb-3 font-cyber">
+          {levelConfig.name}
+          {stats.difficultyTier > 0 ? ` · Speed Tier +${stats.difficultyTier}` : ''}
+        </p>
+
+        {(isNewHighScore || isNewBestDistance) && (
+          <div className="mb-4 text-[11px] font-cyber font-bold uppercase tracking-wider text-amber-300">
+            ★ {isNewHighScore && isNewBestDistance
+              ? 'New High Score & Best Distance!'
+              : isNewHighScore
+              ? 'New All-Time High Score!'
+              : 'New Best Distance!'} ★
+          </div>
+        )}
+
+        {/* Run Stats Summary */}
+        <div className="w-full grid grid-cols-2 gap-2 mb-5 text-xs font-cyber">
+          <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-left">
+            <span className="text-slate-400 block text-[10px]">DISTANCE REACHED</span>
+            <span className="text-base font-game font-bold text-white tabular-nums">{stats.distance}m</span>
+          </div>
+
+          <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-left">
+            <span className="text-slate-400 block text-[10px]">FINAL SCORE</span>
+            <span className="text-base font-game font-bold text-amber-400 tabular-nums">{stats.score}</span>
+          </div>
+
+          <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-amber-400" />
+            <span className="text-slate-200 tabular-nums">
+              +{doubleCoinsClaimed ? stats.coins * 2 : stats.coins} Coins
+            </span>
+          </div>
+
+          <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center gap-2">
+            <Gem className="w-4 h-4 text-cyan-400" />
+            <span className="text-slate-200 tabular-nums">+{stats.crystals} Crystals</span>
+          </div>
+        </div>
+
+        {/* Buttons */}
+        <div className="flex flex-col gap-2.5 w-full">
+          {canRevive && (
+            <button
+              onClick={onReviveWithBonus}
+              className="w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-game font-black text-sm uppercase tracking-wider flex items-center justify-center gap-2 hover:brightness-110 active:scale-95 transition shadow-lg shadow-emerald-500/25"
+            >
+              <ShieldPlus className="w-4 h-4" />
+              Second Chance Revive (Ad)
+            </button>
+          )}
+
+          {canDoubleCoins && !doubleCoinsClaimed && stats.coins > 0 && (
+            <button
+              onClick={onDoubleCoins}
+              className="w-full py-2.5 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 font-game font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 hover:brightness-110 active:scale-95 transition shadow-lg shadow-amber-500/20"
+            >
+              <Coins className="w-4 h-4" />
+              2x Run Coins (+{stats.coins} Ad)
+            </button>
+          )}
+
+          <button
+            onClick={onRetry}
+            className="w-full py-3 rounded-2xl bg-gradient-to-r from-rose-500 to-amber-600 text-slate-950 font-game font-bold text-sm uppercase tracking-wider flex items-center justify-center gap-2 hover:brightness-110 active:scale-95 transition"
+          >
+            <RotateCcw className="w-4 h-4" />
+            Retry / Run Again
+          </button>
+
+          <div className="grid grid-cols-2 gap-2 w-full">
+            <button
+              onClick={onShop}
+              className="py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-game font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 transition"
+            >
+              <ShoppingBag className="w-4 h-4 text-amber-400" />
+              Armory
+            </button>
+
+            <button
+              onClick={onLeaderboard}
+              className="py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-game font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 transition"
+            >
+              <Crown className="w-4 h-4 text-amber-300" />
+              Leaderboard
+            </button>
+          </div>
+
+          <button
+            onClick={onHome}
+            className="w-full py-2.5 rounded-2xl bg-slate-950/80 border border-slate-800 hover:border-slate-700 text-slate-400 font-cyber text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition"
+          >
+            <Home className="w-4 h-4" />
+            Return to Menu
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

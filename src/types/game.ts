@@ -1,0 +1,314 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+export type GameState =
+  | 'menu'
+  | 'ready'
+  | 'countdown'
+  | 'running'
+  | 'paused'
+  | 'victory'
+  | 'gameover'
+  | 'restarting'
+  | 'level_select'
+  | 'shop'
+  | 'daily_challenges'
+  | 'settings'
+  | 'milestones'
+  | 'analytics'
+  | 'lucky_spin'
+  | 'leaderboard';
+
+export type GameMode = 'adventure' | 'endless' | 'time_trial' | 'tutorial';
+
+export type GraphicQuality = 'low' | 'medium' | 'high';
+
+export type HapticIntensity = 'low' | 'medium' | 'high';
+
+export type GameplayWeatherKind = 'Clear Sky' | 'Thunderstorm' | 'Golden Hour';
+
+export interface PlayerStats {
+  maxHealth: number;
+  currentHealth: number;
+  maxEnergy: number;
+  currentEnergy: number;
+  coins: number;
+  crystals: number;
+  score: number;
+  distance: number;
+  speed: number;
+  isInvulnerable: boolean;
+  isDashing: boolean;
+  isSliding: boolean;
+  isAttacking: boolean;
+  canDoubleJump: boolean;
+  grounded: boolean;
+  comboCount: number;
+  comboMultiplier: number;
+  comboTimer: number;
+  comboMaxTime: number;
+  maxCombo: number;
+  obstaclesCleared: number;
+  slidesCount: number;
+  difficultyTier: number;
+  hasShield: boolean;
+  magnetTimer: number;
+  magnetMaxTime: number;
+  scoreMultiplierTimer: number;
+  scoreMultiplierMaxTime: number;
+  scoreMultiplierValue: number; // 2x - 5x Rift Orb multiplier
+  streakScoreMultiplier: number; // Permanent 3+ day streak score bonus (e.g. 1.05..1.25)
+  feverTimer: number;
+  feverMaxTime: number;
+  avgReactionMs: number;
+  atmosphereLabel?: string;
+  weatherType?: string;
+  dynamicWeather?: GameplayWeatherKind;
+  lightningFlash?: boolean;
+  tutorialStep?: number;
+  tutorialTotalSteps?: number;
+  tutorialHint?: string;
+  tutorialCompleted?: boolean;
+}
+
+export type HeroAnimationState =
+  | 'idle'
+  | 'run'
+  | 'sprint'
+  | 'jump'
+  | 'double_jump'
+  | 'fall'
+  | 'slide'
+  | 'dash'
+  | 'attack'
+  | 'hit'
+  | 'victory';
+
+export interface ArmorCosmetic {
+  id: string;
+  name: string;
+  description: string;
+  primaryColor: string;
+  accentColor: string;
+  emissiveColor: string;
+  cost: number;
+  unlocked: boolean;
+  weeklyExclusive?: boolean;
+  unlockHint?: string;
+}
+
+export interface SwordCosmetic {
+  id: string;
+  name: string;
+  description: string;
+  bladeColor: string;
+  glowColor: string;
+  trailColor: string;
+  damageMultiplier: number;
+  cost: number;
+  unlocked: boolean;
+}
+
+export interface UpgradeItem {
+  id: string;
+  name: string;
+  description: string;
+  level: number;
+  maxLevel: number;
+  baseCost: number;
+  costMultiplier: number;
+}
+
+export interface VanityAuraOption {
+  id: string;
+  name: string;
+  color: string;
+  requiredStreak: number;
+  badgeName: string;
+}
+
+export interface LevelConfig {
+  id: number;
+  name: string;
+  subtitle: string;
+  description: string;
+  trackLength: number;
+  crystalTarget: number;
+  parTime: number; // in seconds
+  theme: 'sky_bridge' | 'ancient_temple' | 'broken_island' | 'crystal_cave' | 'guardian_arena';
+  skyColors: {
+    top: string;
+    bottom: string;
+    fog: string;
+    sun: string;
+  };
+  features: string[];
+}
+
+export interface LevelProgress {
+  levelId: number;
+  unlocked: boolean;
+  completed: boolean;
+  highScore: number;
+  bestTime: number;
+  crystalsCollected: number;
+  stars: number; // 0-3
+}
+
+export interface UserSettings {
+  graphicsQuality: GraphicQuality;
+  bgmVolume: number; // 0 to 1
+  sfxVolume: number; // 0 to 1
+  isMuted: boolean;
+  vibrationEnabled: boolean;
+  hapticIntensity: HapticIntensity;
+  joystickSensitivity: number; // 0.5 to 2.0
+  cameraFOV: number;
+  showFPS: boolean;
+}
+
+export interface BossState {
+  active: boolean;
+  name: string;
+  maxHealth: number;
+  currentHealth: number;
+  phase: number;
+  attackTimer: number;
+  isStunned: boolean;
+  stunTimer: number;
+}
+
+export type DailyChallengeMetric =
+  | 'coins'
+  | 'crystals'
+  | 'distance'
+  | 'max_combo'
+  | 'obstacles_cleared'
+  | 'slides';
+
+export interface DailyChallenge {
+  id: string;
+  title: string;
+  description: string;
+  metric: DailyChallengeMetric;
+  target: number;
+  progress: number;
+  rewardCoins: number;
+  rewardCrystals: number;
+  claimed: boolean;
+  singleRun?: boolean;
+  isMiniMission?: boolean;
+}
+
+export interface WeeklyBounty {
+  id: string;
+  title: string;
+  description: string;
+  metric: DailyChallengeMetric;
+  target: number;
+  progress: number;
+  rewardArmorId: string;
+  rewardArmorName: string;
+  rewardCoins: number;
+  rewardCrystals: number;
+  claimed: boolean;
+}
+
+export interface DailyMissionHistoryEntry {
+  id: string;
+  dateKey: string;
+  title: string;
+  description: string;
+  metric: DailyChallengeMetric;
+  target: number;
+  progress: number;
+  rewardCoins: number;
+  rewardCrystals: number;
+  claimed: boolean;
+  completedAt?: string;
+  claimedAt?: string;
+  source: 'daily' | 'mini' | 'weekly';
+}
+
+export interface DailyCheckpointState {
+  dateKey: string;
+  targetDistance: number;
+  bestSingleRunDistance: number;
+  windowStartHour: number;
+  windowEndHour: number;
+  rewardCoins: number;
+  rewardCrystals: number;
+  unlocked: boolean;
+  claimed: boolean;
+  claimedAt?: string;
+}
+
+export interface DailyChallengesState {
+  currentDateKey: string;
+  loginStreak: number;
+  lastLoginDateKey: string;
+  dailyBonusClaimed: boolean;
+  loginDates?: string[];
+  challenges: DailyChallenge[];
+  miniMissions?: DailyChallenge[];
+  miniMissionRerolls?: number;
+  weeklyKey?: string;
+  weeklyBounties?: WeeklyBounty[];
+  missionHistory?: DailyMissionHistoryEntry[];
+  unlockedBadges?: string[];
+  unlockedAuras?: string[];
+  selectedAuraId?: string;
+  dailyCheckpoint?: DailyCheckpointState;
+}
+
+export interface LiveJitterSnapshot {
+  totalFrames: number;
+  jitterFrames: number; // frames > 30ms
+  jitterFrequencyPct: number;
+  avgFrameMs: number;
+  maxFrameMs: number;
+  optimalFrames: number; // <= 16.7ms
+  fairFrames: number; // 16.8 - 30ms
+  moderateJitterFrames: number; // 30.1 - 50ms
+  heavyStallFrames: number; // > 50ms
+}
+
+export interface RunJitterRecord {
+  id: string;
+  recordedAt: string;
+  mode: GameMode;
+  graphicsQuality: GraphicQuality;
+  totalFrames: number;
+  jitterFrames: number;
+  jitterFrequencyPct: number;
+  avgFrameMs: number;
+  maxFrameMs: number;
+  optimalFrames: number;
+  fairFrames: number;
+  moderateJitterFrames: number;
+  heavyStallFrames: number;
+  hardwareCores: number;
+  devicePixelRatio: number;
+}
+
+export interface RunPerformanceSample {
+  comboMultiplier: number;
+  avgReactionMs: number;
+  recordedAt: string;
+}
+
+export interface LeaderboardEntry {
+  id: string;
+  playerName: string;
+  mode: GameMode;
+  levelId: number;
+  levelName: string;
+  score: number;
+  distance: number;
+  crystals: number;
+  maxCombo: number;
+  armorId: string;
+  recordedAt: string;
+}
