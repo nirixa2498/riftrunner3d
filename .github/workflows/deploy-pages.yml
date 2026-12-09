@@ -32,17 +32,37 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      - name: Typecheck TypeScript
+        run: npm run lint
+
       - name: Build production web game
         run: npm run build
 
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
+      - name: Upload Web Dist Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rift-runner-3d-web-dist
+          path: "./dist"
 
-      - name: Upload dist artifact
+      - name: Configure GitHub Pages
+        id: pages_cfg
+        continue-on-error: true
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Upload Pages Artifact
+        if: steps.pages_cfg.outcome == 'success'
         uses: actions/upload-pages-artifact@v3
         with:
           path: "./dist"
 
       - name: Deploy to GitHub Pages
         id: deployment
+        if: steps.pages_cfg.outcome == 'success'
         uses: actions/deploy-pages@v4
+
+      - name: Pages Availability Notice
+        if: steps.pages_cfg.outcome != 'success'
+        run: |
+          echo "::notice::Web build succeeded and dist artifact was uploaded. To host live on GitHub Pages, make sure Settings -> Pages uses GitHub Actions (and the repository is Public or on a Pages-enabled plan)."
