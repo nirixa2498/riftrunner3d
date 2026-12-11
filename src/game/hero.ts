@@ -4,7 +4,13 @@
  */
 
 import * as THREE from 'three';
-import { ArmorCosmetic, HeroAnimationState, SwordCosmetic } from '../types/game';
+import {
+  ArmorCosmetic,
+  HeroAnimationState,
+  HeroArchetype,
+  HeroCharacterConfig,
+  SwordCosmetic,
+} from '../types/game';
 
 // Pre-allocated math variables for zero-GC in render loop
 const _v1 = new THREE.Vector3();
@@ -57,6 +63,21 @@ export class HeroCharacter {
   private armorRoughnessMap: THREE.CanvasTexture;
   private armorBumpMap: THREE.CanvasTexture;
   private capeWeaveMap: THREE.CanvasTexture;
+
+  // Character Archetype 3D Attachments (Kael, Nyx, Valkyrie-X, Titan-09)
+  private currentArchetype: HeroArchetype = 'vanguard';
+  private vanguardCrest: THREE.Mesh;
+  private assassinGroup: THREE.Group;
+  private assassinScarfLeft: THREE.Mesh;
+  private assassinScarfRight: THREE.Mesh;
+  private seraphGroup: THREE.Group;
+  private seraphWingLeft: THREE.Mesh;
+  private seraphWingRight: THREE.Mesh;
+  private seraphHalo: THREE.Mesh;
+  private roninGroup: THREE.Group;
+  private roninPauldronLeft: THREE.Mesh;
+  private roninPauldronRight: THREE.Mesh;
+  private wingGlowMaterial: THREE.MeshBasicMaterial;
 
   // Animation timeline state
   public animState: HeroAnimationState = 'idle';
@@ -133,7 +154,7 @@ export class HeroCharacter {
         bCtx.stroke();
       }
 
-      // Sharp segmented armor plate borders & bevel highlights
+      // Sharp segmented armor plate borders, machined bevel highlights & corner rivets
       const panels = 2;
       const pSize = size / panels;
       for (let row = 0; row < panels; row++) {
@@ -141,25 +162,40 @@ export class HeroCharacter {
           const px = col * pSize;
           const py = row * pSize;
 
-          mCtx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
+          mCtx.strokeStyle = 'rgba(15, 23, 42, 0.58)';
           mCtx.lineWidth = 6;
           mCtx.strokeRect(px + 6, py + 6, pSize - 12, pSize - 12);
 
-          mCtx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+          mCtx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
           mCtx.lineWidth = 3;
-          mCtx.strokeRect(px + 11, py + 11, pSize - 22, pSize - 22);
+          mCtx.strokeRect(px + 12, py + 12, pSize - 24, pSize - 24);
 
-          rCtx.strokeStyle = '#242424';
+          // Corner armor rivets for crisp silhouette detail
+          mCtx.fillStyle = 'rgba(255, 255, 255, 0.82)';
+          const rOff = 22;
+          const rivets = [
+            [px + rOff, py + rOff],
+            [px + pSize - rOff, py + rOff],
+            [px + rOff, py + pSize - rOff],
+            [px + pSize - rOff, py + pSize - rOff],
+          ];
+          rivets.forEach(([rx, ry]) => {
+            mCtx.beginPath();
+            mCtx.arc(rx, ry, 4, 0, Math.PI * 2);
+            mCtx.fill();
+          });
+
+          rCtx.strokeStyle = '#1e1e1e';
           rCtx.lineWidth = 5;
           rCtx.strokeRect(px + 10, py + 10, pSize - 20, pSize - 20);
 
-          bCtx.strokeStyle = '#202020';
+          bCtx.strokeStyle = '#181818';
           bCtx.lineWidth = 6;
           bCtx.strokeRect(px + 6, py + 6, pSize - 12, pSize - 12);
 
-          bCtx.strokeStyle = '#d8d8d8';
+          bCtx.strokeStyle = '#e5e5e5';
           bCtx.lineWidth = 3;
-          bCtx.strokeRect(px + 11, py + 11, pSize - 22, pSize - 22);
+          bCtx.strokeRect(px + 12, py + 12, pSize - 24, pSize - 24);
         }
       }
     }
@@ -333,12 +369,12 @@ export class HeroCharacter {
     this.helmet.castShadow = true;
     this.headGroup.add(this.helmet);
 
-    // Aerodynamic helmet crest
+    // Aerodynamic helmet crest (Vanguard default)
     const crestGeo = new THREE.ConeGeometry(0.08, 0.3, 4);
     crestGeo.rotateX(-Math.PI / 4);
-    const crest = new THREE.Mesh(crestGeo, this.accentMaterial);
-    crest.position.set(0, 0.22, -0.05);
-    this.headGroup.add(crest);
+    this.vanguardCrest = new THREE.Mesh(crestGeo, this.accentMaterial);
+    this.vanguardCrest.position.set(0, 0.22, -0.05);
+    this.headGroup.add(this.vanguardCrest);
 
     // Glowing Visor slit (accent detail)
     const visorGeo = new THREE.BoxGeometry(0.3, 0.08, 0.05);
@@ -347,6 +383,93 @@ export class HeroCharacter {
     this.headGroup.add(this.visor);
 
     this.group.add(this.headGroup);
+
+    // --- Archetype Silhouette Modules ---
+    this.wingGlowMaterial = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+
+    // A) Assassin (Nyx · Cyber Shadow): Twin fox-crest helmet fins + twin cyber-scarf ribbons
+    this.assassinGroup = new THREE.Group();
+    const earGeo = new THREE.ConeGeometry(0.06, 0.28, 4);
+    const leftEar = new THREE.Mesh(earGeo, this.accentMaterial);
+    leftEar.position.set(-0.14, 1.84, -0.02);
+    leftEar.rotation.set(-0.25, 0, 0.28);
+    const rightEar = new THREE.Mesh(earGeo, this.accentMaterial);
+    rightEar.position.set(0.14, 1.84, -0.02);
+    rightEar.rotation.set(-0.25, 0, -0.28);
+    this.assassinGroup.add(leftEar, rightEar);
+
+    const scarfGeo = new THREE.BoxGeometry(0.11, 0.04, 0.72);
+    scarfGeo.translate(0, 0, -0.36);
+    this.assassinScarfLeft = new THREE.Mesh(scarfGeo, this.wingGlowMaterial);
+    this.assassinScarfLeft.position.set(-0.14, 1.44, -0.15);
+    this.assassinScarfRight = new THREE.Mesh(scarfGeo, this.wingGlowMaterial);
+    this.assassinScarfRight.position.set(0.14, 1.44, -0.15);
+    this.assassinGroup.add(this.assassinScarfLeft, this.assassinScarfRight);
+    this.assassinGroup.visible = false;
+    this.group.add(this.assassinGroup);
+
+    // B) Seraph (Valkyrie-X · Seraph): Dual translucent thruster wings + glowing halo crown
+    this.seraphGroup = new THREE.Group();
+    const wingGeo = new THREE.BoxGeometry(0.76, 0.28, 0.04);
+    wingGeo.translate(0.42, 0.08, 0);
+    this.seraphWingLeft = new THREE.Mesh(wingGeo, this.wingGlowMaterial);
+    this.seraphWingLeft.position.set(-0.12, 1.32, -0.22);
+    this.seraphWingLeft.rotation.set(0.18, 2.75, 0.24);
+    this.seraphWingRight = new THREE.Mesh(wingGeo, this.wingGlowMaterial);
+    this.seraphWingRight.position.set(0.12, 1.32, -0.22);
+    this.seraphWingRight.rotation.set(0.18, -0.39, 0.24);
+
+    const haloGeo = new THREE.TorusGeometry(0.24, 0.028, 8, 24);
+    haloGeo.rotateX(Math.PI / 2);
+    this.seraphHalo = new THREE.Mesh(haloGeo, this.glowMaterial);
+    this.seraphHalo.position.set(0, 1.94, -0.04);
+    this.seraphGroup.add(this.seraphWingLeft, this.seraphWingRight, this.seraphHalo);
+    this.seraphGroup.visible = false;
+    this.group.add(this.seraphGroup);
+
+    // C) Ronin (Titan-09 · Nova Ronin): Horned oni crest + dorsal reactor fins + heavy angular pauldrons
+    this.roninGroup = new THREE.Group();
+    const hornGeo = new THREE.ConeGeometry(0.055, 0.34, 4);
+    const leftHorn = new THREE.Mesh(hornGeo, this.glowMaterial);
+    leftHorn.position.set(-0.18, 1.85, 0.14);
+    leftHorn.rotation.set(0.42, 0, 0.55);
+    const rightHorn = new THREE.Mesh(hornGeo, this.glowMaterial);
+    rightHorn.position.set(0.18, 1.85, 0.14);
+    rightHorn.rotation.set(0.42, 0, -0.55);
+
+    const dorsalGeo = new THREE.BoxGeometry(0.08, 0.42, 0.24);
+    const dorsalLeft = new THREE.Mesh(dorsalGeo, this.accentMaterial);
+    dorsalLeft.position.set(-0.16, 1.48, -0.24);
+    dorsalLeft.rotation.set(-0.35, 0, 0.2);
+    const dorsalRight = new THREE.Mesh(dorsalGeo, this.accentMaterial);
+    dorsalRight.position.set(0.16, 1.48, -0.24);
+    dorsalRight.rotation.set(-0.35, 0, -0.2);
+
+    const heavyPauldronGeo = new THREE.BoxGeometry(0.32, 0.24, 0.34);
+    this.roninPauldronLeft = new THREE.Mesh(heavyPauldronGeo, this.accentMaterial);
+    this.roninPauldronLeft.position.set(-0.44, 1.44, 0);
+    this.roninPauldronLeft.rotation.z = 0.22;
+    this.roninPauldronRight = new THREE.Mesh(heavyPauldronGeo, this.accentMaterial);
+    this.roninPauldronRight.position.set(0.44, 1.44, 0);
+    this.roninPauldronRight.rotation.z = -0.22;
+
+    this.roninGroup.add(
+      leftHorn,
+      rightHorn,
+      dorsalLeft,
+      dorsalRight,
+      this.roninPauldronLeft,
+      this.roninPauldronRight
+    );
+    this.roninGroup.visible = false;
+    this.group.add(this.roninGroup);
 
     // 5. Pauldrons (Shoulder armor plates)
     const pauldronGeo = new THREE.BoxGeometry(0.22, 0.18, 0.26);
@@ -475,11 +598,49 @@ export class HeroCharacter {
   }
 
   // Live cosmetic customization
+  public applyHeroCharacter(heroCfg: HeroCharacterConfig) {
+    this.currentArchetype = heroCfg.archetype;
+    this.vanguardCrest.visible = heroCfg.archetype === 'vanguard';
+    this.assassinGroup.visible = heroCfg.archetype === 'assassin';
+    this.seraphGroup.visible = heroCfg.archetype === 'seraph';
+    this.roninGroup.visible = heroCfg.archetype === 'ronin';
+
+    this.leftShoulder.visible = heroCfg.archetype !== 'ronin';
+    this.rightShoulder.visible = heroCfg.archetype !== 'ronin';
+    this.capeMesh.visible = heroCfg.archetype === 'vanguard' || heroCfg.archetype === 'ronin';
+
+    // Subtle body proportion personality per Pro Max hero
+    if (heroCfg.archetype === 'assassin') {
+      this.torso.scale.set(0.88, 1.0, 0.88);
+      this.group.scale.set(0.96, 1.0, 0.96);
+    } else if (heroCfg.archetype === 'seraph') {
+      this.torso.scale.set(0.92, 1.04, 0.92);
+      this.group.scale.set(1.0, 1.03, 1.0);
+    } else if (heroCfg.archetype === 'ronin') {
+      this.torso.scale.set(1.14, 1.05, 1.12);
+      this.group.scale.set(1.06, 1.05, 1.06);
+    } else {
+      this.torso.scale.set(1, 1, 1);
+      this.group.scale.set(1, 1, 1);
+    }
+
+    this.wingGlowMaterial.color.set(heroCfg.emissiveColor);
+    this.armorMaterial.color.set(heroCfg.primaryColor);
+    this.accentMaterial.color.set(heroCfg.accentColor);
+    this.capeMaterial.color.set(heroCfg.accentColor);
+    this.glowMaterial.color.set(heroCfg.emissiveColor);
+  }
+
+  public getArchetype(): HeroArchetype {
+    return this.currentArchetype;
+  }
+
   public applyArmorCosmetic(armor: ArmorCosmetic) {
     this.armorMaterial.color.set(armor.primaryColor);
     this.accentMaterial.color.set(armor.accentColor);
     this.capeMaterial.color.set(armor.accentColor);
     this.glowMaterial.color.set(armor.emissiveColor);
+    this.wingGlowMaterial.color.set(armor.emissiveColor);
   }
 
   public applyTextureSharpness(anisotropy: number) {
@@ -553,7 +714,7 @@ export class HeroCharacter {
     const pulse = 0.85 + Math.sin(this.animTimer * 5) * 0.15;
     this.swordBladeMaterial.emissiveIntensity = 0.7 * pulse;
 
-    // Animate Cape flutter
+    // Animate Cape flutter & archetype dynamic silhouettes (wings, scarves, halo)
     const capePos = this.capeGeometry.attributes.position;
     for (let i = 0; i < capePos.count; i++) {
       const y = capePos.getY(i);
@@ -561,6 +722,20 @@ export class HeroCharacter {
       capePos.setZ(i, (y * 0.4) + wave);
     }
     capePos.needsUpdate = true;
+
+    if (this.currentArchetype === 'assassin') {
+      const flutter = Math.sin(this.animTimer * 14) * 0.22;
+      this.assassinScarfLeft.rotation.y = 0.2 + flutter;
+      this.assassinScarfRight.rotation.y = -0.2 - flutter;
+      this.assassinScarfLeft.rotation.x = 0.12 + Math.cos(this.animTimer * 11) * 0.14;
+      this.assassinScarfRight.rotation.x = 0.12 - Math.cos(this.animTimer * 11) * 0.14;
+    } else if (this.currentArchetype === 'seraph') {
+      const flap = Math.sin(this.animTimer * (isGrounded ? 6.5 : 13)) * 0.24;
+      this.seraphWingLeft.rotation.z = 0.24 + flap;
+      this.seraphWingRight.rotation.z = 0.24 + flap;
+      this.seraphHalo.rotation.z += dt * 1.4;
+      this.seraphHalo.position.y = 1.94 + Math.sin(this.animTimer * 4) * 0.03;
+    }
 
     // Update animations based on state
     if (this.animState === 'attack') {

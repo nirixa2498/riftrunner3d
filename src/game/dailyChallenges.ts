@@ -4,14 +4,144 @@
  */
 
 import {
+  AchievementDefinition,
+  AchievementProgress,
   DailyChallenge,
   DailyChallengesState,
   DailyCheckpointState,
   DailyMissionHistoryEntry,
+  DailyQuestMilestoneState,
   PlayerStats,
   WeeklyBounty,
 } from '../types/game';
 import { VANITY_AURAS } from './levels';
+
+export const ACHIEVEMENT_DEFINITIONS: AchievementDefinition[] = [
+  {
+    id: 'ach_distance',
+    title: 'Rift Distance Voyager',
+    description: 'Cover cumulative sky distance across all campaign and endless runs.',
+    metric: 'distance',
+    tiers: [
+      { tier: 1, rankLabel: 'Bronze', target: 1500, rewardCoins: 150, rewardCrystals: 15 },
+      { tier: 2, rankLabel: 'Silver', target: 5000, rewardCoins: 300, rewardCrystals: 30, rewardSpins: 1 },
+      {
+        tier: 3,
+        rankLabel: 'Gold',
+        target: 15000,
+        rewardCoins: 600,
+        rewardCrystals: 60,
+        rewardSpins: 1,
+        rewardTrailId: 'trail_rainbow',
+        rewardTrailName: 'Omega 8D Spectrum Trail',
+      },
+      { tier: 4, rankLabel: 'Mythic', target: 40000, rewardCoins: 1200, rewardCrystals: 125, rewardSpins: 2 },
+    ],
+  },
+  {
+    id: 'ach_obstacles',
+    title: 'Gauntlet Destroyer',
+    description: 'Shatter or cleanly clear obstacles with slashes, dashes, and dodges.',
+    metric: 'obstacles_cleared',
+    tiers: [
+      { tier: 1, rankLabel: 'Bronze', target: 25, rewardCoins: 120, rewardCrystals: 12 },
+      { tier: 2, rankLabel: 'Silver', target: 100, rewardCoins: 260, rewardCrystals: 28, rewardSpins: 1 },
+      { tier: 3, rankLabel: 'Gold', target: 300, rewardCoins: 520, rewardCrystals: 55, rewardSpins: 1 },
+      { tier: 4, rankLabel: 'Mythic', target: 750, rewardCoins: 1000, rewardCrystals: 110, rewardSpins: 2 },
+    ],
+  },
+  {
+    id: 'ach_combo',
+    title: 'Combo Grandmaster',
+    description: 'Reach blistering unbroken combo chains inside a single run.',
+    metric: 'max_combo',
+    tiers: [
+      { tier: 1, rankLabel: 'Bronze', target: 15, rewardCoins: 140, rewardCrystals: 15 },
+      { tier: 2, rankLabel: 'Silver', target: 30, rewardCoins: 320, rewardCrystals: 35, rewardSpins: 1 },
+      {
+        tier: 3,
+        rankLabel: 'Gold',
+        target: 50,
+        rewardCoins: 650,
+        rewardCrystals: 70,
+        rewardSpins: 1,
+        rewardHeroId: 'hero_titan',
+        rewardHeroName: 'Titan-09 · Nova Ronin',
+      },
+      { tier: 4, rankLabel: 'Mythic', target: 80, rewardCoins: 1400, rewardCrystals: 150, rewardSpins: 3 },
+    ],
+  },
+  {
+    id: 'ach_crystals',
+    title: 'Crystal Sovereign',
+    description: 'Harvest Rift Crystals throughout sky bridges and cavern runs.',
+    metric: 'crystals',
+    tiers: [
+      { tier: 1, rankLabel: 'Bronze', target: 40, rewardCoins: 160, rewardCrystals: 18 },
+      { tier: 2, rankLabel: 'Silver', target: 150, rewardCoins: 340, rewardCrystals: 40, rewardSpins: 1 },
+      { tier: 3, rankLabel: 'Gold', target: 400, rewardCoins: 700, rewardCrystals: 80, rewardSpins: 2 },
+      { tier: 4, rankLabel: 'Mythic', target: 1000, rewardCoins: 1500, rewardCrystals: 160, rewardSpins: 3 },
+    ],
+  },
+  {
+    id: 'ach_coins',
+    title: 'Sky Coin Tycoon',
+    description: 'Amass golden sky coins across every adventure and endless sprint.',
+    metric: 'coins',
+    tiers: [
+      { tier: 1, rankLabel: 'Bronze', target: 250, rewardCoins: 150, rewardCrystals: 15 },
+      {
+        tier: 2,
+        rankLabel: 'Silver',
+        target: 1000,
+        rewardCoins: 350,
+        rewardCrystals: 35,
+        rewardSpins: 1,
+        rewardTrailId: 'trail_aurora',
+        rewardTrailName: 'Emerald Aurora Ribbon',
+      },
+      { tier: 3, rankLabel: 'Gold', target: 3000, rewardCoins: 680, rewardCrystals: 70, rewardSpins: 2 },
+      { tier: 4, rankLabel: 'Mythic', target: 7500, rewardCoins: 1350, rewardCrystals: 140, rewardSpins: 3 },
+    ],
+  },
+  {
+    id: 'ach_acrobatics',
+    title: 'Acrobatic Phantom',
+    description: 'Chain Rift Jumps, low tactical Slides, and supersonic Rift Dashes.',
+    metric: 'acrobatics',
+    tiers: [
+      { tier: 1, rankLabel: 'Bronze', target: 25, rewardCoins: 130, rewardCrystals: 12 },
+      { tier: 2, rankLabel: 'Silver', target: 90, rewardCoins: 280, rewardCrystals: 28, rewardSpins: 1 },
+      { tier: 3, rankLabel: 'Gold', target: 240, rewardCoins: 560, rewardCrystals: 60, rewardSpins: 1 },
+      { tier: 4, rankLabel: 'Mythic', target: 600, rewardCoins: 1100, rewardCrystals: 120, rewardSpins: 2 },
+    ],
+  },
+  {
+    id: 'ach_stars',
+    title: 'Campaign Conqueror',
+    description: 'Earn Campaign Stars across all 8 Rift Runner worlds.',
+    metric: 'stars_earned',
+    tiers: [
+      { tier: 1, rankLabel: 'Bronze', target: 3, rewardCoins: 180, rewardCrystals: 20 },
+      { tier: 2, rankLabel: 'Silver', target: 9, rewardCoins: 400, rewardCrystals: 45, rewardSpins: 1 },
+      { tier: 3, rankLabel: 'Gold', target: 16, rewardCoins: 800, rewardCrystals: 85, rewardSpins: 2 },
+      { tier: 4, rankLabel: 'Mythic', target: 24, rewardCoins: 1600, rewardCrystals: 180, rewardSpins: 3 },
+    ],
+  },
+];
+
+export const DAILY_MILESTONE_CHEST_T1 = {
+  requiredCompleted: 2,
+  rewardCoins: 150,
+  rewardCrystals: 15,
+};
+
+export const DAILY_MILESTONE_CHEST_T2 = {
+  requiredCompleted: 4,
+  rewardCoins: 320,
+  rewardCrystals: 38,
+  rewardSpins: 1,
+};
 
 export interface DailyLoginReward {
   day: number;
@@ -518,6 +648,35 @@ export function getCheckpointRemainingMinutes(
   return Math.max(0, Math.ceil((endTime.getTime() - now.getTime()) / 60000));
 }
 
+export function createDailyQuestMilestones(dateKey: string): DailyQuestMilestoneState {
+  return {
+    dateKey,
+    tier1Claimed: false,
+    tier2Claimed: false,
+  };
+}
+
+export function syncAchievementsList(existing?: AchievementProgress[]): AchievementProgress[] {
+  const prevMap = new Map<string, AchievementProgress>();
+  if (Array.isArray(existing)) {
+    for (const item of existing) {
+      if (item && typeof item.id === 'string') {
+        prevMap.set(item.id, item);
+      }
+    }
+  }
+  return ACHIEVEMENT_DEFINITIONS.map((def) => {
+    const found = prevMap.get(def.id);
+    return {
+      id: def.id,
+      progress: found && Number.isFinite(found.progress) ? Math.max(0, found.progress) : 0,
+      claimedTiers: Array.isArray(found?.claimedTiers)
+        ? found.claimedTiers.filter((t) => typeof t === 'number')
+        : [],
+    };
+  });
+}
+
 export function syncDailyStateWithToday(existing?: DailyChallengesState): DailyChallengesState {
   const now = new Date();
   const today = getLocalDateKey(now);
@@ -542,6 +701,8 @@ export function syncDailyStateWithToday(existing?: DailyChallengesState): DailyC
       unlockedAuras: [],
       selectedAuraId: undefined,
       dailyCheckpoint: createDailyCheckpointForDate(today, now),
+      dailyQuestMilestones: createDailyQuestMilestones(today),
+      achievements: syncAchievementsList(existing?.achievements),
     };
     return baseState;
   }
@@ -561,6 +722,8 @@ export function syncDailyStateWithToday(existing?: DailyChallengesState): DailyC
     ? generateWeeklyBounties(weekKey)
     : existing.weeklyBounties!;
 
+  const syncedAchievements = syncAchievementsList(existing.achievements);
+
   if (existing.currentDateKey === today) {
     const needsMini = !Array.isArray(existing.miniMissions) || existing.miniMissions.length === 0;
     const loginDates = buildUpdatedLoginDates(existing.loginDates, today, existing.loginStreak);
@@ -569,6 +732,10 @@ export function syncDailyStateWithToday(existing?: DailyChallengesState): DailyC
       existing.dailyCheckpoint && existing.dailyCheckpoint.dateKey === today
         ? existing.dailyCheckpoint
         : createDailyCheckpointForDate(today, now);
+    const syncedMilestones =
+      existing.dailyQuestMilestones && existing.dailyQuestMilestones.dateKey === today
+        ? existing.dailyQuestMilestones
+        : createDailyQuestMilestones(today);
 
     return {
       ...existing,
@@ -579,6 +746,8 @@ export function syncDailyStateWithToday(existing?: DailyChallengesState): DailyC
       weeklyBounties: resolvedWeeklyBounties,
       missionHistory: syncedHistory,
       dailyCheckpoint: syncedCheckpoint,
+      dailyQuestMilestones: syncedMilestones,
+      achievements: syncedAchievements,
       ...unlocks,
     };
   }
@@ -607,6 +776,8 @@ export function syncDailyStateWithToday(existing?: DailyChallengesState): DailyC
     unlockedAuras: existing.unlockedAuras || [],
     selectedAuraId: existing.selectedAuraId,
     dailyCheckpoint: createDailyCheckpointForDate(today, now),
+    dailyQuestMilestones: createDailyQuestMilestones(today),
+    achievements: syncedAchievements,
   };
   const unlocks = syncStreakUnlocks(nextBase);
 
@@ -678,7 +849,8 @@ function updateWeeklyBountyProgress(
 export function applyRunProgressToDaily(
   state: DailyChallengesState,
   deltaStats: PlayerStats,
-  fullRunStats?: PlayerStats
+  fullRunStats?: PlayerStats,
+  totalStarsEarned: number = 0
 ): DailyChallengesState {
   const synced = syncDailyStateWithToday(state);
   const fullStats = fullRunStats ?? deltaStats;
@@ -698,6 +870,28 @@ export function applyRunProgressToDaily(
     updatedMiniMissions,
     synced.currentDateKey
   );
+
+  const acrobaticsDelta =
+    (deltaStats.slidesCount || 0) +
+    (deltaStats.jumpsCount || 0) +
+    (deltaStats.dashesCount || 0);
+
+  const updatedAchievements = syncAchievementsList(synced.achievements).map((ach) => {
+    const def = ACHIEVEMENT_DEFINITIONS.find((d) => d.id === ach.id);
+    if (!def) return ach;
+    let nextProg = ach.progress;
+    if (def.metric === 'distance') nextProg += deltaStats.distance;
+    else if (def.metric === 'coins') nextProg += deltaStats.coins;
+    else if (def.metric === 'crystals') nextProg += deltaStats.crystals;
+    else if (def.metric === 'obstacles_cleared') nextProg += deltaStats.obstaclesCleared;
+    else if (def.metric === 'max_combo') nextProg = Math.max(nextProg, fullStats.maxCombo);
+    else if (def.metric === 'acrobatics') nextProg += acrobaticsDelta;
+    else if (def.metric === 'stars_earned') nextProg = Math.max(nextProg, totalStarsEarned);
+    return {
+      ...ach,
+      progress: nextProg,
+    };
+  });
 
   const baseCheckpoint =
     synced.dailyCheckpoint || createDailyCheckpointForDate(synced.currentDateKey);
@@ -720,6 +914,7 @@ export function applyRunProgressToDaily(
     weeklyBounties: updatedWeekly,
     missionHistory: updatedHistory,
     dailyCheckpoint: updatedCheckpoint,
+    achievements: updatedAchievements,
   };
 }
 
@@ -911,6 +1106,90 @@ export function getRewardForLoginStreak(streak: number): DailyLoginReward {
   return DAILY_LOGIN_REWARDS[idx];
 }
 
+export function claimDailyQuestMilestoneInState(
+  state: DailyChallengesState,
+  tier: 1 | 2
+): {
+  nextState: DailyChallengesState;
+  rewardCoins: number;
+  rewardCrystals: number;
+  rewardSpins: number;
+} | null {
+  const synced = syncDailyStateWithToday(state);
+  const milestones = synced.dailyQuestMilestones || createDailyQuestMilestones(synced.currentDateKey);
+  const completedCount = synced.challenges.filter((c) => c.progress >= c.target).length;
+
+  if (tier === 1) {
+    if (milestones.tier1Claimed || completedCount < DAILY_MILESTONE_CHEST_T1.requiredCompleted) {
+      return null;
+    }
+    return {
+      nextState: {
+        ...synced,
+        dailyQuestMilestones: { ...milestones, tier1Claimed: true },
+      },
+      rewardCoins: DAILY_MILESTONE_CHEST_T1.rewardCoins,
+      rewardCrystals: DAILY_MILESTONE_CHEST_T1.rewardCrystals,
+      rewardSpins: 0,
+    };
+  }
+
+  if (milestones.tier2Claimed || completedCount < DAILY_MILESTONE_CHEST_T2.requiredCompleted) {
+    return null;
+  }
+  return {
+    nextState: {
+      ...synced,
+      dailyQuestMilestones: { ...milestones, tier2Claimed: true },
+    },
+    rewardCoins: DAILY_MILESTONE_CHEST_T2.rewardCoins,
+    rewardCrystals: DAILY_MILESTONE_CHEST_T2.rewardCrystals,
+    rewardSpins: DAILY_MILESTONE_CHEST_T2.rewardSpins,
+  };
+}
+
+export function claimAchievementTierInState(
+  state: DailyChallengesState,
+  achievementId: string,
+  tierNumber: number
+): {
+  nextState: DailyChallengesState;
+  rewardCoins: number;
+  rewardCrystals: number;
+  rewardSpins: number;
+  rewardTrailId?: string;
+  rewardHeroId?: string;
+} | null {
+  const synced = syncDailyStateWithToday(state);
+  const def = ACHIEVEMENT_DEFINITIONS.find((d) => d.id === achievementId);
+  const achList = syncAchievementsList(synced.achievements);
+  const prog = achList.find((a) => a.id === achievementId);
+  const tierDef = def?.tiers.find((t) => t.tier === tierNumber);
+
+  if (!def || !prog || !tierDef) return null;
+  if (prog.claimedTiers.includes(tierNumber) || prog.progress < tierDef.target) {
+    return null;
+  }
+
+  const nextAchList = achList.map((a) =>
+    a.id === achievementId
+      ? { ...a, claimedTiers: [...a.claimedTiers, tierNumber].sort((x, y) => x - y) }
+      : a
+  );
+
+  return {
+    nextState: {
+      ...synced,
+      achievements: nextAchList,
+    },
+    rewardCoins: tierDef.rewardCoins,
+    rewardCrystals: tierDef.rewardCrystals,
+    rewardSpins: tierDef.rewardSpins || 0,
+    rewardTrailId: tierDef.rewardTrailId,
+    rewardHeroId: tierDef.rewardHeroId,
+  };
+}
+
 export function getClaimableDailyCount(state: DailyChallengesState): number {
   const synced = syncDailyStateWithToday(state);
   const loginCount = synced.dailyBonusClaimed ? 0 : 1;
@@ -918,6 +1197,28 @@ export function getClaimableDailyCount(state: DailyChallengesState): number {
     synced.dailyCheckpoint && synced.dailyCheckpoint.unlocked && !synced.dailyCheckpoint.claimed
       ? 1
       : 0;
+
+  const completedDailyCount = synced.challenges.filter((c) => c.progress >= c.target).length;
+  const milestones = synced.dailyQuestMilestones;
+  const milestoneChestCount =
+    (completedDailyCount >= DAILY_MILESTONE_CHEST_T1.requiredCompleted && !milestones?.tier1Claimed
+      ? 1
+      : 0) +
+    (completedDailyCount >= DAILY_MILESTONE_CHEST_T2.requiredCompleted && !milestones?.tier2Claimed
+      ? 1
+      : 0);
+
+  let achievementCount = 0;
+  for (const ach of syncAchievementsList(synced.achievements)) {
+    const def = ACHIEVEMENT_DEFINITIONS.find((d) => d.id === ach.id);
+    if (!def) continue;
+    for (const tier of def.tiers) {
+      if (ach.progress >= tier.target && !ach.claimedTiers.includes(tier.tier)) {
+        achievementCount++;
+      }
+    }
+  }
+
   const claimableIds = new Set<string>();
 
   for (const c of synced.challenges) {
@@ -933,5 +1234,5 @@ export function getClaimableDailyCount(state: DailyChallengesState): number {
     if (h.progress >= h.target && !h.claimed) claimableIds.add(h.id);
   }
 
-  return loginCount + checkpointCount + claimableIds.size;
+  return loginCount + checkpointCount + milestoneChestCount + achievementCount + claimableIds.size;
 }

@@ -11,6 +11,7 @@ import android.os.VibratorManager
 import android.view.View
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -54,6 +55,7 @@ class MainActivity : AppCompatActivity() {
                 loadWithOverviewMode = true
                 allowFileAccess = false
                 allowContentAccess = false
+                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 cacheMode = WebSettings.LOAD_DEFAULT
                 builtInZoomControls = false
                 displayZoomControls = false
@@ -69,6 +71,15 @@ class MainActivity : AppCompatActivity() {
                     request: WebResourceRequest
                 ): WebResourceResponse? {
                     return assetLoader.shouldInterceptRequest(request.url)
+                }
+
+                @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
+                override fun onRenderProcessGone(
+                    view: WebView?,
+                    detail: RenderProcessGoneDetail?
+                ): Boolean {
+                    view?.loadUrl("https://appassets.androidplatform.net/www/index.html")
+                    return true
                 }
             }
         }

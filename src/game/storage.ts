@@ -20,6 +20,10 @@ export interface GameSaveData {
   version: number;
   coins: number;
   crystals: number;
+  selectedHeroId: string;
+  unlockedHeroes: string[];
+  selectedTrailId: string;
+  unlockedTrails: string[];
   selectedArmorId: string;
   selectedSwordId: string;
   unlockedArmors: string[];
@@ -44,6 +48,7 @@ const DEFAULT_SETTINGS: UserSettings = {
   bgmVolume: 0.45,
   sfxVolume: 0.8,
   isMuted: false,
+  spatial8dAudio: true,
   vibrationEnabled: true,
   hapticIntensity: 'medium',
   joystickSensitivity: 1.0,
@@ -56,6 +61,10 @@ function createDefaultSaveData(): GameSaveData {
     version: 1,
     coins: 40,
     crystals: 15,
+    selectedHeroId: 'hero_kael',
+    unlockedHeroes: ['hero_kael'],
+    selectedTrailId: 'trail_astral',
+    unlockedTrails: ['trail_astral'],
     selectedArmorId: 'armor_azure',
     selectedSwordId: 'sword_astral',
     unlockedArmors: ['armor_azure'],
@@ -159,6 +168,13 @@ export function loadGameSave(): GameSaveData {
       };
     });
 
+    // Migrate unlocks when campaign expands (e.g. Level 5 already completed -> unlock Level 6)
+    for (let i = 0; i < safeProgress.length - 1; i++) {
+      if (safeProgress[i].completed) {
+        safeProgress[i + 1].unlocked = true;
+      }
+    }
+
     const safeUpgrades: { [id: string]: number } = { ...defaults.upgrades };
     if (parsed.upgrades && typeof parsed.upgrades === 'object') {
       for (const key of Object.keys(defaults.upgrades)) {
@@ -171,6 +187,32 @@ export function loadGameSave(): GameSaveData {
       ...parsed,
       coins: Math.round(finiteNum(parsed.coins, defaults.coins, 0, 100_000_000)),
       crystals: Math.round(finiteNum(parsed.crystals, defaults.crystals, 0, 100_000_000)),
+      selectedHeroId:
+        typeof parsed.selectedHeroId === 'string' && parsed.selectedHeroId
+          ? parsed.selectedHeroId
+          : defaults.selectedHeroId,
+      unlockedHeroes:
+        Array.isArray(parsed.unlockedHeroes) && parsed.unlockedHeroes.length > 0
+          ? Array.from(
+              new Set([
+                'hero_kael',
+                ...parsed.unlockedHeroes.filter((x: unknown): x is string => typeof x === 'string'),
+              ])
+            )
+          : defaults.unlockedHeroes,
+      selectedTrailId:
+        typeof parsed.selectedTrailId === 'string' && parsed.selectedTrailId
+          ? parsed.selectedTrailId
+          : defaults.selectedTrailId,
+      unlockedTrails:
+        Array.isArray(parsed.unlockedTrails) && parsed.unlockedTrails.length > 0
+          ? Array.from(
+              new Set([
+                'trail_astral',
+                ...parsed.unlockedTrails.filter((x: unknown): x is string => typeof x === 'string'),
+              ])
+            )
+          : defaults.unlockedTrails,
       selectedArmorId:
         typeof parsed.selectedArmorId === 'string' && parsed.selectedArmorId
           ? parsed.selectedArmorId
@@ -240,6 +282,10 @@ export function loadSettings(): UserSettings {
       bgmVolume: finiteNum(parsed.bgmVolume, DEFAULT_SETTINGS.bgmVolume, 0, 1),
       sfxVolume: finiteNum(parsed.sfxVolume, DEFAULT_SETTINGS.sfxVolume, 0, 1),
       isMuted: typeof parsed.isMuted === 'boolean' ? parsed.isMuted : DEFAULT_SETTINGS.isMuted,
+      spatial8dAudio:
+        typeof parsed.spatial8dAudio === 'boolean'
+          ? parsed.spatial8dAudio
+          : DEFAULT_SETTINGS.spatial8dAudio,
       vibrationEnabled:
         typeof parsed.vibrationEnabled === 'boolean'
           ? parsed.vibrationEnabled

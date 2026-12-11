@@ -15,6 +15,8 @@ import {
   UserSettings,
   ArmorCosmetic,
   SwordCosmetic,
+  HeroCharacterConfig,
+  TrailCosmetic,
   BossState,
   LiveJitterSnapshot,
 } from '../types/game';
@@ -26,6 +28,8 @@ interface GameCanvasProps {
   levelConfig: LevelConfig;
   initialStats: PlayerStats;
   settings: UserSettings;
+  selectedHero: HeroCharacterConfig;
+  selectedTrail: TrailCosmetic;
   selectedArmor: ArmorCosmetic;
   selectedSword: SwordCosmetic;
   selectedAuraColor?: string;
@@ -93,6 +97,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   levelConfig,
   initialStats,
   settings,
+  selectedHero,
+  selectedTrail,
   selectedArmor,
   selectedSword,
   selectedAuraColor,
@@ -144,8 +150,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const energyRegenRef = useRef(energyRegenRate);
   energyRegenRef.current = energyRegenRate;
 
-  const swordMultRef = useRef(selectedSword.damageMultiplier);
-  swordMultRef.current = selectedSword.damageMultiplier;
+  const swordMultRef = useRef(selectedSword.damageMultiplier * selectedHero.damageBonus);
+  swordMultRef.current = selectedSword.damageMultiplier * selectedHero.damageBonus;
+
+  const jumpBoostRef = useRef(selectedHero.jumpBoost);
+  jumpBoostRef.current = selectedHero.jumpBoost;
 
   const onGoalReachedRef = useRef(onGoalReached);
   onGoalReachedRef.current = onGoalReached;
@@ -183,12 +192,17 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
     const hero = new HeroCharacter();
     hero.applyTextureSharpness(world.getMaxAnisotropy());
-    hero.applyArmorCosmetic(selectedArmor);
+    hero.applyHeroCharacter(selectedHero);
+    if (selectedArmor.id !== 'armor_azure') {
+      hero.applyArmorCosmetic(selectedArmor);
+    }
     hero.applySwordCosmetic(selectedSword);
     hero.applyVanityAura(selectedAuraColor);
     hero.group.position.set(0, 0.2, 0);
     world.scene.add(hero.group);
     heroRef.current = hero;
+
+    world.setTrailCosmetic(selectedTrail);
 
     const physics = new PhysicsEngine();
     physics.reset(hero.group.position);
@@ -372,7 +386,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           magnetRadiusRef.current,
           energyRegenRef.current,
           swordMultRef.current,
-          isTutorialRef.current
+          isTutorialRef.current,
+          jumpBoostRef.current
         );
 
         world.update(dt, heroPos.z);
@@ -590,12 +605,21 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     }
   }, [reviveToken]);
 
-  // Update hero cosmetics & streak vanity aura in real-time
+  // Update hero character, armor, sword, trail & streak vanity aura in real-time
   useEffect(() => {
     if (heroRef.current) {
-      heroRef.current.applyArmorCosmetic(selectedArmor);
+      heroRef.current.applyHeroCharacter(selectedHero);
+      if (selectedArmor.id !== 'armor_azure') {
+        heroRef.current.applyArmorCosmetic(selectedArmor);
+      }
     }
-  }, [selectedArmor]);
+  }, [selectedHero, selectedArmor]);
+
+  useEffect(() => {
+    if (worldRef.current) {
+      worldRef.current.setTrailCosmetic(selectedTrail);
+    }
+  }, [selectedTrail]);
 
   useEffect(() => {
     if (heroRef.current) {

@@ -62,8 +62,13 @@ export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
             >
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-cyber text-cyan-400 font-bold uppercase tracking-wider">
-                    Level 0{level.id}
+                  <span className="text-xs font-cyber text-cyan-400 font-bold uppercase tracking-wider flex items-center gap-1.5">
+                    <span>Level 0{level.id}</span>
+                    {(level.id === 5 || level.id === 8) && (
+                      <span className="inline-flex items-center gap-1 text-rose-400">
+                        · <Swords className="w-3.5 h-3.5" /> Boss
+                      </span>
+                    )}
                   </span>
 
                   {/* Stars */}

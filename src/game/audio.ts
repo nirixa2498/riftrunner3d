@@ -9,8 +9,12 @@ class GameAudioEngine {
   private ctx: AudioContext | null = null;
   private sfxGain: GainNode | null = null;
   private bgmGain: GainNode | null = null;
+  private sfxPanner: StereoPannerNode | null = null;
+  private bgmPanner: StereoPannerNode | null = null;
   private masterGain: GainNode | null = null;
   private isMuted: boolean = false;
+  private spatial8dEnabled: boolean = true;
+  private spatialPhase: number = 0;
   private sfxVol: number = 0.8;
   private bgmVol: number = 0.45;
 
@@ -38,11 +42,24 @@ class GameAudioEngine {
 
         this.sfxGain = this.ctx.createGain();
         this.sfxGain.gain.setValueAtTime(this.sfxVol, this.ctx.currentTime);
-        this.sfxGain.connect(this.masterGain);
 
         this.bgmGain = this.ctx.createGain();
         this.bgmGain.gain.setValueAtTime(this.bgmVol, this.ctx.currentTime);
-        this.bgmGain.connect(this.masterGain);
+
+        if (typeof this.ctx.createStereoPanner === 'function') {
+          this.sfxPanner = this.ctx.createStereoPanner();
+          this.sfxPanner.pan.setValueAtTime(0, this.ctx.currentTime);
+          this.sfxGain.connect(this.sfxPanner);
+          this.sfxPanner.connect(this.masterGain);
+
+          this.bgmPanner = this.ctx.createStereoPanner();
+          this.bgmPanner.pan.setValueAtTime(0, this.ctx.currentTime);
+          this.bgmGain.connect(this.bgmPanner);
+          this.bgmPanner.connect(this.masterGain);
+        } else {
+          this.sfxGain.connect(this.masterGain);
+          this.bgmGain.connect(this.masterGain);
+        }
       }
 
       if (this.ctx.state === 'suspended') {
@@ -53,7 +70,31 @@ class GameAudioEngine {
       this.masterGain = null;
       this.sfxGain = null;
       this.bgmGain = null;
+      this.sfxPanner = null;
+      this.bgmPanner = null;
     }
+  }
+
+  public setSpatial8DAudio(enabled: boolean) {
+    this.spatial8dEnabled = enabled;
+    if (!enabled && this.ctx) {
+      const t = this.ctx.currentTime;
+      this.sfxPanner?.pan.setTargetAtTime(0, t, 0.05);
+      this.bgmPanner?.pan.setTargetAtTime(0, t, 0.05);
+    }
+  }
+
+  public setSpatialPanByLaneX(worldX: number, isAirborne: boolean = false) {
+    if (!this.ctx || !this.sfxPanner) return;
+    if (!this.spatial8dEnabled) {
+      this.sfxPanner.pan.setTargetAtTime(0, this.ctx.currentTime, 0.04);
+      return;
+    }
+    // Looking toward +Z places +X on screen-left (negative stereo pan) and -X on screen-right
+    const rawPan = -worldX / 3.4;
+    const widthBoost = isAirborne ? 1.12 : 1.0;
+    const clampedPan = Math.max(-0.82, Math.min(0.82, rawPan * widthBoost));
+    this.sfxPanner.pan.setTargetAtTime(clampedPan, this.ctx.currentTime, 0.035);
   }
 
   public setMute(muted: boolean) {
@@ -550,6 +591,15 @@ class GameAudioEngine {
       try {
         const t = this.ctx.currentTime;
         const step = this.bgmStep % 64;
+        if (this.bgmPanner) {
+          if (this.spatial8dEnabled) {
+            this.spatialPhase += 0.14;
+            const orbitPan = Math.sin(this.spatialPhase) * 0.65;
+            this.bgmPanner.pan.setTargetAtTime(orbitPan, t, 0.09);
+          } else {
+            this.bgmPanner.pan.setTargetAtTime(0, t, 0.06);
+          }
+        }
         const comboBoost = Math.max(0, this.comboEscalationMultiplier - 1.0); // 0..4 across 1x..5x
         const semitoneLift = Math.min(7, Math.round(comboBoost * 1.75));
         const pitchRatio = Math.pow(2, semitoneLift / 12);

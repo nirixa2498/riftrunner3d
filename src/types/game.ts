@@ -52,6 +52,8 @@ export interface PlayerStats {
   maxCombo: number;
   obstaclesCleared: number;
   slidesCount: number;
+  jumpsCount?: number;
+  dashesCount?: number;
   difficultyTier: number;
   hasShield: boolean;
   magnetTimer: number;
@@ -71,6 +73,45 @@ export interface PlayerStats {
   tutorialTotalSteps?: number;
   tutorialHint?: string;
   tutorialCompleted?: boolean;
+}
+
+export type HeroArchetype = 'vanguard' | 'assassin' | 'seraph' | 'ronin';
+
+export interface HeroCharacterConfig {
+  id: string;
+  name: string;
+  title: string;
+  description: string;
+  archetype: HeroArchetype;
+  primaryColor: string;
+  accentColor: string;
+  emissiveColor: string;
+  bladeColor: string;
+  perkLabel: string;
+  dashRegenBonus: number;
+  damageBonus: number;
+  jumpBoost: number;
+  costCoins: number;
+  costCrystals: number;
+  unlocked: boolean;
+  unlockHint?: string;
+}
+
+export type TrailStyleKind = 'stream' | 'flame' | 'prism' | 'volt' | 'aurora' | 'rainbow';
+
+export interface TrailCosmetic {
+  id: string;
+  name: string;
+  description: string;
+  style: TrailStyleKind;
+  colors: number[];
+  hexPreview: string[];
+  ringColor: number;
+  costCoins: number;
+  costCrystals: number;
+  unlocked: boolean;
+  achievementExclusive?: boolean;
+  unlockHint?: string;
 }
 
 export type HeroAnimationState =
@@ -137,7 +178,15 @@ export interface LevelConfig {
   trackLength: number;
   crystalTarget: number;
   parTime: number; // in seconds
-  theme: 'sky_bridge' | 'ancient_temple' | 'broken_island' | 'crystal_cave' | 'guardian_arena';
+  theme:
+    | 'sky_bridge'
+    | 'ancient_temple'
+    | 'broken_island'
+    | 'crystal_cave'
+    | 'guardian_arena'
+    | 'neon_citadel'
+    | 'volcanic_forge'
+    | 'omega_zenith';
   skyColors: {
     top: string;
     bottom: string;
@@ -162,6 +211,7 @@ export interface UserSettings {
   bgmVolume: number; // 0 to 1
   sfxVolume: number; // 0 to 1
   isMuted: boolean;
+  spatial8dAudio: boolean;
   vibrationEnabled: boolean;
   hapticIntensity: HapticIntensity;
   joystickSensitivity: number; // 0.5 to 2.0
@@ -245,6 +295,48 @@ export interface DailyCheckpointState {
   claimedAt?: string;
 }
 
+export type AchievementMetric =
+  | 'distance'
+  | 'coins'
+  | 'crystals'
+  | 'obstacles_cleared'
+  | 'max_combo'
+  | 'acrobatics'
+  | 'stars_earned';
+
+export interface AchievementTier {
+  tier: 1 | 2 | 3 | 4;
+  rankLabel: 'Bronze' | 'Silver' | 'Gold' | 'Mythic';
+  target: number;
+  rewardCoins: number;
+  rewardCrystals: number;
+  rewardSpins?: number;
+  rewardTrailId?: string;
+  rewardTrailName?: string;
+  rewardHeroId?: string;
+  rewardHeroName?: string;
+}
+
+export interface AchievementDefinition {
+  id: string;
+  title: string;
+  description: string;
+  metric: AchievementMetric;
+  tiers: AchievementTier[];
+}
+
+export interface AchievementProgress {
+  id: string;
+  progress: number;
+  claimedTiers: number[];
+}
+
+export interface DailyQuestMilestoneState {
+  dateKey: string;
+  tier1Claimed: boolean; // 2/4 daily quests completed
+  tier2Claimed: boolean; // 4/4 daily quests completed (Epic Chest)
+}
+
 export interface DailyChallengesState {
   currentDateKey: string;
   loginStreak: number;
@@ -261,6 +353,8 @@ export interface DailyChallengesState {
   unlockedAuras?: string[];
   selectedAuraId?: string;
   dailyCheckpoint?: DailyCheckpointState;
+  dailyQuestMilestones?: DailyQuestMilestoneState;
+  achievements?: AchievementProgress[];
 }
 
 export interface LiveJitterSnapshot {

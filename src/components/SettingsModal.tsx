@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { ArrowLeft, Volume2, VolumeX, Monitor, Vibrate, Eye, Sliders } from 'lucide-react';
+import { ArrowLeft, Volume2, VolumeX, Monitor, Vibrate, Eye, Sliders, Headphones } from 'lucide-react';
 import { UserSettings, GraphicQuality, HapticIntensity } from '../types/game';
 import { vibrationManager } from '../game/vibration';
 
@@ -148,6 +148,38 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               }
               className="w-full accent-cyan-400 h-1.5 bg-slate-950 rounded-lg cursor-pointer"
             />
+          </div>
+
+          {/* 8D Spatial Audio Toggle */}
+          <div className="flex items-center justify-between pt-3 border-t border-slate-800/70 gap-4">
+            <div>
+              <span className="flex items-center gap-2 text-cyan-400 font-cyber font-bold text-sm">
+                <Headphones className="w-4 h-4" />
+                8D Spatial Surround Audio
+              </span>
+              <p className="text-[11px] text-slate-400 font-cyber mt-0.5">
+                360° stereo synth panning &amp; lane-directional effects (best with headphones).
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.spatial8dAudio}
+              onClick={() =>
+                onUpdateSettings((prev) => ({ ...prev, spatial8dAudio: !prev.spatial8dAudio }))
+              }
+              className={`relative w-12 h-6 rounded-full transition-colors border shrink-0 ${
+                settings.spatial8dAudio
+                  ? 'bg-cyan-500 border-cyan-300'
+                  : 'bg-slate-800 border-slate-700'
+              }`}
+            >
+              <span
+                className={`block w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                  settings.spatial8dAudio ? 'translate-x-7' : 'translate-x-1'
+                }`}
+              />
+            </button>
           </div>
         </div>
 

@@ -51,6 +51,12 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
     dir: SwipeDirection | 'dash';
     key: number;
   } | null>(null);
+  const [showControlTip, setShowControlTip] = useState<boolean>(true);
+
+  useEffect(() => {
+    const tipTimer = window.setTimeout(() => setShowControlTip(false), 3200);
+    return () => window.clearTimeout(tipTimer);
+  }, []);
 
   const showFeedback = useCallback((dir: SwipeDirection | 'dash') => {
     if (feedbackTimerRef.current !== null) {
@@ -83,6 +89,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
 
   const dispatchDirection = useCallback(
     (dir: SwipeDirection) => {
+      setShowControlTip(false);
       if (dir === 'left') {
         inputState.current.pendingLaneDelta -= 1;
         inputState.current.moveX = -1;
@@ -341,15 +348,28 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       style={{ touchAction: 'none' }}
       className="fixed inset-0 z-20 pointer-events-auto select-none touch-none"
     >
+      {/* Brief auto-fading bottom-center quick controls legend */}
+      {showControlTip && (
+        <div className="pointer-events-none fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 hidden sm:flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-slate-950/80 border border-slate-700/80 text-[11px] font-cyber text-slate-200 shadow-lg whitespace-nowrap">
+          <span>Swipe / A·D: Lane</span>
+          <span className="text-slate-600">·</span>
+          <span>Up / Space: Jump</span>
+          <span className="text-slate-600">·</span>
+          <span>Down / C: Slide</span>
+          <span className="text-slate-600">·</span>
+          <span>Double-Tap / Shift: Dash</span>
+        </div>
+      )}
+
       {/* Brief subtle directional swipe feedback pulse (non-blocking) */}
       {swipeFeedback && (
         <div className="pointer-events-none fixed inset-0 flex items-center justify-center">
           <div
             key={swipeFeedback.key}
-            className={`px-3 py-1 rounded-full text-[10px] font-cyber font-bold uppercase tracking-widest border opacity-80 ${
+            className={`px-3.5 py-1 rounded-xl text-[11px] font-game font-bold uppercase tracking-widest border ${
               swipeFeedback.dir === 'dash'
-                ? 'bg-cyan-500/20 border-cyan-300/70 text-cyan-200'
-                : 'bg-slate-900/65 border-cyan-400/50 text-cyan-200'
+                ? 'bg-cyan-950/85 border-cyan-300/80 text-cyan-200'
+                : 'bg-slate-950/80 border-cyan-400/60 text-cyan-200'
             }`}
           >
             {swipeFeedback.dir === 'left'
@@ -365,20 +385,20 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         </div>
       )}
 
-      {/* Minimal Bottom-Right Tactical Ability Pads (Slash & Rift Dash only — no directional arrows) */}
-      <div className="fixed bottom-[max(1.1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] flex items-end gap-3 z-30 pointer-events-auto">
+      {/* Clean Bottom-Right Tactical Ability Pads (Slash & Rift Dash) */}
+      <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] flex items-end gap-3 z-30 pointer-events-auto">
         <button
           type="button"
           onPointerDown={(e) => triggerAttack(e, true)}
           onPointerUp={(e) => triggerAttack(e, false)}
           onPointerCancel={(e) => triggerAttack(e, false)}
-          className={`w-14 h-14 sm:w-16 sm:h-16 rounded-2xl border border-rose-500/65 bg-rose-950/75 active:scale-90 active:bg-rose-600 text-rose-200 flex flex-col items-center justify-center shadow-lg shadow-rose-950/50 transition-transform ${
+          className={`w-16 h-16 rounded-2xl border-2 border-rose-400/75 bg-rose-950/85 active:scale-90 active:bg-rose-600 text-rose-100 flex flex-col items-center justify-center shadow-xl shadow-rose-950/60 transition-transform ${
             playerStats.isAttacking ? 'bg-rose-500 text-white ring-2 ring-rose-300' : ''
           }`}
-          title="Sword Slash (Tap / J / Click)"
+          title="Sword Slash (Tap / J)"
         >
           <Sword className="w-5 h-5 sm:w-6 sm:h-6" />
-          <span className="text-[8px] font-cyber uppercase tracking-wider font-bold mt-0.5">
+          <span className="text-[10px] font-game uppercase tracking-wider font-extrabold mt-0.5">
             Slash
           </span>
         </button>
@@ -389,19 +409,19 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           onPointerUp={(e) => triggerDash(e, false)}
           onPointerCancel={(e) => triggerDash(e, false)}
           disabled={!hasEnergyForDash}
-          className={`w-16 h-16 sm:w-18 sm:h-18 rounded-2xl border-2 flex flex-col items-center justify-center relative shadow-xl transition-all ${
+          className={`w-18 h-18 rounded-2xl border-2 flex flex-col items-center justify-center relative shadow-xl transition-all ${
             hasEnergyForDash
-              ? 'border-cyan-400 bg-gradient-to-b from-cyan-600/75 to-blue-900/90 text-cyan-100 active:scale-90 active:bg-cyan-500 shadow-cyan-500/40'
-              : 'border-slate-700 bg-slate-900/70 text-slate-500 opacity-60'
+              ? 'border-cyan-300 bg-gradient-to-b from-cyan-500/85 to-blue-900/95 text-white active:scale-90 active:bg-cyan-400 shadow-cyan-500/40'
+              : 'border-slate-700 bg-slate-900/80 text-slate-500 opacity-65'
           } ${playerStats.isDashing ? 'ring-4 ring-cyan-300 bg-cyan-400 text-slate-950' : ''}`}
           title="Rift Dash (Double-Tap / Shift)"
         >
           <Zap className="w-6 h-6" />
-          <span className="text-[9px] font-cyber uppercase font-bold tracking-wider mt-0.5">
+          <span className="text-[10px] font-game uppercase font-extrabold tracking-wider mt-0.5">
             Dash
           </span>
-          <span className="absolute -top-1.5 -right-1.5 text-[8px] bg-cyan-950 border border-cyan-400 px-1 rounded font-mono text-cyan-300">
-            30 E
+          <span className="absolute -top-2 -right-1.5 text-[9px] bg-slate-950 border border-cyan-400 px-1.5 py-0.5 rounded-md font-mono font-bold text-cyan-300">
+            30E
           </span>
         </button>
       </div>

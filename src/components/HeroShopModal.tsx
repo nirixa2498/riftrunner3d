@@ -4,18 +4,49 @@
  */
 
 import React, { useState } from 'react';
-import { ArrowLeft, Shield, Sword, Zap, Sparkles, Gem, Coins, Play } from 'lucide-react';
-import { ARMOR_COSMETICS, SWORD_COSMETICS, UPGRADES } from '../game/levels';
-import { ArmorCosmetic, SwordCosmetic } from '../types/game';
+import {
+  ArrowLeft,
+  Shield,
+  Sword,
+  Zap,
+  Sparkles,
+  Gem,
+  Coins,
+  Play,
+  Users,
+  Wind,
+  CheckCircle2,
+} from 'lucide-react';
+import {
+  HERO_CHARACTERS,
+  TRAIL_COSMETICS,
+  ARMOR_COSMETICS,
+  SWORD_COSMETICS,
+  UPGRADES,
+} from '../game/levels';
+import {
+  ArmorCosmetic,
+  HeroCharacterConfig,
+  SwordCosmetic,
+  TrailCosmetic,
+} from '../types/game';
 
 interface HeroShopModalProps {
   coins: number;
   crystals: number;
+  selectedHeroId: string;
+  selectedTrailId: string;
   selectedArmorId: string;
   selectedSwordId: string;
+  unlockedHeroes: string[];
+  unlockedTrails: string[];
   unlockedArmors: string[];
   unlockedSwords: string[];
   upgrades: { [id: string]: number };
+  onEquipHero: (hero: HeroCharacterConfig) => void;
+  onBuyHero: (hero: HeroCharacterConfig, payWith: 'coins' | 'crystals') => void;
+  onEquipTrail: (trail: TrailCosmetic) => void;
+  onBuyTrail: (trail: TrailCosmetic, payWith: 'coins' | 'crystals') => void;
   onEquipArmor: (armor: ArmorCosmetic) => void;
   onEquipSword: (sword: SwordCosmetic) => void;
   onBuyArmor: (armor: ArmorCosmetic) => void;
@@ -26,14 +57,38 @@ interface HeroShopModalProps {
   onBack: () => void;
 }
 
+const ARCHETYPE_LABELS: Record<HeroCharacterConfig['archetype'], string> = {
+  vanguard: 'Vanguard Frame',
+  assassin: 'Assassin Twin-Scarf',
+  seraph: 'Seraph Winged Ace',
+  ronin: 'Nova Ronin Mech',
+};
+
+const TRAIL_STYLE_LABELS: Record<TrailCosmetic['style'], string> = {
+  stream: 'Stream Wake',
+  flame: 'Solar Embers',
+  prism: 'Void Shards',
+  volt: 'Hyper-Volt Arc',
+  aurora: 'Polar Ribbon',
+  rainbow: '8D Spectrum',
+};
+
 export const HeroShopModal: React.FC<HeroShopModalProps> = ({
   coins,
   crystals,
+  selectedHeroId,
+  selectedTrailId,
   selectedArmorId,
   selectedSwordId,
+  unlockedHeroes,
+  unlockedTrails,
   unlockedArmors,
   unlockedSwords,
   upgrades,
+  onEquipHero,
+  onBuyHero,
+  onEquipTrail,
+  onBuyTrail,
   onEquipArmor,
   onEquipSword,
   onBuyArmor,
@@ -43,30 +98,32 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
   onWatchFreeCrystalsAd,
   onBack,
 }) => {
-  const [tab, setTab] = useState<'armor' | 'swords' | 'upgrades'>('armor');
+  const [tab, setTab] = useState<'heroes' | 'trails' | 'armor' | 'swords' | 'upgrades'>('heroes');
 
   return (
-    <div className="absolute inset-0 z-40 bg-slate-950/90 backdrop-blur-none flex flex-col p-4 sm:p-8 overflow-y-auto select-none pointer-events-auto">
+    <div className="absolute inset-0 z-40 bg-slate-950/92 backdrop-blur-none flex flex-col p-4 sm:p-8 overflow-y-auto select-none pointer-events-auto">
       {/* Header */}
-      <div className="flex items-center justify-between pb-4 border-b border-slate-800 max-w-5xl mx-auto w-full">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-800 max-w-5xl mx-auto w-full">
         <button
+          type="button"
           onClick={onBack}
-          className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-300 hover:text-white hover:border-cyan-400 text-sm font-cyber transition"
+          className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-300 hover:text-white hover:border-cyan-400 text-sm font-cyber transition whitespace-nowrap"
         >
-          <ArrowLeft className="w-4 h-4" />
+          <ArrowLeft className="w-4 h-4 shrink-0" />
           Back to Menu
         </button>
 
-        <h2 className="font-game font-extrabold text-2xl sm:text-3xl tracking-wider uppercase text-amber-300">
-          Warrior Armory & Upgrades
+        <h2 className="font-game font-extrabold text-xl sm:text-3xl tracking-wider uppercase text-amber-300">
+          Pro Max Armory &amp; Heroes
         </h2>
 
-        {/* Currency Pill */}
+        {/* Currency Bar */}
         <div className="flex items-center gap-3 bg-slate-900 border border-slate-800 rounded-xl px-3 py-1.5">
           <div className="flex items-center gap-1.5 text-amber-400 font-cyber font-bold text-xs">
-            <Sparkles className="w-3.5 h-3.5" />
+            <Coins className="w-3.5 h-3.5" />
             <span className="tabular-nums">{coins}</span>
           </div>
+          <div className="h-3.5 w-[1px] bg-slate-700" />
           <div className="flex items-center gap-1.5 text-cyan-300 font-cyber font-bold text-xs">
             <Gem className="w-3.5 h-3.5" />
             <span className="tabular-nums">{crystals}</span>
@@ -77,11 +134,12 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
       {/* Rewarded Sponsor Ad Earning Strip */}
       <div className="max-w-5xl mx-auto w-full mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
         <button
+          type="button"
           onClick={onWatchFreeCoinsAd}
           className="flex items-center justify-between px-4 py-3 rounded-2xl bg-gradient-to-r from-amber-950/90 to-slate-900 border border-amber-500/50 hover:border-amber-300 active:scale-[0.99] transition text-left"
         >
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-amber-300">
+            <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-amber-300 shrink-0">
               <Coins className="w-5 h-5" />
             </div>
             <div>
@@ -89,18 +147,19 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
               <div className="text-[11px] font-cyber text-amber-300">Watch Sponsor Boost Ad</div>
             </div>
           </div>
-          <span className="px-3 py-1.5 rounded-xl bg-amber-400 text-slate-950 font-game font-black text-xs uppercase flex items-center gap-1">
+          <span className="px-3 py-1.5 rounded-xl bg-amber-400 text-slate-950 font-game font-black text-xs uppercase flex items-center gap-1 whitespace-nowrap shrink-0">
             <Play className="w-3 h-3 fill-slate-950" />
             Claim
           </span>
         </button>
 
         <button
+          type="button"
           onClick={onWatchFreeCrystalsAd}
           className="flex items-center justify-between px-4 py-3 rounded-2xl bg-gradient-to-r from-cyan-950/90 to-slate-900 border border-cyan-500/50 hover:border-cyan-300 active:scale-[0.99] transition text-left"
         >
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-cyan-500/20 border border-cyan-400/50 flex items-center justify-center text-cyan-300">
+            <div className="w-10 h-10 rounded-xl bg-cyan-500/20 border border-cyan-400/50 flex items-center justify-center text-cyan-300 shrink-0">
               <Gem className="w-5 h-5" />
             </div>
             <div>
@@ -108,52 +167,305 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
               <div className="text-[11px] font-cyber text-cyan-300">Watch Sponsor Boost Ad</div>
             </div>
           </div>
-          <span className="px-3 py-1.5 rounded-xl bg-cyan-400 text-slate-950 font-game font-black text-xs uppercase flex items-center gap-1">
+          <span className="px-3 py-1.5 rounded-xl bg-cyan-400 text-slate-950 font-game font-black text-xs uppercase flex items-center gap-1 whitespace-nowrap shrink-0">
             <Play className="w-3 h-3 fill-slate-950" />
             Claim
           </span>
         </button>
       </div>
 
-      {/* Tabs */}
-      <div className="flex items-center justify-center gap-3 max-w-md mx-auto my-5 w-full">
+      {/* 5-Tab Bar */}
+      <div className="flex flex-wrap items-center justify-center gap-2 max-w-4xl mx-auto my-5 w-full">
         <button
+          type="button"
+          onClick={() => setTab('heroes')}
+          className={`px-4 py-2 rounded-xl font-game font-bold text-xs sm:text-sm tracking-wider uppercase flex items-center justify-center gap-2 transition whitespace-nowrap ${
+            tab === 'heroes'
+              ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/30'
+              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+          }`}
+        >
+          <Users className="w-4 h-4 shrink-0" />
+          Heroes (4)
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('trails')}
+          className={`px-4 py-2 rounded-xl font-game font-bold text-xs sm:text-sm tracking-wider uppercase flex items-center justify-center gap-2 transition whitespace-nowrap ${
+            tab === 'trails'
+              ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/30'
+              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+          }`}
+        >
+          <Wind className="w-4 h-4 shrink-0" />
+          8D Trails (6)
+        </button>
+        <button
+          type="button"
           onClick={() => setTab('armor')}
-          className={`flex-1 py-2 rounded-xl font-game font-bold text-sm tracking-wider uppercase flex items-center justify-center gap-2 transition ${
+          className={`px-4 py-2 rounded-xl font-game font-bold text-xs sm:text-sm tracking-wider uppercase flex items-center justify-center gap-2 transition whitespace-nowrap ${
             tab === 'armor'
               ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/30'
               : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
           }`}
         >
-          <Shield className="w-4 h-4" />
+          <Shield className="w-4 h-4 shrink-0" />
           Armor Suits
         </button>
         <button
+          type="button"
           onClick={() => setTab('swords')}
-          className={`flex-1 py-2 rounded-xl font-game font-bold text-sm tracking-wider uppercase flex items-center justify-center gap-2 transition ${
+          className={`px-4 py-2 rounded-xl font-game font-bold text-xs sm:text-sm tracking-wider uppercase flex items-center justify-center gap-2 transition whitespace-nowrap ${
             tab === 'swords'
               ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/30'
               : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
           }`}
         >
-          <Sword className="w-4 h-4" />
+          <Sword className="w-4 h-4 shrink-0" />
           Energy Blades
         </button>
         <button
+          type="button"
           onClick={() => setTab('upgrades')}
-          className={`flex-1 py-2 rounded-xl font-game font-bold text-sm tracking-wider uppercase flex items-center justify-center gap-2 transition ${
+          className={`px-4 py-2 rounded-xl font-game font-bold text-xs sm:text-sm tracking-wider uppercase flex items-center justify-center gap-2 transition whitespace-nowrap ${
             tab === 'upgrades'
               ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/30'
               : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
           }`}
         >
-          <Zap className="w-4 h-4" />
+          <Zap className="w-4 h-4 shrink-0" />
           Upgrades
         </button>
       </div>
 
       {/* Tab Content */}
       <div className="max-w-5xl mx-auto w-full pb-8">
+        {/* Playable Heroes Tab */}
+        {tab === 'heroes' && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {HERO_CHARACTERS.map((hero) => {
+              const isUnlocked = hero.unlocked || unlockedHeroes.includes(hero.id);
+              const isEquipped = selectedHeroId === hero.id;
+              const canAffordCoins = coins >= hero.costCoins;
+              const canAffordCrystals = crystals >= hero.costCrystals;
+
+              return (
+                <div
+                  key={hero.id}
+                  className={`rounded-2xl border p-5 flex flex-col justify-between transition-all ${
+                    isEquipped
+                      ? 'border-cyan-400 bg-cyan-950/30 ring-1 ring-cyan-400'
+                      : 'border-slate-800 bg-slate-900/70'
+                  }`}
+                >
+                  <div>
+                    {/* 3D Archetype Swatch Preview */}
+                    <div
+                      className="w-full h-24 rounded-xl mb-3 flex items-center justify-center relative overflow-hidden border border-slate-700"
+                      style={{
+                        background: `linear-gradient(135deg, ${hero.primaryColor} 0%, #020617 65%, ${hero.emissiveColor}33 100%)`,
+                      }}
+                    >
+                      <div
+                        style={{
+                          backgroundColor: hero.accentColor,
+                          boxShadow: `0 0 22px ${hero.emissiveColor}`,
+                        }}
+                        className="w-11 h-11 rounded-full border-2 border-white"
+                      />
+                      <span className="absolute bottom-2 right-2 text-[10px] font-cyber font-bold text-slate-200 uppercase">
+                        {ARCHETYPE_LABELS[hero.archetype]}
+                      </span>
+                      {isEquipped && (
+                        <span className="absolute top-2 left-2 text-[10px] font-cyber bg-cyan-400 text-slate-950 px-2 py-0.5 rounded font-black">
+                          ACTIVE HERO
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="text-[11px] font-cyber font-bold text-amber-300 uppercase mb-0.5">
+                      {hero.title}
+                    </div>
+                    <h3 className="font-game font-bold text-lg text-white mb-1">{hero.name}</h3>
+                    <p className="text-xs text-slate-400 leading-relaxed mb-3">
+                      {hero.description}
+                    </p>
+
+                    <div className="text-xs font-cyber text-cyan-300 font-bold mb-4 border-t border-slate-800 pt-2">
+                      Perk: {hero.perkLabel}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    {isEquipped ? (
+                      <div className="w-full py-2 rounded-xl bg-cyan-950/80 text-cyan-300 font-cyber text-xs font-bold text-center border border-cyan-800 flex items-center justify-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Deployed In-Game
+                      </div>
+                    ) : isUnlocked ? (
+                      <button
+                        type="button"
+                        onClick={() => onEquipHero(hero)}
+                        className="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-game font-bold text-xs uppercase tracking-wider transition whitespace-nowrap"
+                      >
+                        Select Hero
+                      </button>
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => onBuyHero(hero, 'coins')}
+                            disabled={!canAffordCoins}
+                            className={`py-2 px-2 rounded-xl font-game font-bold text-[11px] uppercase tracking-wide flex items-center justify-center gap-1 transition whitespace-nowrap ${
+                              canAffordCoins
+                                ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                                : 'bg-slate-800 text-slate-500 opacity-60'
+                            }`}
+                          >
+                            <Coins className="w-3.5 h-3.5 shrink-0" />
+                            {hero.costCoins}c
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onBuyHero(hero, 'crystals')}
+                            disabled={!canAffordCrystals}
+                            className={`py-2 px-2 rounded-xl font-game font-bold text-[11px] uppercase tracking-wide flex items-center justify-center gap-1 transition whitespace-nowrap ${
+                              canAffordCrystals
+                                ? 'bg-cyan-400 hover:bg-cyan-300 text-slate-950'
+                                : 'bg-slate-800 text-slate-500 opacity-60'
+                            }`}
+                          >
+                            <Gem className="w-3.5 h-3.5 shrink-0" />
+                            {hero.costCrystals}g
+                          </button>
+                        </div>
+                        {hero.unlockHint && (
+                          <div className="text-[10px] font-cyber text-amber-300/85 text-center leading-tight">
+                            {hero.unlockHint}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Customizable Particle Trails Tab */}
+        {tab === 'trails' && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {TRAIL_COSMETICS.map((trail) => {
+              const isUnlocked = trail.unlocked || unlockedTrails.includes(trail.id);
+              const isEquipped = selectedTrailId === trail.id;
+              const canAffordCoins = coins >= trail.costCoins;
+              const canAffordCrystals = crystals >= trail.costCrystals;
+              const gradientCss = `linear-gradient(90deg, ${trail.hexPreview.join(', ')})`;
+
+              return (
+                <div
+                  key={trail.id}
+                  className={`rounded-2xl border p-5 flex flex-col justify-between transition-all ${
+                    isEquipped
+                      ? 'border-cyan-400 bg-cyan-950/30 ring-1 ring-cyan-400'
+                      : 'border-slate-800 bg-slate-900/70'
+                  }`}
+                >
+                  <div>
+                    {/* Vibrant Particle Ribbon Preview */}
+                    <div className="w-full h-24 rounded-xl mb-3 flex flex-col items-center justify-center relative overflow-hidden border border-slate-700 bg-slate-950 px-4">
+                      <div
+                        style={{
+                          background: gradientCss,
+                          boxShadow: `0 0 22px ${trail.hexPreview[0]}`,
+                        }}
+                        className="w-full h-4 rounded-full"
+                      />
+                      <div className="flex items-center gap-2 mt-2.5">
+                        {trail.hexPreview.map((hex, i) => (
+                          <span
+                            key={`${trail.id}_dot_${i}`}
+                            style={{ backgroundColor: hex, boxShadow: `0 0 8px ${hex}` }}
+                            className="w-2.5 h-2.5 rounded-full"
+                          />
+                        ))}
+                      </div>
+                      <span className="absolute bottom-1.5 right-2.5 text-[10px] font-cyber font-bold text-slate-300 uppercase">
+                        {TRAIL_STYLE_LABELS[trail.style]}
+                      </span>
+                      {isEquipped && (
+                        <span className="absolute top-2 left-2 text-[10px] font-cyber bg-cyan-400 text-slate-950 px-2 py-0.5 rounded font-black">
+                          EQUIPPED
+                        </span>
+                      )}
+                    </div>
+
+                    <h3 className="font-game font-bold text-lg text-white mb-1">{trail.name}</h3>
+                    <p className="text-xs text-slate-400 leading-relaxed mb-4">
+                      {trail.description}
+                    </p>
+                  </div>
+
+                  <div className="space-y-2">
+                    {isEquipped ? (
+                      <div className="w-full py-2 rounded-xl bg-cyan-950/80 text-cyan-300 font-cyber text-xs font-bold text-center border border-cyan-800 flex items-center justify-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Active Particle Trail
+                      </div>
+                    ) : isUnlocked ? (
+                      <button
+                        type="button"
+                        onClick={() => onEquipTrail(trail)}
+                        className="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-game font-bold text-xs uppercase tracking-wider transition whitespace-nowrap"
+                      >
+                        Equip Trail
+                      </button>
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => onBuyTrail(trail, 'coins')}
+                            disabled={!canAffordCoins}
+                            className={`py-2 px-2 rounded-xl font-game font-bold text-[11px] uppercase tracking-wide flex items-center justify-center gap-1 transition whitespace-nowrap ${
+                              canAffordCoins
+                                ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                                : 'bg-slate-800 text-slate-500 opacity-60'
+                            }`}
+                          >
+                            <Coins className="w-3.5 h-3.5 shrink-0" />
+                            {trail.costCoins}c
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onBuyTrail(trail, 'crystals')}
+                            disabled={!canAffordCrystals}
+                            className={`py-2 px-2 rounded-xl font-game font-bold text-[11px] uppercase tracking-wide flex items-center justify-center gap-1 transition whitespace-nowrap ${
+                              canAffordCrystals
+                                ? 'bg-cyan-400 hover:bg-cyan-300 text-slate-950'
+                                : 'bg-slate-800 text-slate-500 opacity-60'
+                            }`}
+                          >
+                            <Gem className="w-3.5 h-3.5 shrink-0" />
+                            {trail.costCrystals}g
+                          </button>
+                        </div>
+                        {trail.unlockHint && (
+                          <div className="text-[10px] font-cyber text-emerald-300/85 text-center leading-tight">
+                            {trail.unlockHint}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         {/* Armor Tab */}
         {tab === 'armor' && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -172,7 +484,6 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
                   }`}
                 >
                   <div>
-                    {/* Color Swatch Preview */}
                     <div className="w-full h-24 rounded-xl mb-3 flex items-center justify-center relative overflow-hidden border border-slate-700 bg-slate-950">
                       <div
                         style={{ backgroundColor: armor.accentColor }}
@@ -189,9 +500,7 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
                       )}
                     </div>
 
-                    <h3 className="font-game font-bold text-lg text-white mb-1">
-                      {armor.name}
-                    </h3>
+                    <h3 className="font-game font-bold text-lg text-white mb-1">{armor.name}</h3>
                     <p className="text-xs text-slate-400 leading-relaxed mb-4">
                       {armor.description}
                     </p>
@@ -204,8 +513,9 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
                       </div>
                     ) : isUnlocked ? (
                       <button
+                        type="button"
                         onClick={() => onEquipArmor(armor)}
-                        className="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-game font-bold text-xs uppercase tracking-wider transition"
+                        className="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-game font-bold text-xs uppercase tracking-wider transition whitespace-nowrap"
                       >
                         Equip Armor
                       </button>
@@ -215,16 +525,17 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
                       </div>
                     ) : (
                       <button
+                        type="button"
                         onClick={() => onBuyArmor(armor)}
                         disabled={!canAfford}
-                        className={`w-full py-2 rounded-xl font-game font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 transition ${
+                        className={`w-full py-2 rounded-xl font-game font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
                           canAfford
                             ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
                             : 'bg-slate-800 text-slate-500 opacity-60'
                         }`}
                       >
-                        <Gem className="w-3.5 h-3.5" />
-                        Unlock for {armor.cost} Crystals
+                        <Gem className="w-3.5 h-3.5 shrink-0" />
+                        Unlock ({armor.cost} Crystals)
                       </button>
                     )}
                   </div>
@@ -254,7 +565,10 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
                   <div>
                     <div className="w-full h-24 rounded-xl mb-3 flex items-center justify-center relative overflow-hidden border border-slate-700 bg-slate-950">
                       <div
-                        style={{ backgroundColor: sword.glowColor, boxShadow: `0 0 20px ${sword.glowColor}` }}
+                        style={{
+                          backgroundColor: sword.glowColor,
+                          boxShadow: `0 0 20px ${sword.glowColor}`,
+                        }}
                         className="w-2 h-16 rounded-full rotate-45"
                       />
                       {isEquipped && (
@@ -264,9 +578,7 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
                       )}
                     </div>
 
-                    <h3 className="font-game font-bold text-lg text-white mb-1">
-                      {sword.name}
-                    </h3>
+                    <h3 className="font-game font-bold text-lg text-white mb-1">{sword.name}</h3>
                     <p className="text-xs text-slate-400 leading-relaxed mb-2">
                       {sword.description}
                     </p>
@@ -282,23 +594,25 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
                       </div>
                     ) : isUnlocked ? (
                       <button
+                        type="button"
                         onClick={() => onEquipSword(sword)}
-                        className="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-game font-bold text-xs uppercase tracking-wider transition"
+                        className="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-game font-bold text-xs uppercase tracking-wider transition whitespace-nowrap"
                       >
                         Equip Sword
                       </button>
                     ) : (
                       <button
+                        type="button"
                         onClick={() => onBuySword(sword)}
                         disabled={!canAfford}
-                        className={`w-full py-2 rounded-xl font-game font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 transition ${
+                        className={`w-full py-2 rounded-xl font-game font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
                           canAfford
                             ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
                             : 'bg-slate-800 text-slate-500 opacity-60'
                         }`}
                       >
-                        <Gem className="w-3.5 h-3.5" />
-                        Unlock for {sword.cost} Crystals
+                        <Gem className="w-3.5 h-3.5 shrink-0" />
+                        Unlock ({sword.cost} Crystals)
                       </button>
                     )}
                   </div>
@@ -327,7 +641,6 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
                       <span className="text-xs font-cyber text-cyan-400 font-bold uppercase">
                         Rank {currentLvl} / {upg.maxLevel}
                       </span>
-                      {/* Level ticks */}
                       <div className="flex gap-1">
                         {Array.from({ length: upg.maxLevel }).map((_, i) => (
                           <div
@@ -340,9 +653,7 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
                       </div>
                     </div>
 
-                    <h3 className="font-game font-bold text-xl text-white mb-1">
-                      {upg.name}
-                    </h3>
+                    <h3 className="font-game font-bold text-xl text-white mb-1">{upg.name}</h3>
                     <p className="text-xs text-slate-400 leading-relaxed mb-4">
                       {upg.description}
                     </p>
@@ -355,15 +666,16 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
                       </div>
                     ) : (
                       <button
+                        type="button"
                         onClick={() => onUpgradeSkill(upg.id, nextCost)}
                         disabled={!canAfford}
-                        className={`w-full py-2 rounded-xl font-game font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 transition ${
+                        className={`w-full py-2 rounded-xl font-game font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
                           canAfford
                             ? 'bg-gradient-to-r from-amber-500 to-amber-600 hover:brightness-110 text-slate-950 shadow-md shadow-amber-950/40'
                             : 'bg-slate-800 text-slate-500 opacity-60'
                         }`}
                       >
-                        <Sparkles className="w-3.5 h-3.5" />
+                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
                         Upgrade ({nextCost} Coins)
                       </button>
                     )}

@@ -10,7 +10,14 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { LevelConfig, BossState, GraphicQuality, GameplayWeatherKind } from '../types/game';
+import {
+  LevelConfig,
+  BossState,
+  GraphicQuality,
+  GameplayWeatherKind,
+  TrailCosmetic,
+} from '../types/game';
+import { TRAIL_COSMETICS } from './levels';
 
 // Software WebGL detection per Three.js skill
 export const isSoftwareGl = (() => {
@@ -359,13 +366,13 @@ const SKY_FRAGMENT_SHADER = `
   }
 `;
 
-// Ultra-HD Luminance-Preserving Unsharp Clarity & Micro-Contrast Shader
+// Ultra-HD Perceptual Contrast-Adaptive Sharpening (CAS) & Micro-Contrast Shader (runs post-OutputPass in sRGB space)
 const ULTRA_HD_CLARITY_SHADER = {
   uniforms: {
     tDiffuse: { value: null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
-    uSharpness: { value: 0.42 },
-    uContrast: { value: 1.05 },
+    uSharpness: { value: 0.56 },
+    uContrast: { value: 1.03 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -381,6 +388,10 @@ const ULTRA_HD_CLARITY_SHADER = {
     uniform float uContrast;
     varying vec2 vUv;
 
+    float luma(vec3 c) {
+      return dot(c, vec3(0.299, 0.587, 0.114));
+    }
+
     void main() {
       vec2 texel = 1.0 / max(uResolution, vec2(1.0));
       vec4 center = texture2D(tDiffuse, vUv);
@@ -390,16 +401,28 @@ const ULTRA_HD_CLARITY_SHADER = {
       vec3 e = texture2D(tDiffuse, vUv + vec2(texel.x, 0.0)).rgb;
       vec3 w = texture2D(tDiffuse, vUv - vec2(texel.x, 0.0)).rgb;
 
-      vec3 blur = (n + s + e + w) * 0.25;
-      vec3 detail = center.rgb - blur;
+      vec3 ne = texture2D(tDiffuse, vUv + vec2(texel.x, texel.y)).rgb;
+      vec3 nw = texture2D(tDiffuse, vUv + vec2(-texel.x, texel.y)).rgb;
+      vec3 se = texture2D(tDiffuse, vUv + vec2(texel.x, -texel.y)).rgb;
+      vec3 sw = texture2D(tDiffuse, vUv + vec2(-texel.x, -texel.y)).rgb;
 
-      // Clamp overshoot to prevent bright halo ringing around glowing edges
-      detail = clamp(detail, vec3(-0.18), vec3(0.18));
-      vec3 crisp = center.rgb + detail * uSharpness;
+      // Local min/max luminance guard prevents halo ringing on high-contrast glowing edges
+      float lC = luma(center.rgb);
+      float lMin = min(lC, min(min(luma(n), luma(s)), min(luma(e), luma(w))));
+      float lMax = max(lC, max(max(luma(n), luma(s)), max(luma(e), luma(w))));
+      float localRange = max(0.001, lMax - lMin);
 
-      // Subtle micro-contrast around midtones for stylized Ultra-HD punch
-      crisp = (crisp - 0.5) * uContrast + 0.5;
-      gl_FragColor = vec4(max(crisp, vec3(0.0)), center.a);
+      // 8-tap isotropic surround average (cardinal weighted 2x over diagonal)
+      vec3 surround = (n + s + e + w) * 0.1666667 + (ne + nw + se + sw) * 0.0833333;
+      vec3 detail = center.rgb - surround;
+
+      // Adaptive gain tapers softly on already-clipping edges
+      float adaptiveWeight = uSharpness * clamp(1.0 - localRange * 0.35, 0.45, 1.0);
+      vec3 crisp = center.rgb + clamp(detail, vec3(-0.14), vec3(0.14)) * adaptiveWeight;
+
+      // Clean perceptual sRGB micro-contrast
+      crisp = clamp((crisp - 0.5) * uContrast + 0.5, vec3(0.0), vec3(1.0));
+      gl_FragColor = vec4(crisp, center.a);
     }
   `,
 };
@@ -415,6 +438,7 @@ const _targetHemiSky = new THREE.Color();
 const _targetHemiGround = new THREE.Color();
 const _lerpA = new THREE.Color();
 const _lerpB = new THREE.Color();
+const _trailCenter = new THREE.Vector3();
 
 export class WorldManager {
   public scene: THREE.Scene;
@@ -491,11 +515,13 @@ export class WorldManager {
   public collectibles: CollectibleItem[] = [];
   public boss: SkyBoss | null = null;
 
-  // Pooled pickup burst particles & shock rings
+  // Pooled pickup burst particles & shock rings + active customizable particle trail
   private particlePool: BurstParticle[] = [];
   private activeParticles: BurstParticle[] = [];
   private sparkRingPool: SparkRing[] = [];
   private activeSparkRings: SparkRing[] = [];
+  private activeTrail: TrailCosmetic = TRAIL_COSMETICS[0];
+  private trailHueCounter: number = 0;
 
   // Shared Geometries & Materials (Prevent disposal of reused assets & avoid GPU OOM)
   private sharedGeometries: Set<THREE.BufferGeometry> = new Set();
@@ -745,8 +771,8 @@ export class WorldManager {
       this.hazardMaterial,
     ].forEach((m) => this.sharedMaterials.add(m));
 
-    // 7. Expanded Particle Spark, Energy Crackle & Shock-Ring Pool
-    for (let i = 0; i < 168; i++) {
+    // 7. Expanded Particle Spark, Energy Crackle & Customizable Trail Pool (224 pooled particles)
+    for (let i = 0; i < 224; i++) {
       const pMat = new THREE.MeshBasicMaterial({
         color: 0xfacc15,
         transparent: true,
@@ -1058,7 +1084,7 @@ export class WorldManager {
     if (this.composer) {
       if (this.sharpenPass) {
         this.sharpenPass.enabled = this.adaptivePerfTier === 0;
-        this.sharpenPass.uniforms.uSharpness.value = quality === 'high' ? 0.44 : 0.28;
+        this.sharpenPass.uniforms.uSharpness.value = quality === 'high' ? 0.58 : 0.36;
       }
       if (this.bloomPass) {
         this.bloomPass.enabled = true;
@@ -1109,24 +1135,24 @@ export class WorldManager {
 
       const bloomPass = new UnrealBloomPass(
         new THREE.Vector2(safeW, safeH),
-        0.16, // Crisp luminous emissive glow at rest without softening armor/track
-        0.32,
-        0.88
+        0.14, // Tight selective glow at rest so hero armor & track edges remain razor-sharp
+        0.28,
+        0.9
       );
       composer.addPass(bloomPass);
+
+      const outputPass = new OutputPass();
+      composer.addPass(outputPass);
 
       const sharpenPass = new ShaderPass(ULTRA_HD_CLARITY_SHADER);
       sharpenPass.uniforms.uResolution.value.set(
         Math.max(1, safeW * pixelRatio),
         Math.max(1, safeH * pixelRatio)
       );
-      sharpenPass.uniforms.uSharpness.value = quality === 'high' ? 0.44 : 0.28;
-      sharpenPass.uniforms.uContrast.value = 1.05;
+      sharpenPass.uniforms.uSharpness.value = quality === 'high' ? 0.58 : 0.36;
+      sharpenPass.uniforms.uContrast.value = 1.03;
       sharpenPass.enabled = this.adaptivePerfTier === 0;
       composer.addPass(sharpenPass);
-
-      const outputPass = new OutputPass();
-      composer.addPass(outputPass);
 
       this.composer = composer;
       this.bloomPass = bloomPass;
@@ -1304,9 +1330,9 @@ export class WorldManager {
       this.adaptivePerfTier < 2
     ) {
       try {
-        const targetBloom = isDashing ? 0.92 : 0.16;
-        const targetRadius = isDashing ? 0.72 : 0.32;
-        const targetThreshold = isDashing ? 0.48 : 0.88;
+        const targetBloom = isDashing ? 0.85 : 0.14;
+        const targetRadius = isDashing ? 0.65 : 0.28;
+        const targetThreshold = isDashing ? 0.48 : 0.9;
         this.currentBloomStrength = THREE.MathUtils.damp(
           this.currentBloomStrength,
           targetBloom,
@@ -1404,54 +1430,110 @@ export class WorldManager {
     this.spawnPickupBurst(pos, 0x38bdf8, 14, true, 0xe879f9);
   }
 
+  public setTrailCosmetic(trail: TrailCosmetic) {
+    this.activeTrail = trail;
+  }
+
   /**
-   * High-impact electric 'energy crackle' effect during Rift Dash initiation and active sprint frames.
+   * Dazzling customizable particle trails behind the hero during high-speed dashes,
+   * speed boosts, Rift jumps, and double-jump flips.
    */
-  public spawnDashEnergyCrackle(heroPos: THREE.Vector3, isBurstStart: boolean = false) {
-    const center = new THREE.Vector3(heroPos.x, heroPos.y + 0.95, heroPos.z);
-    const rawCount = isBurstStart ? 16 : 3;
-    const sparkCount = Math.max(isBurstStart ? 4 : 1, Math.round(rawCount * this.particleComplexityScale));
-    const colors = [0x38bdf8, 0xe0f2fe, 0x22d3ee, 0x818cf8];
+  public spawnTrailParticleBurst(
+    heroPos: THREE.Vector3,
+    kind: 'dash' | 'jump' | 'double_jump' | 'speed',
+    isBurstStart: boolean = false
+  ) {
+    const trail = this.activeTrail;
+    const colors = trail.colors.length > 0 ? trail.colors : [0x38bdf8, 0x22d3ee, 0xe0f2fe];
+    const isRainbow = trail.style === 'rainbow';
+    const isFlame = trail.style === 'flame';
+    const isPrism = trail.style === 'prism';
+
+    const rawCount =
+      kind === 'double_jump'
+        ? 14
+        : kind === 'jump'
+        ? 6
+        : isBurstStart
+        ? 16
+        : kind === 'speed'
+        ? 3
+        : 4;
+    const sparkCount = Math.max(
+      isBurstStart || kind === 'double_jump' ? 4 : 1,
+      Math.round(rawCount * this.particleComplexityScale)
+    );
+
+    const yOffset = kind === 'jump' || kind === 'double_jump' ? 0.18 : 0.72;
+    _trailCenter.set(heroPos.x, heroPos.y + yOffset, heroPos.z - 0.15);
 
     let spawned = 0;
     for (let i = 0; i < this.particlePool.length && spawned < sparkCount; i++) {
       const p = this.particlePool[i];
       if (p.life <= 0) {
-        const life = isBurstStart ? 0.32 + Math.random() * 0.14 : 0.22 + Math.random() * 0.1;
+        const life =
+          kind === 'double_jump'
+            ? 0.42 + Math.random() * 0.16
+            : kind === 'jump'
+            ? 0.28 + Math.random() * 0.12
+            : isBurstStart
+            ? 0.36 + Math.random() * 0.14
+            : 0.26 + Math.random() * 0.12;
+
         p.life = life;
         p.maxLife = life;
-        p.gravity = isBurstStart ? 2.5 : -1.5;
+        p.gravity = isFlame ? -2.4 : kind === 'double_jump' ? 3.5 : -0.6;
 
-        const spread = isBurstStart ? 0.35 : 0.55;
+        // Twin ribbon offset during dash/speed sprints
+        const laneSide = spawned % 2 === 0 ? -0.26 : 0.26;
+        const spreadX =
+          kind === 'dash' || kind === 'speed'
+            ? laneSide + (Math.random() - 0.5) * 0.24
+            : (Math.random() - 0.5) * 0.5;
+        const spreadY =
+          kind === 'dash' || kind === 'speed' ? (Math.random() - 0.3) * 0.65 : Math.random() * 0.25;
+
         p.mesh.position.set(
-          center.x + (Math.random() - 0.5) * spread,
-          center.y + (Math.random() - 0.5) * 0.9,
-          center.z + (Math.random() - 0.5) * spread
+          _trailCenter.x + spreadX,
+          _trailCenter.y + spreadY,
+          _trailCenter.z + (Math.random() - 0.5) * 0.3
         );
 
-        // Elongated crackle arc silhouette
-        const thick = 0.55 + Math.random() * 0.4;
-        const streak = isBurstStart ? 1.9 + Math.random() * 1.1 : 1.5 + Math.random() * 0.9;
-        p.scaleVec.set(thick, streak, thick);
+        const thick = isPrism ? 0.78 + Math.random() * 0.45 : 0.56 + Math.random() * 0.4;
+        const streak =
+          kind === 'dash' || kind === 'speed'
+            ? 1.9 + Math.random() * 1.1
+            : 1.15 + Math.random() * 0.6;
+        p.scaleVec.set(thick, isFlame ? streak * 1.15 : thick, streak);
         p.mesh.scale.copy(p.scaleVec);
 
-        (p.mesh.material as THREE.MeshBasicMaterial).color.setHex(
-          colors[spawned % colors.length]
-        );
+        const colorIdx = isRainbow
+          ? (this.trailHueCounter + spawned) % colors.length
+          : spawned % colors.length;
+        (p.mesh.material as THREE.MeshBasicMaterial).color.setHex(colors[colorIdx]);
         (p.mesh.material as THREE.MeshBasicMaterial).opacity = 1;
         p.mesh.visible = true;
 
-        const angle = (spawned / sparkCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.8;
-        const radialSpeed = isBurstStart ? 4.8 + Math.random() * 3.8 : 2.2 + Math.random() * 2.4;
-        p.vel.set(
-          Math.cos(angle) * radialSpeed,
-          (Math.random() - 0.25) * 4.5,
-          isBurstStart ? Math.sin(angle) * radialSpeed : -5.5 - Math.random() * 4.0
-        );
+        const angle = (spawned / Math.max(1, sparkCount)) * Math.PI * 2 + Math.random() * 0.35;
+        if (kind === 'double_jump') {
+          const rad = 3.4 + Math.random() * 2.4;
+          p.vel.set(Math.cos(angle) * rad, 1.4 + Math.random() * 2.5, Math.sin(angle) * rad - 2.0);
+        } else if (kind === 'jump') {
+          const rad = 2.2 + Math.random() * 1.6;
+          p.vel.set(Math.cos(angle) * rad, 0.8 + Math.random() * 1.8, Math.sin(angle) * rad - 1.5);
+        } else {
+          const radialSpeed = isBurstStart ? 4.4 + Math.random() * 3.2 : 1.4 + Math.random() * 1.8;
+          p.vel.set(
+            Math.cos(angle) * radialSpeed,
+            (isFlame ? 1.8 : 0.4) + (Math.random() - 0.35) * 3.0,
+            isBurstStart ? Math.sin(angle) * radialSpeed - 2.0 : -6.5 - Math.random() * 4.5
+          );
+        }
+
         p.spin.set(
-          (Math.random() - 0.5) * 28,
-          (Math.random() - 0.5) * 28,
-          (Math.random() - 0.5) * 28
+          (Math.random() - 0.5) * 24,
+          (Math.random() - 0.5) * 24,
+          (Math.random() - 0.5) * 24
         );
 
         this.activeParticles.push(p);
@@ -1459,12 +1541,23 @@ export class WorldManager {
       }
     }
 
-    if (isBurstStart) {
-      this.emitSparkRing(center, 0x38bdf8, 3.6, 0.32);
+    this.trailHueCounter = (this.trailHueCounter + 1) % Math.max(1, colors.length);
+
+    if (kind === 'double_jump' && this.adaptivePerfTier < 2) {
+      this.emitSparkRing(_trailCenter, trail.ringColor, 3.1, 0.34);
+    } else if (isBurstStart) {
+      this.emitSparkRing(_trailCenter, trail.ringColor, 3.6, 0.32);
       if (this.adaptivePerfTier < 2) {
-        this.emitSparkRing(center, 0xe0f2fe, 2.2, 0.24);
+        this.emitSparkRing(_trailCenter, colors[colors.length - 1], 2.2, 0.24);
       }
     }
+  }
+
+  /**
+   * High-impact electric 'energy crackle' effect during Rift Dash initiation and active sprint frames.
+   */
+  public spawnDashEnergyCrackle(heroPos: THREE.Vector3, isBurstStart: boolean = false) {
+    this.spawnTrailParticleBurst(heroPos, 'dash', isBurstStart);
   }
 
   /**
@@ -1669,6 +1762,25 @@ export class WorldManager {
       this.weatherPoints.visible = false;
     }
 
+    // Theme-driven luminous curb & lane guide color tuning for distinct world personality
+    if (levelConfig.theme === 'neon_citadel') {
+      this.curbMaterial.color.setHex(0x22d3ee);
+      this.curbMaterial.emissive.setHex(0xd946ef);
+      this.laneMarkerMaterial.color.setHex(0xf0abfc);
+    } else if (levelConfig.theme === 'volcanic_forge') {
+      this.curbMaterial.color.setHex(0xf97316);
+      this.curbMaterial.emissive.setHex(0xea580c);
+      this.laneMarkerMaterial.color.setHex(0xfdba74);
+    } else if (levelConfig.theme === 'omega_zenith') {
+      this.curbMaterial.color.setHex(0xc084fc);
+      this.curbMaterial.emissive.setHex(0x9333ea);
+      this.laneMarkerMaterial.color.setHex(0xfde047);
+    } else {
+      this.curbMaterial.color.setHex(0x38bdf8);
+      this.curbMaterial.emissive.setHex(0x0284c7);
+      this.laneMarkerMaterial.color.setHex(0x22d3ee);
+    }
+
     // --- Interactive Tutorial Track (id === 0) ---
     if (levelConfig.id === 0) {
       this.buildTutorialTrack();
@@ -1811,12 +1923,12 @@ export class WorldManager {
       if (!isEndless && this.nextSpawnZ >= totalLength - 35) {
         if (!this.portalSpawned) {
           this.portalSpawned = true;
-          if (levelConfig.id === 5) {
-            const arenaRadius = 26;
+          if (levelConfig.id === 5 || levelConfig.id === 8) {
+            const arenaRadius = 28;
             const arenaZ = totalLength - 10;
             this.createCircularPlatform(0, 0, arenaZ, arenaRadius);
-            this.spawnBoss(0, 3, arenaZ + 12);
-            this.createFinishPortal(0, 1.5, arenaZ + 24);
+            this.spawnBoss(0, 3, arenaZ + 12, levelConfig.id === 8);
+            this.createFinishPortal(0, 1.5, arenaZ + 25);
           } else {
             const endLen = 36;
             this.createPlatform(0, 0, this.nextSpawnZ + endLen / 2, 8.6, 2, endLen, false);
@@ -1838,9 +1950,15 @@ export class WorldManager {
 
       this.spawnCounter++;
       const theme = isEndless
-        ? (['sky_bridge', 'ancient_temple', 'broken_island', 'crystal_cave'][
-            tierSteps % 4
-          ] as LevelConfig['theme'])
+        ? ([
+            'sky_bridge',
+            'ancient_temple',
+            'broken_island',
+            'crystal_cave',
+            'neon_citadel',
+            'volcanic_forge',
+            'omega_zenith',
+          ][tierSteps % 7] as LevelConfig['theme'])
         : levelConfig.theme;
 
       if (theme === 'broken_island') {
@@ -1915,6 +2033,76 @@ export class WorldManager {
         this.spawnCrystal(safeLane, 1.5, this.nextSpawnZ + segmentLen * 0.5);
         this.spawnCoinLine(safeLane, 1.0, this.nextSpawnZ + 2, 3);
         this.nextSpawnZ += segmentLen + 2.5;
+      } else if (theme === 'neon_citadel') {
+        this.createPlatform(0, 0, this.nextSpawnZ + segmentLen / 2, 8.4, 2, segmentLen, false);
+
+        const safeLane = lanes[Math.floor(Math.random() * lanes.length)];
+        const hazardLanes = lanes.filter((l) => l !== safeLane);
+
+        this.spawnSpeedPad(safeLane, 0.05, this.nextSpawnZ + 3.2);
+        this.spawnCoinLine(safeLane, 1.0, this.nextSpawnZ + 6, 4);
+        this.spawnLaserGrid(hazardLanes[0], 1.4, this.nextSpawnZ + segmentLen * 0.45);
+        if (Math.random() < 0.72) {
+          this.spawnLaserGrid(hazardLanes[1], 1.4, this.nextSpawnZ + segmentLen * 0.65);
+        }
+        if (this.spawnCounter % 2 === 0) {
+          this.spawnRiftGate(0, 1.8, this.nextSpawnZ + segmentLen * 0.85);
+          this.spawnEnergyOrb(safeLane, 1.35, this.nextSpawnZ + segmentLen * 0.25);
+        } else {
+          this.spawnCrystal(safeLane, 1.5, this.nextSpawnZ + segmentLen * 0.75);
+        }
+
+        this.nextSpawnZ += segmentLen + 2.2;
+      } else if (theme === 'volcanic_forge') {
+        const isCollapse = this.spawnCounter % 2 === 0;
+        this.createPlatform(0, 0, this.nextSpawnZ + segmentLen / 2, 8.2, 2, segmentLen, isCollapse);
+
+        const openLane = lanes[Math.floor(Math.random() * lanes.length)];
+        const dangerLanes = lanes.filter((l) => l !== openLane);
+
+        this.spawnRotatingBlade(dangerLanes[0], 1.35, this.nextSpawnZ + segmentLen * 0.45);
+        if (Math.random() < 0.68) {
+          this.spawnRotatingBlade(dangerLanes[1], 1.35, this.nextSpawnZ + segmentLen * 0.72);
+        }
+        if (Math.random() > 0.45) {
+          this.spawnJumpPad(openLane, 0.05, this.nextSpawnZ + 2.8);
+          this.spawnCoinArc(openLane, 1.8, this.nextSpawnZ + 5, 4);
+        } else {
+          this.spawnCoinLine(openLane, 1.0, this.nextSpawnZ + 4, 4);
+        }
+        this.spawnCrystal(openLane, 1.5, this.nextSpawnZ + segmentLen * 0.65);
+
+        this.nextSpawnZ += segmentLen + 2.6;
+      } else if (theme === 'omega_zenith') {
+        const isMoving = this.spawnCounter % 3 === 1;
+        this.createPlatform(
+          0,
+          0,
+          this.nextSpawnZ + segmentLen / 2,
+          8.2,
+          2,
+          segmentLen,
+          false,
+          isMoving,
+          'x',
+          1.7,
+          1.85 + tierSteps * 0.12
+        );
+
+        const heroLane = lanes[Math.floor(Math.random() * lanes.length)];
+        const blocked = lanes.filter((l) => l !== heroLane);
+
+        this.spawnSpeedPad(heroLane, 0.05, this.nextSpawnZ + 2.5);
+        this.spawnRotatingBlade(blocked[0], 1.35, this.nextSpawnZ + segmentLen * 0.4);
+        this.spawnLaserGrid(blocked[1], 1.4, this.nextSpawnZ + segmentLen * 0.62);
+        if (this.spawnCounter % 2 === 1) {
+          this.spawnRiftGate(0, 1.8, this.nextSpawnZ + segmentLen * 0.86);
+          this.spawnEnergyOrb(heroLane, 1.35, this.nextSpawnZ + segmentLen * 0.22);
+        }
+        this.spawnCrystal(heroLane, 1.5, this.nextSpawnZ + segmentLen * 0.55);
+        this.spawnCoinArc(heroLane, 1.2, this.nextSpawnZ + 4, 4);
+
+        this.nextSpawnZ += segmentLen + 3.0;
       } else {
         this.createPlatform(0, 0, this.nextSpawnZ + segmentLen / 2, 8.2, 2, segmentLen, false);
 
@@ -2433,17 +2621,29 @@ export class WorldManager {
     );
   }
 
-  // --- Boss Encounter (Level 5) ---
-  public spawnBoss(x: number, y: number, z: number) {
+  // --- Boss Encounter (Level 5 Sky Colossus & Level 8 Omega Rift Titan) ---
+  public spawnBoss(x: number, y: number, z: number, isOmega: boolean = false) {
     const group = new THREE.Group();
 
     const bodyGeo = new THREE.DodecahedronGeometry(2.8, 1);
-    const bodyMesh = new THREE.Mesh(bodyGeo, this.templeMaterial);
+    const bodyMat = isOmega
+      ? new THREE.MeshStandardMaterial({
+          color: 0x581c87,
+          emissive: 0xd97706,
+          emissiveIntensity: 0.45,
+          metalness: 0.85,
+          roughness: 0.2,
+        })
+      : this.templeMaterial;
+    const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
     bodyMesh.castShadow = true;
     group.add(bodyMesh);
 
     const coreGeo = new THREE.OctahedronGeometry(1.2);
-    const coreMesh = new THREE.Mesh(coreGeo, new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+    const coreMesh = new THREE.Mesh(
+      coreGeo,
+      new THREE.MeshBasicMaterial({ color: isOmega ? 0xfbbf24 : 0x38bdf8 })
+    );
     coreMesh.position.set(0, 0, 1.8);
     group.add(coreMesh);
 
@@ -2460,6 +2660,10 @@ export class WorldManager {
     rightHand.position.set(4.5, -1.0, 2);
     group.add(rightHand);
 
+    if (isOmega) {
+      group.scale.setScalar(1.22);
+    }
+
     group.position.set(x, y + 5, z);
     this.scene.add(group);
 
@@ -2467,7 +2671,7 @@ export class WorldManager {
     const swGeo = new THREE.RingGeometry(0.5, 0.8, 32);
     swGeo.rotateX(-Math.PI / 2);
     const swMat = new THREE.MeshBasicMaterial({
-      color: 0xef4444,
+      color: isOmega ? 0xf59e0b : 0xef4444,
       transparent: true,
       opacity: 0.8,
       side: THREE.DoubleSide,
@@ -2476,9 +2680,10 @@ export class WorldManager {
       const swMesh = new THREE.Mesh(swGeo, swMat.clone());
       swMesh.visible = false;
       this.scene.add(swMesh);
-      shockwaves.push({ mesh: swMesh, radius: 0.5, maxRadius: 18, active: false });
+      shockwaves.push({ mesh: swMesh, radius: 0.5, maxRadius: isOmega ? 20 : 18, active: false });
     }
 
+    const hp = isOmega ? 520 : 300;
     this.boss = {
       group,
       bodyMesh,
@@ -2488,9 +2693,9 @@ export class WorldManager {
       shockwaves,
       state: {
         active: true,
-        name: 'Aether Titan — Sky Colossus',
-        maxHealth: 300,
-        currentHealth: 300,
+        name: isOmega ? 'Omega Rift Titan — Zenith Lord' : 'Aether Titan — Sky Colossus',
+        maxHealth: hp,
+        currentHealth: hp,
         phase: 1,
         attackTimer: 0,
         isStunned: false,
@@ -2957,11 +3162,19 @@ export class WorldManager {
         }
       } else {
         b.state.attackTimer += dt;
-        if (b.state.attackTimer > 3.8) {
+        const isOmegaBoss = b.state.maxHealth > 400;
+        const attackInterval = isOmegaBoss ? 3.1 : 3.8;
+        if (b.state.attackTimer > attackInterval) {
           b.state.attackTimer = 0;
           b.leftHand.position.y = -4.5;
+          if (isOmegaBoss) {
+            b.rightHand.position.y = -4.5;
+          }
           setTimeout(() => {
-            if (this.boss === b) b.leftHand.position.y = -1.0;
+            if (this.boss === b) {
+              b.leftHand.position.y = -1.0;
+              b.rightHand.position.y = -1.0;
+            }
           }, 400);
 
           const freeSw = b.shockwaves.find((s) => !s.active);

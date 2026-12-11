@@ -34,6 +34,8 @@ interface GameHUDProps {
   bossState?: BossState | null;
   fps: number;
   showFPS: boolean;
+  spatial8dAudio?: boolean;
+  selectedHeroName?: string;
   onPause: () => void;
   onCycleAtmosphere?: () => void;
 }
@@ -46,6 +48,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   bossState,
   fps,
   showFPS,
+  spatial8dAudio = true,
   onPause,
   onCycleAtmosphere,
 }) => {
@@ -355,42 +358,50 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         {/* Right: Currencies, Score/Dist/Speed & Functional Pause Button */}
         <div className="flex flex-col items-end gap-1.5">
           <div className="flex items-center gap-2 sm:gap-2.5">
-            <div className="pointer-events-auto flex items-center gap-2 sm:gap-3 bg-slate-950/85 border border-slate-800 rounded-2xl px-2.5 sm:px-3 py-1.5 shadow-xl">
-              <div className="flex items-center gap-1 text-amber-400 font-cyber font-bold text-xs sm:text-sm">
-                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                <span className="tabular-nums">{playerStats.coins}</span>
+            <div className="pointer-events-auto flex items-center gap-2 sm:gap-3 bg-slate-950/90 border border-slate-700/85 rounded-xl px-2.5 sm:px-3 py-1.5 shadow-xl">
+              <div className="flex items-center gap-1 text-amber-300 font-cyber font-bold text-xs sm:text-sm">
+                <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span className="tabular-nums text-white">{playerStats.coins}</span>
               </div>
 
               <div className="h-3.5 w-[1px] bg-slate-700" />
 
               <div className="flex items-center gap-1 text-cyan-300 font-cyber font-bold text-xs sm:text-sm">
-                <Gem className="w-3.5 h-3.5 text-cyan-300" />
-                <span className="tabular-nums">{playerStats.crystals}</span>
+                <Gem className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                <span className="tabular-nums text-white">{playerStats.crystals}</span>
               </div>
             </div>
 
             <button
+              type="button"
               onClick={onPause}
-              className="pointer-events-auto w-10 h-10 rounded-2xl bg-slate-900/90 border border-slate-700 text-slate-200 hover:text-white hover:border-cyan-400 active:scale-90 flex items-center justify-center shadow-xl transition-all"
+              className="pointer-events-auto h-10 px-2.5 sm:px-3.5 rounded-xl bg-slate-950/90 border border-slate-600 text-slate-100 hover:text-white hover:border-cyan-400 active:scale-95 flex items-center justify-center gap-1.5 shadow-xl transition font-game font-bold text-xs uppercase tracking-wider whitespace-nowrap shrink-0"
               title="Pause Game (Esc)"
             >
-              <Pause className="w-5 h-5" />
+              <Pause className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">Pause</span>
             </button>
           </div>
 
           {/* Compact Telemetry Row tucked cleanly in top-right */}
-          <div className="flex items-center gap-2.5 bg-slate-950/80 border border-slate-800/90 rounded-xl px-2.5 py-1 text-[10px] sm:text-[11px] font-cyber text-slate-300 shadow">
+          <div className="flex items-center gap-2 sm:gap-2.5 bg-slate-950/88 border border-slate-700/80 rounded-xl px-2.5 py-1 text-[10px] sm:text-[11px] font-cyber text-slate-300 shadow">
             <span>
-              <strong className="text-white tabular-nums">{playerStats.distance}m</strong>
+              DIST <strong className="text-white tabular-nums">{playerStats.distance}m</strong>
             </span>
             <span className="text-slate-600">·</span>
             <span>
-              <strong className="text-cyan-400 tabular-nums">{playerStats.speed}m/s</strong>
+              <strong className="text-cyan-300 tabular-nums">{playerStats.speed}m/s</strong>
             </span>
             <span className="text-slate-600">·</span>
             <span>
               SCORE <strong className="text-amber-300 tabular-nums">{playerStats.score}</strong>
             </span>
+            {spatial8dAudio && (
+              <>
+                <span className="text-slate-600 hidden sm:inline">·</span>
+                <span className="hidden sm:inline font-bold text-purple-300">8D</span>
+              </>
+            )}
             {showFPS && (
               <>
                 <span className="text-slate-600 hidden sm:inline">·</span>

@@ -39,16 +39,16 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   onLeaderboard,
 }) => {
   return (
-    <div className="absolute inset-0 z-40 bg-slate-950/85 backdrop-blur-none flex items-center justify-center p-4 select-none pointer-events-auto">
-      <div className="w-full max-w-sm rounded-3xl border border-rose-900/60 bg-slate-900/95 p-6 shadow-2xl flex flex-col items-center text-center">
-        <div className="w-12 h-12 rounded-full bg-rose-500/20 border border-rose-500/50 flex items-center justify-center text-rose-400 mb-3">
-          <AlertOctagon className="w-6 h-6" />
+    <div className="absolute inset-0 z-40 bg-slate-950/88 backdrop-blur-none flex items-center justify-center p-3 sm:p-4 select-none pointer-events-auto">
+      <div className="w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-2xl border border-rose-500/45 bg-slate-900/95 p-4 sm:p-6 shadow-2xl flex flex-col items-center text-center">
+        <div className="w-11 h-11 rounded-full bg-rose-500/20 border border-rose-500/50 flex items-center justify-center text-rose-400 mb-2">
+          <AlertOctagon className="w-5 h-5" />
         </div>
 
-        <span className="text-xs font-cyber text-rose-400 font-bold uppercase tracking-widest mb-1">
-          Warrior Defeated
+        <span className="text-[11px] font-cyber text-rose-400 font-bold uppercase tracking-widest mb-0.5">
+          Run Ended
         </span>
-        <h2 className="font-game font-extrabold text-3xl text-white mb-2">
+        <h2 className="font-game font-extrabold text-2xl sm:text-3xl text-white mb-1">
           Rift Fracture
         </h2>
 
@@ -58,7 +58,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
         </p>
 
         {(isNewHighScore || isNewBestDistance) && (
-          <div className="mb-4 text-[11px] font-cyber font-bold uppercase tracking-wider text-amber-300">
+          <div className="mb-3 text-[11px] font-cyber font-bold uppercase tracking-wider text-amber-300">
             ★ {isNewHighScore && isNewBestDistance
               ? 'New High Score & Best Distance!'
               : isNewHighScore
@@ -68,72 +68,77 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
         )}
 
         {/* Run Stats Summary */}
-        <div className="w-full grid grid-cols-2 gap-2 mb-5 text-xs font-cyber">
-          <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-left">
-            <span className="text-slate-400 block text-[10px]">DISTANCE REACHED</span>
+        <div className="w-full grid grid-cols-2 gap-2 mb-4 text-xs font-cyber">
+          <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-left">
+            <span className="text-slate-400 block text-[10px]">DISTANCE</span>
             <span className="text-base font-game font-bold text-white tabular-nums">{stats.distance}m</span>
           </div>
 
-          <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-left">
+          <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-left">
             <span className="text-slate-400 block text-[10px]">FINAL SCORE</span>
             <span className="text-base font-game font-bold text-amber-400 tabular-nums">{stats.score}</span>
           </div>
 
           <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-amber-400" />
-            <span className="text-slate-200 tabular-nums">
+            <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
+            <span className="text-slate-100 tabular-nums font-semibold">
               +{doubleCoinsClaimed ? stats.coins * 2 : stats.coins} Coins
             </span>
           </div>
 
           <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center gap-2">
-            <Gem className="w-4 h-4 text-cyan-400" />
-            <span className="text-slate-200 tabular-nums">+{stats.crystals} Crystals</span>
+            <Gem className="w-4 h-4 text-cyan-400 shrink-0" />
+            <span className="text-slate-100 tabular-nums font-semibold">+{stats.crystals} Crystals</span>
           </div>
         </div>
 
         {/* Buttons */}
-        <div className="flex flex-col gap-2.5 w-full">
+        <div className="flex flex-col gap-2 w-full">
           {canRevive && (
             <button
+              type="button"
               onClick={onReviveWithBonus}
-              className="w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-game font-black text-sm uppercase tracking-wider flex items-center justify-center gap-2 hover:brightness-110 active:scale-95 transition shadow-lg shadow-emerald-500/25"
+              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-game font-black text-sm uppercase tracking-wider flex items-center justify-center gap-2 hover:brightness-110 active:scale-95 transition shadow-lg shadow-emerald-500/25"
             >
               <ShieldPlus className="w-4 h-4" />
-              Second Chance Revive (Ad)
+              Second Chance Revive
             </button>
           )}
 
           {canDoubleCoins && !doubleCoinsClaimed && stats.coins > 0 && (
             <button
+              type="button"
               onClick={onDoubleCoins}
-              className="w-full py-2.5 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 font-game font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 hover:brightness-110 active:scale-95 transition shadow-lg shadow-amber-500/20"
+              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 font-game font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 hover:brightness-110 active:scale-95 transition shadow-lg shadow-amber-500/20"
             >
               <Coins className="w-4 h-4" />
-              2x Run Coins (+{stats.coins} Ad)
+              Double Coins (+{stats.coins})
             </button>
           )}
 
           <button
+            type="button"
             onClick={onRetry}
-            className="w-full py-3 rounded-2xl bg-gradient-to-r from-rose-500 to-amber-600 text-slate-950 font-game font-bold text-sm uppercase tracking-wider flex items-center justify-center gap-2 hover:brightness-110 active:scale-95 transition"
+            className="w-full py-2.5 rounded-xl bg-gradient-to-r from-rose-500 to-amber-500 text-slate-950 font-game font-black text-sm uppercase tracking-wider flex items-center justify-center gap-2 hover:brightness-110 active:scale-95 transition"
           >
             <RotateCcw className="w-4 h-4" />
-            Retry / Run Again
+            Play Again
           </button>
 
           <div className="grid grid-cols-2 gap-2 w-full">
             <button
+              type="button"
               onClick={onShop}
-              className="py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-game font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 transition"
+              className="py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-game font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 transition"
             >
               <ShoppingBag className="w-4 h-4 text-amber-400" />
               Armory
             </button>
 
             <button
+              type="button"
               onClick={onLeaderboard}
-              className="py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-game font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 transition"
+              className="py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-game font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 transition"
             >
               <Crown className="w-4 h-4 text-amber-300" />
               Leaderboard
@@ -141,11 +146,12 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           </div>
 
           <button
+            type="button"
             onClick={onHome}
-            className="w-full py-2.5 rounded-2xl bg-slate-950/80 border border-slate-800 hover:border-slate-700 text-slate-400 font-cyber text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition"
+            className="w-full py-2 rounded-xl bg-slate-950/90 border border-slate-800 hover:border-slate-600 text-slate-300 font-cyber font-semibold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition"
           >
             <Home className="w-4 h-4" />
-            Return to Menu
+            Main Menu
           </button>
         </div>
       </div>

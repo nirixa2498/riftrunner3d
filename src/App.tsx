@@ -32,7 +32,9 @@ import {
 } from './game/leaderboard';
 import {
   applyRunProgressToDaily,
+  claimAchievementTierInState,
   claimDailyCheckpointInState,
+  claimDailyQuestMilestoneInState,
   claimMissionRewardInState,
   claimWeeklyBountyInState,
   getClaimableDailyCount,
@@ -45,6 +47,8 @@ import {
 import {
   GAME_LEVELS,
   TUTORIAL_LEVEL,
+  HERO_CHARACTERS,
+  TRAIL_COSMETICS,
   ARMOR_COSMETICS,
   SWORD_COSMETICS,
   VANITY_AURAS,
@@ -64,6 +68,8 @@ import {
   GameMode,
   PlayerStats,
   UserSettings,
+  HeroCharacterConfig,
+  TrailCosmetic,
   ArmorCosmetic,
   SwordCosmetic,
   LevelConfig,
@@ -190,6 +196,8 @@ export default function App() {
     distance: 0,
     obstaclesCleared: 0,
     slidesCount: 0,
+    jumpsCount: 0,
+    dashesCount: 0,
     countedRun: false,
   });
 
@@ -253,11 +261,21 @@ export default function App() {
   const freeSpinAvailable = saveData.lastFreeSpinDateKey !== syncedDailyState.currentDateKey;
   const spinAvailableCount = (freeSpinAvailable ? 1 : 0) + (saveData.bonusSpinsAvailable || 0);
 
-  // Player Stats derived with Upgrades
+  // Selected Pro Max Hero & Particle Trail
+  const selectedHero = useMemo<HeroCharacterConfig>(() => {
+    return HERO_CHARACTERS.find((h) => h.id === saveData.selectedHeroId) || HERO_CHARACTERS[0];
+  }, [saveData.selectedHeroId]);
+
+  const selectedTrail = useMemo<TrailCosmetic>(() => {
+    return TRAIL_COSMETICS.find((t) => t.id === saveData.selectedTrailId) || TRAIL_COSMETICS[0];
+  }, [saveData.selectedTrailId]);
+
+  // Player Stats derived with Upgrades + Hero Perks
   const magnetUpgradeLevel = saveData.upgrades.upgrade_magnet || 1;
   const maxHp = 100 + ((saveData.upgrades.upgrade_health || 1) - 1) * 25;
   const magnetRadius = 6.5 + (magnetUpgradeLevel - 1) * 1.5;
-  const energyRegenRate = 18 * (1 + ((saveData.upgrades.upgrade_energy || 1) - 1) * 0.25);
+  const energyRegenRate =
+    18 * (1 + ((saveData.upgrades.upgrade_energy || 1) - 1) * 0.25) * selectedHero.dashRegenBonus;
 
   const [runInitialStats, setRunInitialStats] = useState<PlayerStats>(() =>
     createBaseStats(maxHp, magnetUpgradeLevel, false, streakScoreMultiplier)
@@ -282,11 +300,12 @@ export default function App() {
   // Unified Input State ref
   const inputStateRef = useRef<InputState>(createEmptyInput());
 
-  // Audio & Haptic Vibration settings sync
+  // Audio & Haptic Vibration settings sync (including 8D Spatial Audio)
   useEffect(() => {
     soundManager.setMute(settings.isMuted);
     soundManager.setBgmVolume(settings.bgmVolume);
     soundManager.setSfxVolume(settings.sfxVolume);
+    soundManager.setSpatial8DAudio(settings.spatial8dAudio !== false);
     vibrationManager.setEnabled(settings.vibrationEnabled);
     vibrationManager.setIntensity(settings.hapticIntensity || 'medium');
   }, [settings]);
@@ -340,6 +359,8 @@ export default function App() {
         distance: 0,
         obstaclesCleared: 0,
         slidesCount: 0,
+        jumpsCount: 0,
+        dashesCount: 0,
         countedRun: false,
       };
 
@@ -513,6 +534,14 @@ export default function App() {
         0,
         (finalStats.slidesCount || 0) - runBankedRef.current.slidesCount
       );
+      const deltaJumps = Math.max(
+        0,
+        (finalStats.jumpsCount || 0) - runBankedRef.current.jumpsCount
+      );
+      const deltaDashes = Math.max(
+        0,
+        (finalStats.dashesCount || 0) - runBankedRef.current.dashesCount
+      );
       const runIncrement = runBankedRef.current.countedRun ? 0 : 1;
 
       runBankedRef.current = {
@@ -521,6 +550,8 @@ export default function App() {
         distance: finalStats.distance,
         obstaclesCleared: finalStats.obstaclesCleared,
         slidesCount: finalStats.slidesCount || 0,
+        jumpsCount: finalStats.jumpsCount || 0,
+        dashesCount: finalStats.dashesCount || 0,
         countedRun: true,
       };
 
@@ -531,6 +562,8 @@ export default function App() {
         distance: deltaDistance,
         obstaclesCleared: deltaObstacles,
         slidesCount: deltaSlides,
+        jumpsCount: deltaJumps,
+        dashesCount: deltaDashes,
       };
 
       setSaveData((prev) => {
@@ -572,11 +605,18 @@ export default function App() {
               })
             : prev.jitterHistory;
 
+        const totalStarsEarned = prev.levelProgress.reduce((s, l) => s + l.stars, 0);
+
         const next: GameSaveData = {
           ...prev,
           coins: prev.coins + deltaCoins,
           crystals: prev.crystals + deltaCrystals,
-          dailyChallenges: applyRunProgressToDaily(prev.dailyChallenges, deltaStats, finalStats),
+          dailyChallenges: applyRunProgressToDaily(
+            prev.dailyChallenges,
+            deltaStats,
+            finalStats,
+            totalStarsEarned
+          ),
           endlessHighScore:
             gameMode === 'endless'
               ? Math.max(prev.endlessHighScore, finalStats.score)
@@ -638,6 +678,14 @@ export default function App() {
         0,
         (finalStats.slidesCount || 0) - runBankedRef.current.slidesCount
       );
+      const deltaJumps = Math.max(
+        0,
+        (finalStats.jumpsCount || 0) - runBankedRef.current.jumpsCount
+      );
+      const deltaDashes = Math.max(
+        0,
+        (finalStats.dashesCount || 0) - runBankedRef.current.dashesCount
+      );
       const runIncrement = runBankedRef.current.countedRun ? 0 : 1;
 
       runBankedRef.current = {
@@ -646,6 +694,8 @@ export default function App() {
         distance: finalStats.distance,
         obstaclesCleared: finalStats.obstaclesCleared,
         slidesCount: finalStats.slidesCount || 0,
+        jumpsCount: finalStats.jumpsCount || 0,
+        dashesCount: finalStats.dashesCount || 0,
         countedRun: true,
       };
 
@@ -656,6 +706,8 @@ export default function App() {
         distance: deltaDistance,
         obstaclesCleared: deltaObstacles,
         slidesCount: deltaSlides,
+        jumpsCount: deltaJumps,
+        dashesCount: deltaDashes,
       };
 
       let stars = 1;
@@ -729,12 +781,19 @@ export default function App() {
               })
             : prev.jitterHistory;
 
+        const totalStarsEarned = updatedProgress.reduce((s, l) => s + l.stars, 0);
+
         const next: GameSaveData = {
           ...prev,
           coins: prev.coins + deltaCoins + tutorialRewardCoins,
           crystals: prev.crystals + deltaCrystals + tutorialRewardCrystals,
           levelProgress: updatedProgress,
-          dailyChallenges: applyRunProgressToDaily(prev.dailyChallenges, deltaStats, finalStats),
+          dailyChallenges: applyRunProgressToDaily(
+            prev.dailyChallenges,
+            deltaStats,
+            finalStats,
+            totalStarsEarned
+          ),
           totalRuns: prev.totalRuns + runIncrement,
           totalCrystalsCollected:
             prev.totalCrystalsCollected + deltaCrystals + tutorialRewardCrystals,
@@ -1013,6 +1072,58 @@ export default function App() {
     vibrationManager.vibrateCoinPickup();
   }, []);
 
+  const handleClaimDailyQuestMilestone = useCallback((tier: 1 | 2) => {
+    setSaveData((prev) => {
+      const result = claimDailyQuestMilestoneInState(prev.dailyChallenges, tier);
+      if (!result) return prev;
+      const next: GameSaveData = {
+        ...prev,
+        coins: prev.coins + result.rewardCoins,
+        crystals: prev.crystals + result.rewardCrystals,
+        totalCrystalsCollected: prev.totalCrystalsCollected + result.rewardCrystals,
+        bonusSpinsAvailable: (prev.bonusSpinsAvailable || 0) + result.rewardSpins,
+        dailyChallenges: result.nextState,
+      };
+      saveGameSave(next);
+      return next;
+    });
+    soundManager.playVictory();
+    vibrationManager.vibrateVictory();
+  }, []);
+
+  const handleClaimAchievementTier = useCallback((achievementId: string, tierNumber: number) => {
+    setSaveData((prev) => {
+      const result = claimAchievementTierInState(prev.dailyChallenges, achievementId, tierNumber);
+      if (!result) return prev;
+
+      const unlockedHeroes =
+        result.rewardHeroId && !prev.unlockedHeroes.includes(result.rewardHeroId)
+          ? [...prev.unlockedHeroes, result.rewardHeroId]
+          : prev.unlockedHeroes;
+      const unlockedTrails =
+        result.rewardTrailId && !prev.unlockedTrails.includes(result.rewardTrailId)
+          ? [...prev.unlockedTrails, result.rewardTrailId]
+          : prev.unlockedTrails;
+
+      const next: GameSaveData = {
+        ...prev,
+        coins: prev.coins + result.rewardCoins,
+        crystals: prev.crystals + result.rewardCrystals,
+        totalCrystalsCollected: prev.totalCrystalsCollected + result.rewardCrystals,
+        bonusSpinsAvailable: (prev.bonusSpinsAvailable || 0) + result.rewardSpins,
+        unlockedHeroes,
+        selectedHeroId: result.rewardHeroId || prev.selectedHeroId,
+        unlockedTrails,
+        selectedTrailId: result.rewardTrailId || prev.selectedTrailId,
+        dailyChallenges: result.nextState,
+      };
+      saveGameSave(next);
+      return next;
+    });
+    soundManager.playVictory();
+    vibrationManager.vibrateVictory();
+  }, []);
+
   const handleNextLevel = () => {
     if (gameMode === 'tutorial') {
       startNewRun('adventure', 1);
@@ -1027,6 +1138,68 @@ export default function App() {
   };
 
   // Shop purchase handlers
+  const handleEquipHero = (hero: HeroCharacterConfig) => {
+    setSaveData((prev) => {
+      const next = { ...prev, selectedHeroId: hero.id };
+      saveGameSave(next);
+      return next;
+    });
+    soundManager.playLaneShift();
+    vibrationManager.vibrateCoinPickup();
+  };
+
+  const handleBuyHero = (hero: HeroCharacterConfig, payWith: 'coins' | 'crystals') => {
+    if (payWith === 'coins' && saveData.coins < hero.costCoins) return;
+    if (payWith === 'crystals' && saveData.crystals < hero.costCrystals) return;
+    setSaveData((prev) => {
+      const unlockedHeroes = prev.unlockedHeroes.includes(hero.id)
+        ? prev.unlockedHeroes
+        : [...prev.unlockedHeroes, hero.id];
+      const next: GameSaveData = {
+        ...prev,
+        coins: payWith === 'coins' ? prev.coins - hero.costCoins : prev.coins,
+        crystals: payWith === 'crystals' ? prev.crystals - hero.costCrystals : prev.crystals,
+        unlockedHeroes,
+        selectedHeroId: hero.id,
+      };
+      saveGameSave(next);
+      return next;
+    });
+    soundManager.playVictory();
+    vibrationManager.vibrateVictory();
+  };
+
+  const handleEquipTrail = (trail: TrailCosmetic) => {
+    setSaveData((prev) => {
+      const next = { ...prev, selectedTrailId: trail.id };
+      saveGameSave(next);
+      return next;
+    });
+    soundManager.playLaneShift();
+    vibrationManager.vibrateCoinPickup();
+  };
+
+  const handleBuyTrail = (trail: TrailCosmetic, payWith: 'coins' | 'crystals') => {
+    if (payWith === 'coins' && saveData.coins < trail.costCoins) return;
+    if (payWith === 'crystals' && saveData.crystals < trail.costCrystals) return;
+    setSaveData((prev) => {
+      const unlockedTrails = prev.unlockedTrails.includes(trail.id)
+        ? prev.unlockedTrails
+        : [...prev.unlockedTrails, trail.id];
+      const next: GameSaveData = {
+        ...prev,
+        coins: payWith === 'coins' ? prev.coins - trail.costCoins : prev.coins,
+        crystals: payWith === 'crystals' ? prev.crystals - trail.costCrystals : prev.crystals,
+        unlockedTrails,
+        selectedTrailId: trail.id,
+      };
+      saveGameSave(next);
+      return next;
+    });
+    soundManager.playCrystal();
+    vibrationManager.vibrateCrystalPickup();
+  };
+
   const handleEquipArmor = (armor: ArmorCosmetic) => {
     setSaveData((prev) => {
       const next = { ...prev, selectedArmorId: armor.id };
@@ -1104,6 +1277,8 @@ export default function App() {
         levelConfig={currentLevelConfig}
         initialStats={runInitialStats}
         settings={settings}
+        selectedHero={selectedHero}
+        selectedTrail={selectedTrail}
         selectedArmor={selectedArmor}
         selectedSword={selectedSword}
         selectedAuraColor={selectedAuraColor}
@@ -1132,6 +1307,8 @@ export default function App() {
             bossState={bossState}
             fps={fps}
             showFPS={settings.showFPS}
+            spatial8dAudio={settings.spatial8dAudio !== false}
+            selectedHeroName={selectedHero.name}
             onPause={handlePause}
             onCycleAtmosphere={() => setCycleAtmosphereToken((t) => t + 1)}
           />
@@ -1168,6 +1345,9 @@ export default function App() {
           dailyStreak={syncedDailyState.loginStreak}
           dailyBonusClaimed={syncedDailyState.dailyBonusClaimed}
           spinAvailableCount={spinAvailableCount}
+          selectedHeroName={selectedHero.name}
+          selectedTrailName={selectedTrail.name}
+          spatial8dAudio={settings.spatial8dAudio !== false}
         />
       )}
 
@@ -1182,7 +1362,7 @@ export default function App() {
         />
       )}
 
-      {/* Daily Challenges, Login Calendar & Weekly Bounties Modal */}
+      {/* Daily Challenges, Achievements, Login Calendar & Weekly Bounties Modal */}
       {gameState === 'daily_challenges' && (
         <DailyChallengesModal
           dailyState={syncedDailyState}
@@ -1190,6 +1370,8 @@ export default function App() {
           onClaimDailyBonus={handleClaimDailyBonus}
           onClaimDailyCheckpoint={handleClaimDailyCheckpoint}
           onClaimChallengeReward={handleClaimChallengeReward}
+          onClaimDailyQuestMilestone={handleClaimDailyQuestMilestone}
+          onClaimAchievementTier={handleClaimAchievementTier}
           onClaimWeeklyBounty={handleClaimWeeklyBounty}
           onSelectVanityAura={handleSelectVanityAura}
           onRefreshMiniMissions={handleRefreshMiniMissions}
@@ -1212,11 +1394,19 @@ export default function App() {
         <HeroShopModal
           coins={saveData.coins}
           crystals={saveData.crystals}
+          selectedHeroId={saveData.selectedHeroId}
+          selectedTrailId={saveData.selectedTrailId}
           selectedArmorId={saveData.selectedArmorId}
           selectedSwordId={saveData.selectedSwordId}
+          unlockedHeroes={saveData.unlockedHeroes}
+          unlockedTrails={saveData.unlockedTrails}
           unlockedArmors={saveData.unlockedArmors}
           unlockedSwords={saveData.unlockedSwords}
           upgrades={saveData.upgrades}
+          onEquipHero={handleEquipHero}
+          onBuyHero={handleBuyHero}
+          onEquipTrail={handleEquipTrail}
+          onBuyTrail={handleBuyTrail}
           onEquipArmor={handleEquipArmor}
           onEquipSword={handleEquipSword}
           onBuyArmor={handleBuyArmor}

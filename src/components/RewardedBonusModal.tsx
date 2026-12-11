@@ -137,28 +137,29 @@ export const RewardedBonusModal: React.FC<RewardedBonusModalProps> = ({
   })();
 
   return (
-    <div className="absolute inset-0 z-50 bg-slate-950/90 backdrop-blur-none flex items-center justify-center p-4 select-none pointer-events-auto">
-      <div className="w-full max-w-sm rounded-3xl border border-amber-500/60 bg-slate-900 p-6 shadow-2xl flex flex-col items-center text-center relative">
+    <div className="absolute inset-0 z-50 bg-slate-950/90 backdrop-blur-none flex items-center justify-center p-3 sm:p-4 select-none pointer-events-auto">
+      <div className="w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-2xl border border-amber-500/60 bg-slate-900 p-5 sm:p-6 shadow-2xl flex flex-col items-center text-center relative">
         <button
+          type="button"
           onClick={onCancel}
           aria-label="Cancel Bonus"
-          className="absolute top-4 right-4 w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition"
+          className="absolute top-3.5 right-3.5 w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition"
         >
           <X className="w-4 h-4" />
         </button>
 
-        <span className="text-[10px] font-cyber font-bold uppercase tracking-widest text-amber-400 bg-amber-500/15 border border-amber-500/40 px-3 py-1 rounded-full mb-3">
-          Rewarded Sponsor Ad
+        <span className="text-[11px] font-cyber font-bold uppercase tracking-widest text-amber-300 mb-2">
+          Bonus Reward Drop
         </span>
 
         <div
-          className={`w-16 h-16 rounded-2xl flex items-center justify-center mb-3 border shadow-lg ${meta.accentClass}`}
+          className={`w-14 h-14 rounded-2xl flex items-center justify-center mb-3 border shadow-lg ${meta.accentClass}`}
         >
           {meta.icon}
         </div>
 
-        <h3 className="font-game font-extrabold text-2xl text-white mb-1">{meta.title}</h3>
-        <p className="text-xs text-slate-300 font-cyber mb-5">{meta.desc}</p>
+        <h3 className="font-game font-extrabold text-xl sm:text-2xl text-white mb-1">{meta.title}</h3>
+        <p className="text-xs text-slate-300 font-cyber mb-4">{meta.desc}</p>
 
         {/* Progress Bar */}
         <div className="w-full mb-5">

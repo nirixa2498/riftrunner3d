@@ -227,7 +227,8 @@ export class PhysicsEngine {
     magnetRadius: number,
     energyRegenRate: number,
     swordDamageMultiplier: number,
-    isTutorial: boolean = false
+    isTutorial: boolean = false,
+    jumpBoostMultiplier: number = 1.0
   ): { died: boolean; reachedGoal: boolean; bossDefeated: boolean } {
     let died = false;
     let reachedGoal = false;
@@ -299,7 +300,7 @@ export class PhysicsEngine {
       stats.feverTimer = Math.max(0, stats.feverTimer - dt);
     }
 
-    // 4. Dash execution & physics (with Rift Dash Energy Crackle + Screen-Shake + Bloom surge trigger)
+    // 4. Dash execution & physics (with customizable particle trail + Screen-Shake + Bloom surge trigger)
     const wantsDash = input.dash || input.dashPressed;
     input.dashPressed = false;
     if (wantsDash && stats.currentEnergy >= 30 && this.dashTimer <= 0) {
@@ -307,9 +308,10 @@ export class PhysicsEngine {
       this.dashCrackleAccumulator = 0;
       stats.currentEnergy -= 30;
       stats.isDashing = true;
+      stats.dashesCount = (stats.dashesCount || 0) + 1;
       hero.animState = 'dash';
       this.screenShakeUtil.triggerDash(0.24);
-      world.spawnDashEnergyCrackle(pos, true);
+      world.spawnTrailParticleBurst(pos, 'dash', true);
       soundManager.playRiftDash();
       vibrationManager.vibrateDash();
       this.recordReactionIfDodging(world, pos.z, stats);
@@ -320,14 +322,20 @@ export class PhysicsEngine {
       stats.isDashing = true;
       hero.animState = 'dash';
       this.dashCrackleAccumulator += dt;
-      if (this.dashCrackleAccumulator >= 0.045) {
+      if (this.dashCrackleAccumulator >= 0.042) {
         this.dashCrackleAccumulator = 0;
-        world.spawnDashEnergyCrackle(pos, false);
+        world.spawnTrailParticleBurst(pos, 'dash', false);
       }
       if (this.dashTimer <= 0) {
         stats.isDashing = false;
         this.dashCrackleAccumulator = 0;
         hero.animState = stats.grounded ? 'run' : 'jump';
+      }
+    } else if (this.speedBoostTimer > 0) {
+      this.dashCrackleAccumulator += dt;
+      if (this.dashCrackleAccumulator >= 0.055) {
+        this.dashCrackleAccumulator = 0;
+        world.spawnTrailParticleBurst(pos, 'speed', false);
       }
     }
 
@@ -455,19 +463,23 @@ export class PhysicsEngine {
 
     if (this.jumpBufferTimer > 0) {
       if (this.coyoteTimer > 0) {
-        this.velocity.y = this.jumpVelocity;
+        this.velocity.y = this.jumpVelocity * jumpBoostMultiplier;
         this.coyoteTimer = 0;
         this.jumpBufferTimer = 0;
         stats.grounded = false;
+        stats.jumpsCount = (stats.jumpsCount || 0) + 1;
         hero.animState = 'jump';
+        world.spawnTrailParticleBurst(pos, 'jump', false);
         soundManager.playJump();
         vibrationManager.vibrateJump();
         this.recordReactionIfDodging(world, pos.z, stats);
       } else if (stats.canDoubleJump && !stats.grounded) {
-        this.velocity.y = this.doubleJumpVelocity;
+        this.velocity.y = this.doubleJumpVelocity * jumpBoostMultiplier;
         stats.canDoubleJump = false;
         this.jumpBufferTimer = 0;
+        stats.jumpsCount = (stats.jumpsCount || 0) + 1;
         hero.animState = 'double_jump';
+        world.spawnTrailParticleBurst(pos, 'double_jump', true);
         soundManager.playDoubleJump();
         vibrationManager.vibrateDoubleJump();
       }
@@ -796,6 +808,9 @@ export class PhysicsEngine {
     // Update Distance & Speed stats
     stats.distance = Math.floor(Math.max(0, pos.z));
     stats.speed = Math.floor(forwardSpeed);
+
+    // Update 8D spatial SFX stereo panning from hero lateral lane position
+    soundManager.setSpatialPanByLaneX(pos.x, !stats.grounded);
 
     // Update Hero character visual animation
     hero.update(dt, forwardSpeed, stats.grounded);
