@@ -5,20 +5,21 @@
 
 import { GameMode, LeaderboardEntry } from '../types/game';
 import { GameSaveData } from './storage';
-import { GAME_LEVELS } from './levels';
+import { BOSS_RUSH_LEVEL_ID, ENDLESS_LEVEL_ID, getLevelConfig } from './levels';
 
 const LEADERBOARD_KEY = 'rift_runner_3d_leaderboard_v1';
 const PLAYER_NAME_KEY = 'rift_runner_3d_player_name_v1';
 const MAX_ENTRIES_PER_MODE = 25;
 
 export type LeaderboardMetric = 'score' | 'distance';
-export type LeaderboardModeFilter = 'all' | 'adventure' | 'endless';
+export type LeaderboardModeFilter = 'all' | 'adventure' | 'endless' | 'boss_rush';
 
 export interface ModeRecordsSummary {
   adventureBestScore: number;
   adventureBestDistance: number;
   endlessBestScore: number;
   endlessBestDistance: number;
+  bossRushBestScore: number;
   totalEntries: number;
 }
 
@@ -71,13 +72,13 @@ export function loadLeaderboardEntries(saveData?: GameSaveData): LeaderboardEntr
 
     for (const lvl of saveData.levelProgress || []) {
       if (lvl.highScore > 0) {
-        const cfg = GAME_LEVELS.find((l) => l.id === lvl.levelId);
+        const cfg = getLevelConfig(lvl.levelId);
         entries.push({
           id: `seed_adv_${lvl.levelId}`,
           playerName: callsign,
           mode: 'adventure',
           levelId: lvl.levelId,
-          levelName: cfg?.name || `Realm ${lvl.levelId}`,
+          levelName: cfg?.name || `Stage ${lvl.levelId}`,
           score: lvl.highScore,
           distance: cfg?.trackLength || 600,
           crystals: lvl.crystalsCollected || 0,
@@ -93,10 +94,26 @@ export function loadLeaderboardEntries(saveData?: GameSaveData): LeaderboardEntr
         id: 'seed_endless_best',
         playerName: callsign,
         mode: 'endless',
-        levelId: 99,
+        levelId: ENDLESS_LEVEL_ID,
         levelName: 'Endless Sky Void',
         score: saveData.endlessHighScore,
         distance: saveData.endlessBestDistance,
+        crystals: 0,
+        maxCombo: 0,
+        armorId: saveData.selectedArmorId,
+        recordedAt: nowIso,
+      });
+    }
+
+    if ((saveData.bossRushHighScore || 0) > 0) {
+      entries.push({
+        id: 'seed_boss_rush_best',
+        playerName: callsign,
+        mode: 'boss_rush',
+        levelId: BOSS_RUSH_LEVEL_ID,
+        levelName: 'Boss Rush Arena',
+        score: saveData.bossRushHighScore || 0,
+        distance: 0,
         crystals: 0,
         maxCombo: 0,
         armorId: saveData.selectedArmorId,
@@ -190,8 +207,12 @@ export function recordRunToLeaderboard(
     ...existing.filter((e) => e.mode === 'time_trial'),
     ...(newEntry.mode === 'time_trial' ? [newEntry] : []),
   ]);
+  const bossRushList = combineAndTrim([
+    ...existing.filter((e) => e.mode === 'boss_rush'),
+    ...(newEntry.mode === 'boss_rush' ? [newEntry] : []),
+  ]);
 
-  const merged = [...adventureList, ...endlessList, ...trialList];
+  const merged = [...adventureList, ...endlessList, ...trialList, ...bossRushList];
   saveLeaderboardEntries(merged);
 
   return {
@@ -228,6 +249,7 @@ export function getModeRecordsSummary(
 ): ModeRecordsSummary {
   const adv = entries.filter((e) => e.mode === 'adventure');
   const end = entries.filter((e) => e.mode === 'endless');
+  const rush = entries.filter((e) => e.mode === 'boss_rush');
 
   const advSaveBestScore = (saveData?.levelProgress || []).reduce(
     (m, l) => Math.max(m, l.highScore || 0),
@@ -247,6 +269,10 @@ export function getModeRecordsSummary(
     endlessBestDistance: Math.max(
       saveData?.endlessBestDistance || 0,
       end.reduce((m, e) => Math.max(m, e.distance), 0)
+    ),
+    bossRushBestScore: Math.max(
+      saveData?.bossRushHighScore || 0,
+      rush.reduce((m, e) => Math.max(m, e.score), 0)
     ),
     totalEntries: entries.length,
   };

@@ -16,18 +16,61 @@ export type GameState =
   | 'shop'
   | 'daily_challenges'
   | 'settings'
+  | 'hud_editor'
   | 'milestones'
   | 'analytics'
   | 'lucky_spin'
   | 'leaderboard';
 
-export type GameMode = 'adventure' | 'endless' | 'time_trial' | 'tutorial';
+export type PreRunBoosterId = 'shield' | 'magnet' | 'multiplier';
+
+export type GameMode = 'adventure' | 'endless' | 'boss_rush' | 'time_trial' | 'tutorial';
 
 export type GraphicQuality = 'low' | 'medium' | 'high';
 
 export type HapticIntensity = 'low' | 'medium' | 'high';
 
+export type ScreenShakeIntensity = 'off' | 'low' | 'medium' | 'high';
+
+export type HudButtonsPosition = 'right' | 'left' | 'split';
+
+export type HudButtonsElevation = 'standard' | 'raised';
+
+export type HudMinimapPosition = 'top-right' | 'top-left' | 'bottom-left' | 'hidden';
+
+export interface TouchButtonTransform {
+  xPct: number; // 8 to 92 (% of viewport width)
+  yPct: number; // 18 to 92 (% of viewport height)
+  scale: number; // 0.75 to 1.45
+}
+
+export interface CustomHudLayout {
+  enabled: boolean;
+  opacity: number; // 0.5 to 1.0
+  jump: TouchButtonTransform;
+  dash: TouchButtonTransform;
+  slash: TouchButtonTransform;
+}
+
+export type BossElement = 'aether' | 'inferno' | 'tempest' | 'void' | 'omega';
+
 export type GameplayWeatherKind = 'Clear Sky' | 'Thunderstorm' | 'Golden Hour';
+
+export type AudioEqualizerPreset =
+  | 'balanced'
+  | 'bass_boost'
+  | 'crystal_treble'
+  | 'arcade_punch'
+  | 'custom';
+
+export interface AudioEqualizerSettings {
+  preset: AudioEqualizerPreset;
+  bassDb: number; // -12 to +12 dB (110 Hz)
+  lowMidDb: number; // -12 to +12 dB (500 Hz)
+  highMidDb: number; // -12 to +12 dB (2500 Hz)
+  trebleDb: number; // -12 to +12 dB (7500 Hz)
+  reverbDepth: number; // 0 to 1
+}
 
 export interface PlayerStats {
   maxHealth: number;
@@ -73,6 +116,17 @@ export interface PlayerStats {
   tutorialTotalSteps?: number;
   tutorialHint?: string;
   tutorialCompleted?: boolean;
+  bossesDefeated?: number;
+  lastComboMilestone?: {
+    count: 10 | 25 | 50;
+    id: number;
+  };
+  lastNearMiss?: {
+    bonus: number;
+    id: number;
+  };
+  crystalFlashAt?: number;
+  dashFlashAt?: number;
 }
 
 export type HeroArchetype = 'vanguard' | 'assassin' | 'seraph' | 'ronin';
@@ -214,9 +268,15 @@ export interface UserSettings {
   spatial8dAudio: boolean;
   vibrationEnabled: boolean;
   hapticIntensity: HapticIntensity;
+  screenShakeIntensity: ScreenShakeIntensity;
   joystickSensitivity: number; // 0.5 to 2.0
   cameraFOV: number;
   showFPS: boolean;
+  hudButtonsPosition?: HudButtonsPosition;
+  hudButtonsElevation?: HudButtonsElevation;
+  hudMinimapPosition?: HudMinimapPosition;
+  customHudLayout?: CustomHudLayout;
+  audioEqualizer?: AudioEqualizerSettings;
 }
 
 export interface BossState {
@@ -225,6 +285,10 @@ export interface BossState {
   maxHealth: number;
   currentHealth: number;
   phase: number;
+  maxPhases: number;
+  element: BossElement;
+  bossNumber: number;
+  attackPatternLabel?: string;
   attackTimer: number;
   isStunned: boolean;
   stunTimer: number;
@@ -236,7 +300,9 @@ export type DailyChallengeMetric =
   | 'distance'
   | 'max_combo'
   | 'obstacles_cleared'
-  | 'slides';
+  | 'slides'
+  | 'jumps'
+  | 'dashes';
 
 export interface DailyChallenge {
   id: string;
@@ -247,6 +313,7 @@ export interface DailyChallenge {
   progress: number;
   rewardCoins: number;
   rewardCrystals: number;
+  rewardBoosterId?: PreRunBoosterId;
   claimed: boolean;
   singleRun?: boolean;
   isMiniMission?: boolean;
@@ -264,6 +331,9 @@ export interface WeeklyBounty {
   rewardCoins: number;
   rewardCrystals: number;
   claimed: boolean;
+  seasonName?: string;
+  seasonBadge?: string;
+  isSeasonal?: boolean;
 }
 
 export interface DailyMissionHistoryEntry {
@@ -337,6 +407,16 @@ export interface DailyQuestMilestoneState {
   tier2Claimed: boolean; // 4/4 daily quests completed (Epic Chest)
 }
 
+export interface LoginStreakMilestone {
+  days: number;
+  title: string;
+  badge: string;
+  rewardCoins: number;
+  rewardCrystals: number;
+  rewardSpins?: number;
+  passiveBonusPct: number;
+}
+
 export interface DailyChallengesState {
   currentDateKey: string;
   loginStreak: number;
@@ -355,6 +435,15 @@ export interface DailyChallengesState {
   dailyCheckpoint?: DailyCheckpointState;
   dailyQuestMilestones?: DailyQuestMilestoneState;
   achievements?: AchievementProgress[];
+  claimedStreakMilestones?: number[];
+  dailyQuestRerollDateKey?: string;
+  dailyQuestRerollUsed?: boolean;
+  dailyQuestCurrencyRerollDateKey?: string;
+  dailyQuestCurrencyRerollUsed?: boolean;
+  dailyInstantCrystalsDateKey?: string;
+  dailyInstantCrystalsClaimed?: boolean;
+  dailyInstantBoosterDateKey?: string;
+  dailyInstantBoosterClaimed?: boolean;
 }
 
 export interface LiveJitterSnapshot {

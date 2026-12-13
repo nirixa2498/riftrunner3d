@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ArrowLeft,
   TrendingUp,
@@ -13,6 +13,7 @@ import {
   Cpu,
   Gauge,
   Wrench,
+  BarChart3,
 } from 'lucide-react';
 import { GraphicQuality, LiveJitterSnapshot, RunJitterRecord } from '../types/game';
 
@@ -35,7 +36,17 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
   graphicsQuality,
   onApplyRecommendedQuality,
 }) => {
+  const [selectedRunIdx, setSelectedRunIdx] = useState<number | null>(null);
   const activeRecords = jitterHistory || [];
+  const chronologicalRuns = [...activeRecords].reverse();
+  const inspectedRunIdx =
+    selectedRunIdx !== null && selectedRunIdx >= 0 && selectedRunIdx < chronologicalRuns.length
+      ? selectedRunIdx
+      : chronologicalRuns.length > 0
+      ? chronologicalRuns.length - 1
+      : null;
+  const inspectedRun =
+    inspectedRunIdx !== null ? chronologicalRuns[inspectedRunIdx] : null;
   const hasLiveFrames = Boolean(liveJitter && liveJitter.totalFrames > 0);
 
   const histTotalFrames = activeRecords.reduce((s, r) => s + r.totalFrames, 0);
@@ -321,6 +332,128 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
               <span className="text-[11px] font-cyber font-bold text-emerald-400 shrink-0">
                 Quality Tuned ({graphicsQuality.toUpperCase()})
               </span>
+            )}
+          </div>
+
+          {/* Interactive Jitter History & Per-Run Framerate Stability Chart */}
+          <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-[11px] font-cyber font-bold text-cyan-300 uppercase tracking-wider">
+                <BarChart3 className="w-4 h-4 text-cyan-400 shrink-0" />
+                <span>Per-Run Framerate Stability Chart (Hover or Tap Bars)</span>
+              </div>
+              <span className="text-[10px] font-cyber text-slate-400 tabular-nums">
+                {chronologicalRuns.length} Run{chronologicalRuns.length === 1 ? '' : 's'} Recorded
+              </span>
+            </div>
+
+            {chronologicalRuns.length === 0 ? (
+              <div className="rounded-lg border border-slate-800/80 bg-slate-900/50 py-6 px-4 text-center text-xs font-cyber text-slate-400">
+                Complete a run to visualize per-run framerate stability, smooth frame ratios, and peak frame spikes.
+              </div>
+            ) : (
+              <>
+                <div className="flex items-end gap-2 h-32 pt-4 pb-1 px-2 rounded-lg bg-slate-900/75 border border-slate-800/90">
+                  {chronologicalRuns.map((rec, idx) => {
+                    const stabilityPct = Math.max(
+                      8,
+                      Math.min(100, Number((100 - rec.jitterFrequencyPct).toFixed(1)))
+                    );
+                    const estFps = Math.round(1000 / Math.max(1, rec.avgFrameMs));
+                    const isSelected = inspectedRunIdx === idx;
+                    const barColor =
+                      rec.jitterFrequencyPct <= 3
+                        ? 'from-emerald-500 to-cyan-400'
+                        : rec.jitterFrequencyPct <= 9
+                        ? 'from-amber-500 to-yellow-300'
+                        : 'from-rose-600 to-orange-400';
+
+                    return (
+                      <button
+                        key={rec.id}
+                        type="button"
+                        onMouseEnter={() => setSelectedRunIdx(idx)}
+                        onFocus={() => setSelectedRunIdx(idx)}
+                        onClick={() => setSelectedRunIdx(idx)}
+                        aria-label={`Run ${idx + 1}: ${stabilityPct}% smooth, ${estFps} FPS average`}
+                        className={`group relative flex-1 min-w-[20px] h-full flex flex-col items-center justify-end gap-1 rounded-md p-0.5 transition ${
+                          isSelected ? 'bg-slate-800/90 ring-1 ring-cyan-400/80' : 'hover:bg-slate-800/50'
+                        }`}
+                      >
+                        <span className="text-[9px] font-cyber text-slate-300 tabular-nums leading-none">
+                          {estFps}
+                        </span>
+                        <div className="w-full flex-1 flex items-end">
+                          <div
+                            style={{ height: `${stabilityPct}%` }}
+                            className={`w-full rounded-t-md bg-gradient-to-t ${barColor} transition-all`}
+                          />
+                        </div>
+                        <span className="text-[9px] font-cyber text-slate-500 tabular-nums leading-none">
+                          #{idx + 1}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Interactive Per-Run Tooltip Readout */}
+                {inspectedRun && (
+                  <div className="rounded-xl border border-cyan-500/45 bg-slate-900/95 p-3 shadow-lg grid grid-cols-2 sm:grid-cols-4 gap-3 text-[11px] font-cyber tabular-nums">
+                    <div>
+                      <div className="text-slate-400 text-[10px] uppercase">Run Profile</div>
+                      <div className="text-white font-bold uppercase">
+                        {inspectedRun.mode} · {inspectedRun.graphicsQuality}
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        {new Date(inspectedRun.recordedAt).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="text-slate-400 text-[10px] uppercase">Framerate Stability</div>
+                      <div
+                        className={`font-bold ${
+                          inspectedRun.jitterFrequencyPct <= 3
+                            ? 'text-emerald-400'
+                            : inspectedRun.jitterFrequencyPct <= 9
+                            ? 'text-amber-300'
+                            : 'text-rose-400'
+                        }`}
+                      >
+                        {(100 - inspectedRun.jitterFrequencyPct).toFixed(1)}% Smooth
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        Jitter: {inspectedRun.jitterFrequencyPct.toFixed(2)}%
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="text-slate-400 text-[10px] uppercase">Avg FPS / Frame</div>
+                      <div className="text-cyan-300 font-bold">
+                        {Math.round(1000 / Math.max(1, inspectedRun.avgFrameMs))} FPS ·{' '}
+                        {inspectedRun.avgFrameMs.toFixed(1)}ms
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        Peak Spike: {inspectedRun.maxFrameMs.toFixed(1)}ms
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="text-slate-400 text-[10px] uppercase">Frame Breakdown</div>
+                      <div className="text-emerald-300 font-bold">
+                        {inspectedRun.optimalFrames}/{inspectedRun.totalFrames} Optimal
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        Mod {inspectedRun.moderateJitterFrames} · Stall {inspectedRun.heavyStallFrames}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </>
             )}
           </div>
 

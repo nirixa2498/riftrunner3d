@@ -30,6 +30,7 @@ import {
   SwordCosmetic,
   TrailCosmetic,
 } from '../types/game';
+import { soundManager } from '../game/audio';
 
 interface HeroShopModalProps {
   coins: number;
@@ -55,6 +56,7 @@ interface HeroShopModalProps {
   onWatchFreeCoinsAd: () => void;
   onWatchFreeCrystalsAd: () => void;
   onBack: () => void;
+  initialTab?: 'heroes' | 'trails' | 'armor' | 'swords' | 'upgrades';
 }
 
 const ARCHETYPE_LABELS: Record<HeroCharacterConfig['archetype'], string> = {
@@ -97,8 +99,9 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
   onWatchFreeCoinsAd,
   onWatchFreeCrystalsAd,
   onBack,
+  initialTab = 'heroes',
 }) => {
-  const [tab, setTab] = useState<'heroes' | 'trails' | 'armor' | 'swords' | 'upgrades'>('heroes');
+  const [tab, setTab] = useState<'heroes' | 'trails' | 'armor' | 'swords' | 'upgrades'>(initialTab);
 
   return (
     <div className="absolute inset-0 z-40 bg-slate-950/92 backdrop-blur-none flex flex-col p-4 sm:p-8 overflow-y-auto select-none pointer-events-auto">
@@ -106,7 +109,10 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-800 max-w-5xl mx-auto w-full">
         <button
           type="button"
-          onClick={onBack}
+          onClick={() => {
+            soundManager.playUiClick('back');
+            onBack();
+          }}
           className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-300 hover:text-white hover:border-cyan-400 text-sm font-cyber transition whitespace-nowrap"
         >
           <ArrowLeft className="w-4 h-4 shrink-0" />
@@ -178,7 +184,10 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
       <div className="flex flex-wrap items-center justify-center gap-2 max-w-4xl mx-auto my-5 w-full">
         <button
           type="button"
-          onClick={() => setTab('heroes')}
+          onClick={() => {
+            soundManager.playUiClick('tab');
+            setTab('heroes');
+          }}
           className={`px-4 py-2 rounded-xl font-game font-bold text-xs sm:text-sm tracking-wider uppercase flex items-center justify-center gap-2 transition whitespace-nowrap ${
             tab === 'heroes'
               ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/30'
@@ -190,7 +199,10 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
         </button>
         <button
           type="button"
-          onClick={() => setTab('trails')}
+          onClick={() => {
+            soundManager.playUiClick('tab');
+            setTab('trails');
+          }}
           className={`px-4 py-2 rounded-xl font-game font-bold text-xs sm:text-sm tracking-wider uppercase flex items-center justify-center gap-2 transition whitespace-nowrap ${
             tab === 'trails'
               ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/30'

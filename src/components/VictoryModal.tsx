@@ -7,6 +7,8 @@ import React, { useEffect } from 'react';
 import confetti from 'canvas-confetti';
 import { Star, Play, RotateCcw, Layers, Sparkles, Gem, Award, Coins, Crown } from 'lucide-react';
 import { PlayerStats, LevelConfig } from '../types/game';
+import { NativeAdPayload } from '../game/admob';
+import { NativeAdCard } from './NativeAdCard';
 
 interface VictoryModalProps {
   stats: PlayerStats;
@@ -23,6 +25,7 @@ interface VictoryModalProps {
   onLeaderboard: () => void;
   onHome: () => void;
   hasNextLevel: boolean;
+  onNativeFallbackAction?: (action?: NativeAdPayload['fallbackAction']) => void;
 }
 
 export const VictoryModal: React.FC<VictoryModalProps> = ({
@@ -40,6 +43,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
   onLeaderboard,
   onHome,
   hasNextLevel,
+  onNativeFallbackAction,
 }) => {
   // Calculate stars
   let stars = 1;
@@ -188,6 +192,13 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
             Main Menu
           </button>
         </div>
+
+        <NativeAdCard
+          placement="victory_card"
+          compact
+          onFallbackAction={onNativeFallbackAction}
+          className="w-full mt-3"
+        />
       </div>
     </div>
   );

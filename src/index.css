@@ -39,6 +39,430 @@
   clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 100%, 0 100%);
 }
 
+@keyframes neonComboGlow {
+  0%, 100% {
+    box-shadow: 0 0 18px rgba(34, 211, 238, 0.65), 0 0 36px rgba(217, 70, 239, 0.38), inset 0 0 12px rgba(34, 211, 238, 0.22);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 0 30px rgba(34, 211, 238, 0.98), 0 0 56px rgba(244, 63, 94, 0.72), inset 0 0 18px rgba(217, 70, 239, 0.36);
+    transform: scale(1.035);
+  }
+}
+
+@keyframes neonComboHyper {
+  0%, 100% {
+    box-shadow: 0 0 24px rgba(250, 204, 21, 0.8), 0 0 46px rgba(244, 63, 94, 0.6), inset 0 0 14px rgba(250, 204, 21, 0.28);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 0 38px rgba(250, 204, 21, 1), 0 0 68px rgba(217, 70, 239, 0.88), inset 0 0 20px rgba(244, 63, 94, 0.42);
+    transform: scale(1.06);
+  }
+}
+
+@keyframes comboMultiplierNeon {
+  0%, 100% {
+    box-shadow: 0 0 10px rgba(34, 211, 238, 0.75), 0 0 20px rgba(217, 70, 239, 0.45);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 0 18px rgba(250, 204, 21, 0.95), 0 0 32px rgba(34, 211, 238, 0.85);
+    transform: scale(1.09);
+  }
+}
+
+@keyframes comboSparkBurst {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1.15) rotate(0deg);
+  }
+  65% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--sx, 28px), var(--sy, -28px), 0) scale(0.15) rotate(var(--sr, 120deg));
+  }
+}
+
+@keyframes comboRingPulse {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.86);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.28);
+  }
+}
+
+@keyframes menuBorderPulse {
+  0%, 100% {
+    box-shadow: 0 0 14px rgba(34, 211, 238, 0.24), 0 0 28px rgba(245, 158, 11, 0.14);
+  }
+  50% {
+    box-shadow: 0 0 22px rgba(34, 211, 238, 0.46), 0 0 40px rgba(245, 158, 11, 0.28);
+  }
+}
+
+@keyframes comboMilestonePop {
+  0% {
+    opacity: 0;
+    transform: scale(0.65) translateY(12px);
+  }
+  18% {
+    opacity: 1;
+    transform: scale(1.08) translateY(-2px);
+  }
+  78% {
+    opacity: 1;
+    transform: scale(1) translateY(-4px);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.95) translateY(-16px);
+  }
+}
+
+@keyframes neonCombo15x {
+  0%, 100% {
+    box-shadow: 0 0 22px rgba(34, 211, 238, 0.85), 0 0 42px rgba(217, 70, 239, 0.65), inset 0 0 14px rgba(34, 211, 238, 0.35);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 0 36px rgba(217, 70, 239, 1), 0 0 66px rgba(34, 211, 238, 0.92), inset 0 0 20px rgba(250, 204, 21, 0.42);
+    transform: scale(1.05);
+  }
+}
+
+@keyframes comboMultiplier15x {
+  0%, 100% {
+    box-shadow: 0 0 14px rgba(217, 70, 239, 0.9), 0 0 26px rgba(34, 211, 238, 0.75);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 0 24px rgba(250, 204, 21, 1), 0 0 42px rgba(217, 70, 239, 0.95);
+    transform: scale(1.13);
+  }
+}
+
+@keyframes streakFlameFlicker {
+  0%, 100% {
+    transform: scale(1) translateY(0);
+    filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.8));
+  }
+  50% {
+    transform: scale(1.16) translateY(-1px);
+    filter: drop-shadow(0 0 14px rgba(249, 115, 22, 0.98));
+  }
+}
+
+@keyframes streakAuraPulse {
+  0%, 100% {
+    box-shadow: 0 0 12px rgba(251, 191, 36, 0.45), 0 0 24px rgba(249, 115, 22, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 22px rgba(251, 191, 36, 0.85), 0 0 38px rgba(245, 158, 11, 0.5);
+  }
+}
+
+@keyframes streakEmberRise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0) scale(0.6);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--ex, 4px), -14px, 0) scale(0.2);
+  }
+}
+
+@keyframes unclaimedBtnPulse {
+  0%, 100% {
+    box-shadow: 0 0 10px rgba(251, 191, 36, 0.55), 0 0 22px rgba(16, 185, 129, 0.35);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 0 20px rgba(251, 191, 36, 0.95), 0 0 36px rgba(34, 211, 238, 0.7);
+    transform: scale(1.045);
+  }
+}
+
+@keyframes unclaimedBtnSpark {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.4);
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--sx, 18px), var(--sy, -16px), 0) scale(0.1);
+  }
+}
+
+.animate-combo-neon {
+  animation: neonComboGlow 0.95s ease-in-out infinite;
+}
+
+.animate-combo-neon-15x {
+  animation: neonCombo15x 0.78s ease-in-out infinite;
+}
+
+.animate-combo-neon-hyper {
+  animation: neonComboHyper 0.72s ease-in-out infinite;
+}
+
+.animate-combo-multiplier-neon {
+  animation: comboMultiplierNeon 0.85s ease-in-out infinite;
+}
+
+.animate-combo-multiplier-15x {
+  animation: comboMultiplier15x 0.68s ease-in-out infinite;
+}
+
+.animate-combo-spark {
+  animation: comboSparkBurst 0.62s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.combo-spark-0 { --sx: -44px; --sy: -28px; --sr: -120deg; }
+.combo-spark-1 { --sx: 46px; --sy: -30px; --sr: 135deg; }
+.combo-spark-2 { --sx: -52px; --sy: 8px; --sr: -95deg; }
+.combo-spark-3 { --sx: 54px; --sy: 10px; --sr: 95deg; }
+.combo-spark-4 { --sx: -34px; --sy: 34px; --sr: -150deg; }
+.combo-spark-5 { --sx: 38px; --sy: 32px; --sr: 155deg; }
+.combo-spark-6 { --sx: 0px; --sy: -42px; --sr: 180deg; }
+.combo-spark-7 { --sx: 18px; --sy: 38px; --sr: 85deg; }
+.combo-spark-8 { --sx: -22px; --sy: -36px; --sr: -70deg; }
+.combo-spark-9 { --sx: 26px; --sy: -34px; --sr: 75deg; }
+
+.animate-combo-ring {
+  animation: comboRingPulse 0.58s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-menu-border-pulse {
+  animation: menuBorderPulse 2.4s ease-in-out infinite;
+}
+
+.animate-streak-flame {
+  animation: streakFlameFlicker 1.25s ease-in-out infinite;
+}
+
+.animate-streak-aura {
+  animation: streakAuraPulse 1.85s ease-in-out infinite;
+}
+
+.animate-streak-ember-0 {
+  --ex: -6px;
+  animation: streakEmberRise 1.4s ease-out infinite;
+}
+.animate-streak-ember-1 {
+  --ex: 5px;
+  animation: streakEmberRise 1.65s ease-out 0.35s infinite;
+}
+.animate-streak-ember-2 {
+  --ex: 0px;
+  animation: streakEmberRise 1.25s ease-out 0.7s infinite;
+}
+
+.animate-unclaimed-pulse {
+  animation: unclaimedBtnPulse 1.35s ease-in-out infinite;
+}
+
+.animate-unclaimed-spark-0 {
+  --sx: -16px;
+  --sy: -14px;
+  animation: unclaimedBtnSpark 1.35s ease-out infinite;
+}
+.animate-unclaimed-spark-1 {
+  --sx: 18px;
+  --sy: -15px;
+  animation: unclaimedBtnSpark 1.35s ease-out 0.45s infinite;
+}
+.animate-unclaimed-spark-2 {
+  --sx: 14px;
+  --sy: 14px;
+  animation: unclaimedBtnSpark 1.35s ease-out 0.9s infinite;
+}
+
+.animate-milestone-pop {
+  animation: comboMilestonePop 1.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes milestoneUnlockGlow {
+  0% {
+    box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.9), 0 0 28px rgba(34, 211, 238, 0.85), inset 0 0 18px rgba(250, 204, 21, 0.45);
+    transform: scale(0.97);
+  }
+  35% {
+    box-shadow: 0 0 26px 4px rgba(250, 204, 21, 0.95), 0 0 52px rgba(52, 211, 153, 0.75), inset 0 0 24px rgba(250, 204, 21, 0.35);
+    transform: scale(1.03);
+  }
+  100% {
+    box-shadow: 0 0 14px rgba(16, 185, 129, 0.45), 0 0 28px rgba(34, 211, 238, 0.25);
+    transform: scale(1);
+  }
+}
+
+@keyframes milestoneUnlockBanner {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.92);
+    box-shadow: 0 0 0 rgba(250, 204, 21, 0);
+  }
+  15% {
+    opacity: 1;
+    transform: translateY(0) scale(1.03);
+    box-shadow: 0 0 32px rgba(250, 204, 21, 0.75), 0 0 60px rgba(34, 211, 238, 0.45);
+  }
+  82% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    box-shadow: 0 0 20px rgba(250, 204, 21, 0.45);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+}
+
+.animate-milestone-unlock-glow {
+  animation: milestoneUnlockGlow 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-milestone-unlock-banner {
+  animation: milestoneUnlockBanner 2.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes touchPressPulse {
+  0% {
+    transform: scale(0.9);
+  }
+  55% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes touchRippleWave {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.85);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.55);
+  }
+}
+
+@keyframes hudSlideIn {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes hudFadeOut {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+}
+
+@keyframes flashCrystalVignette {
+  0% {
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes flashDashVignette {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.animate-touch-press {
+  animation: touchPressPulse 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-touch-ripple {
+  animation: touchRippleWave 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-hud-slide-in {
+  animation: hudSlideIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-hud-fade-out {
+  animation: hudFadeOut 160ms ease-in forwards;
+}
+
+.animate-flash-crystal {
+  animation: flashCrystalVignette 260ms ease-out forwards;
+}
+
+.animate-flash-dash {
+  animation: flashDashVignette 260ms ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-combo-neon,
+  .animate-combo-neon-15x,
+  .animate-combo-neon-hyper,
+  .animate-combo-multiplier-neon,
+  .animate-combo-multiplier-15x,
+  .animate-combo-spark,
+  .animate-combo-ring,
+  .animate-menu-border-pulse,
+  .animate-streak-flame,
+  .animate-streak-aura,
+  .animate-streak-ember-0,
+  .animate-streak-ember-1,
+  .animate-streak-ember-2,
+  .animate-unclaimed-pulse,
+  .animate-unclaimed-spark-0,
+  .animate-unclaimed-spark-1,
+  .animate-unclaimed-spark-2,
+  .animate-milestone-pop,
+  .animate-milestone-unlock-glow,
+  .animate-milestone-unlock-banner,
+  .animate-touch-press,
+  .animate-touch-ripple,
+  .animate-hud-slide-in,
+  .animate-hud-fade-out,
+  .animate-flash-crystal,
+  .animate-flash-dash {
+    animation: none;
+  }
+}
+
 /* Custom scrollbar for game modals */
 ::-webkit-scrollbar {
   width: 6px;

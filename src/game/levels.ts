@@ -11,6 +11,7 @@ import {
   SwordCosmetic,
   UpgradeItem,
   VanityAuraOption,
+  BossElement,
 } from '../types/game';
 
 export const TUTORIAL_LEVEL: LevelConfig = {
@@ -36,6 +37,102 @@ export const TUTORIAL_LEVEL: LevelConfig = {
     'Slash Target Crystals',
   ],
 };
+
+export const TOTAL_CAMPAIGN_LEVELS = 1050;
+export const ENDLESS_LEVEL_ID = -1;
+export const BOSS_RUSH_LEVEL_ID = -2;
+
+export const BOSS_RUSH_LEVEL: LevelConfig = {
+  id: BOSS_RUSH_LEVEL_ID,
+  name: 'Elemental Boss Rush',
+  subtitle: 'Nonstop Sky Titan Gauntlet',
+  description:
+    'Battle consecutive Elemental Guardians and Sky Titans without stopping! Launch Rift Blade Waves, survive multi-phase arena hazards, and chain endless victories.',
+  trackLength: 999999,
+  crystalTarget: 150,
+  parTime: 999,
+  theme: 'guardian_arena',
+  skyColors: {
+    top: '#3b0764',
+    bottom: '#f43f5e',
+    fog: '#fda4af',
+    sun: '#fde047',
+  },
+  features: ['Consecutive Elemental Bosses', '3-Phase Hazard Patterns', 'Blade Wave Combat'],
+};
+
+export interface BossArchetypeSpec {
+  element: BossElement;
+  title: string;
+  bodyHex: number;
+  emissiveHex: number;
+  coreHex: number;
+  shockwaveHex: number;
+  skyTopHex: number;
+  skyHorizonHex: number;
+}
+
+export const BOSS_ARCHETYPES: BossArchetypeSpec[] = [
+  {
+    element: 'aether',
+    title: 'Aether Sky Colossus',
+    bodyHex: 0x0f172a,
+    emissiveHex: 0x0284c7,
+    coreHex: 0x38bdf8,
+    shockwaveHex: 0x22d3ee,
+    skyTopHex: 0x0c4a6e,
+    skyHorizonHex: 0x38bdf8,
+  },
+  {
+    element: 'inferno',
+    title: 'Inferno Forge Titan',
+    bodyHex: 0x450a0a,
+    emissiveHex: 0xea580c,
+    coreHex: 0xfb923c,
+    shockwaveHex: 0xef4444,
+    skyTopHex: 0x450a0a,
+    skyHorizonHex: 0xf97316,
+  },
+  {
+    element: 'tempest',
+    title: 'Tempest Prism Sentinel',
+    bodyHex: 0x064e3b,
+    emissiveHex: 0x10b981,
+    coreHex: 0x34d399,
+    shockwaveHex: 0x2dd4bf,
+    skyTopHex: 0x022c22,
+    skyHorizonHex: 0x10b981,
+  },
+  {
+    element: 'void',
+    title: 'Abyssal Void Monarch',
+    bodyHex: 0x2e1065,
+    emissiveHex: 0xa855f7,
+    coreHex: 0xe879f9,
+    shockwaveHex: 0xd946ef,
+    skyTopHex: 0x1e1b4b,
+    skyHorizonHex: 0xa855f7,
+  },
+  {
+    element: 'omega',
+    title: 'Omega Rift Zenith',
+    bodyHex: 0x18181b,
+    emissiveHex: 0xd97706,
+    coreHex: 0xfde047,
+    shockwaveHex: 0xf59e0b,
+    skyTopHex: 0x090d16,
+    skyHorizonHex: 0xfbbf24,
+  },
+];
+
+export function getBossArchetype(index: number): BossArchetypeSpec {
+  const safeIdx = Math.abs(Math.floor(index)) % BOSS_ARCHETYPES.length;
+  return BOSS_ARCHETYPES[safeIdx];
+}
+
+export function isBossLevel(levelId: number): boolean {
+  return levelId === 5 || levelId === 8 || (levelId >= 10 && levelId % 5 === 0);
+}
 
 export const GAME_LEVELS: LevelConfig[] = [
   {
@@ -183,6 +280,170 @@ export const GAME_LEVELS: LevelConfig[] = [
     features: ['Omega Titan Boss', '8D Aurora Skyway', 'Hyper-Speed Chasms', 'Mythic Crystal Gauntlet'],
   },
 ];
+
+interface ProceduralBiomeSpec {
+  theme: LevelConfig['theme'];
+  worldTitle: string;
+  prefixes: string[];
+  suffixes: string[];
+  subtitles: string[];
+  skyColors: LevelConfig['skyColors'];
+  features: string[];
+}
+
+const PROCEDURAL_BIOMES: ProceduralBiomeSpec[] = [
+  {
+    theme: 'sky_bridge',
+    worldTitle: 'Sky Sanctuary',
+    prefixes: ['Aero', 'Zephyr', 'Cloudcrest', 'Nimbus', 'Stratosphere', 'Tailwind'],
+    suffixes: ['Causeway', 'Span', 'Ascent', 'Bridge', 'Horizon', 'Overpass'],
+    subtitles: ['Winds of Eternity', 'High-Altitude Crossing', 'Galebound Sanctuary', 'Azure Cloudline'],
+    skyColors: { top: '#0284c7', bottom: '#38bdf8', fog: '#bae6fd', sun: '#fef08a' },
+    features: ['Floating Stone Islands', 'Coin Arcs', 'High-Speed Jumps'],
+  },
+  {
+    theme: 'ancient_temple',
+    worldTitle: 'Sun Temple',
+    prefixes: ['Solaris', 'Monarch', 'Gilded', 'Obelisk', 'Sandstone', 'Pharaoh'],
+    suffixes: ['Sanctum', 'Colonnade', 'Vault', 'Ruin', 'Promenade', 'Spire'],
+    subtitles: ['Relics of the Dawn', 'Crumbling Sun Walkway', 'Sacred Blade Trial', 'Golden Ruins'],
+    skyColors: { top: '#b45309', bottom: '#fbbf24', fog: '#fde68a', sun: '#fffbeb' },
+    features: ['Collapsing Stone Tiles', 'Rotating Razor Blades', 'Speed Boost Pads'],
+  },
+  {
+    theme: 'broken_island',
+    worldTitle: 'Shattered Isles',
+    prefixes: ['Amethyst', 'Drift', 'Starfall', 'Abyssal', 'Tempest', 'Astral'],
+    suffixes: ['Archipelago', 'Reef', 'Shatterway', 'Isles', 'Gale', 'Crossing'],
+    subtitles: ['Void Archipelago', 'Swaying Sky Fragments', 'Cyclone Horizon', 'Twilight Drift'],
+    skyColors: { top: '#4c1d95', bottom: '#a855f7', fog: '#e9d5ff', sun: '#fbcfe8' },
+    features: ['Oscillating Platforms', 'Laser Grid Barriers', 'Precision Double Jumps'],
+  },
+  {
+    theme: 'crystal_cave',
+    worldTitle: 'Crystal Cavern',
+    prefixes: ['Emerald', 'Prism', 'Jade', 'Beryl', 'Geode', 'Luminous'],
+    suffixes: ['Cavern', 'Grotto', 'Gallery', 'Conduit', 'Chasm', 'Vault'],
+    subtitles: ['Subterranean Skyway', 'Refracting Rift Beams', 'Crystalline Gauntlet', 'Luminous Depths'],
+    skyColors: { top: '#047857', bottom: '#10b981', fog: '#a7f3d0', sun: '#ecfdf5' },
+    features: ['Spiked Rollers', 'Low Slide Traps', 'High-Altitude Jump Pads'],
+  },
+  {
+    theme: 'guardian_arena',
+    worldTitle: 'Crimson Bastion',
+    prefixes: ['Crimson', 'Sentinel', 'Warlord', 'Bloodmoon', 'Valkyrie', 'Citadel'],
+    suffixes: ['Bastion', 'Rampart', 'Gauntlet', 'Arena', 'Keep', 'Stronghold'],
+    subtitles: ['Trial of the Guardian', 'Shockwave Perimeter', 'Iron Sky Defense', 'Titan Frontier'],
+    skyColors: { top: '#881337', bottom: '#f43f5e', fog: '#fecdd3', sun: '#fff1f2' },
+    features: ['High-Density Traps', 'Razor Laser Grids', 'Rift Dash Gates'],
+  },
+  {
+    theme: 'neon_citadel',
+    worldTitle: 'Neon Citadel',
+    prefixes: ['Cyber', 'Hypergrid', 'Pulse', 'Synth', 'Quantum', 'Overdrive'],
+    suffixes: ['Skyway', 'Corridor', 'Matrix', 'Avenue', 'Express', 'Grid'],
+    subtitles: ['Supersonic Metropolis', 'Neon Pulse Deck', 'Velocity Vector', 'Photon Expressway'],
+    skyColors: { top: '#090d2e', bottom: '#22d3ee', fog: '#67e8f9', sun: '#f0abfc' },
+    features: ['Turbo Speed Corridors', 'Dual Laser Gates', 'Overcharge Crystal Lines'],
+  },
+  {
+    theme: 'volcanic_forge',
+    worldTitle: 'Inferno Forge',
+    prefixes: ['Molten', 'Basalt', 'Cinder', 'Ember', 'Pyro', 'Magma'],
+    suffixes: ['Forge', 'Crucible', 'Foundry', 'Caldera', 'Bridge', 'Furnace'],
+    subtitles: ['Volcanic Skybound Path', 'Blazing Ember Gale', 'Scorched Iron Spans', 'Ignis Trial'],
+    skyColors: { top: '#450a0a', bottom: '#f97316', fog: '#fdba74', sun: '#fef08a' },
+    features: ['Molten Basalt Bridges', 'Ember Storm Winds', 'Rapid Blade Gauntlets'],
+  },
+  {
+    theme: 'omega_zenith',
+    worldTitle: 'Omega Zenith',
+    prefixes: ['Omega', 'Aurora', 'Celestial', 'Mythic', 'Eternal', 'Singularity'],
+    suffixes: ['Zenith', 'Throne', 'Summit', 'Crown', 'Apex', 'Infinity'],
+    subtitles: ['8D Celestial Mastery', 'Apex Rift Dimension', 'Astral Starbridge', 'Transcendent Run'],
+    skyColors: { top: '#020617', bottom: '#a855f7', fog: '#ddd6fe', sun: '#fde047' },
+    features: ['8D Aurora Skyway', 'Hyper-Speed Chasms', 'Mythic Crystal Gauntlet'],
+  },
+];
+
+const generatedLevelCache = new Map<number, LevelConfig>();
+
+export function getLevelConfig(levelId: number): LevelConfig {
+  if (levelId === 0) return TUTORIAL_LEVEL;
+  const clampedId = Math.max(1, Math.min(TOTAL_CAMPAIGN_LEVELS, Math.floor(levelId)));
+  if (clampedId <= GAME_LEVELS.length) {
+    return GAME_LEVELS[clampedId - 1];
+  }
+
+  const cached = generatedLevelCache.get(clampedId);
+  if (cached) return cached;
+
+  const chapterIndex = Math.floor((clampedId - 1) / 5);
+  const sector = Math.ceil(clampedId / 10);
+  const stageInSector = ((clampedId - 1) % 10) + 1;
+  const biome = PROCEDURAL_BIOMES[chapterIndex % PROCEDURAL_BIOMES.length];
+  const boss = isBossLevel(clampedId);
+  const isOmegaTier = clampedId % 25 === 0;
+
+  const prefix = biome.prefixes[(clampedId * 3 + chapterIndex) % biome.prefixes.length];
+  const suffix = biome.suffixes[(clampedId * 5 + sector) % biome.suffixes.length];
+  const subtitleBase = biome.subtitles[(clampedId + sector) % biome.subtitles.length];
+
+  const tierWave = (clampedId - 1) % 10;
+  const macroScale = Math.min(260, Math.floor((clampedId - 1) / 25) * 6);
+  const trackLength = Math.round(270 + tierWave * 34 + macroScale + (boss ? 45 : 0));
+  const crystalTarget = Math.max(18, Math.round(trackLength / 10.2));
+  const parTime = Math.max(28, Math.round(trackLength / 8.4));
+
+  const name = boss
+    ? isOmegaTier
+      ? `${prefix} Omega Citadel`
+      : `${prefix} ${suffix} Citadel`
+    : `${prefix} ${suffix}`;
+
+  const subtitle = boss
+    ? `Sector ${sector} · ${isOmegaTier ? 'Omega Titan Boss' : 'Guardian Boss Stage'}`
+    : `Sector ${sector} · ${subtitleBase} (${stageInSector}/10)`;
+
+  const description = boss
+    ? `Conquer the ${biome.worldTitle} gauntlet on Stage ${clampedId} and defeat the ${
+        isOmegaTier ? 'Omega Rift Titan' : 'Sector Sky Colossus'
+      } guarding the Rift Portal.`
+    : `Sprint ${trackLength}m through ${biome.worldTitle} Sector ${sector}, weaving past lethal traps and collecting ${crystalTarget}+ crystals to unlock Stage ${
+        clampedId < TOTAL_CAMPAIGN_LEVELS ? clampedId + 1 : 'Final Glory'
+      }.`;
+
+  const features = boss
+    ? [isOmegaTier ? 'Omega Titan Boss' : 'Sky Colossus Boss', ...biome.features.slice(0, 2), 'Sector Clear Portal']
+    : [...biome.features, `Sector ${sector} Scaling`];
+
+  const cfg: LevelConfig = {
+    id: clampedId,
+    name,
+    subtitle,
+    description,
+    trackLength,
+    crystalTarget,
+    parTime,
+    theme: biome.theme,
+    skyColors: biome.skyColors,
+    features,
+  };
+
+  generatedLevelCache.set(clampedId, cfg);
+  return cfg;
+}
+
+export function getLevelsPage(page: number, pageSize: number = 20): LevelConfig[] {
+  const safePage = Math.max(1, Math.floor(page));
+  const startId = (safePage - 1) * pageSize + 1;
+  const endId = Math.min(TOTAL_CAMPAIGN_LEVELS, startId + pageSize - 1);
+  const result: LevelConfig[] = [];
+  for (let id = startId; id <= endId; id++) {
+    result.push(getLevelConfig(id));
+  }
+  return result;
+}
 
 export const HERO_CHARACTERS: HeroCharacterConfig[] = [
   {

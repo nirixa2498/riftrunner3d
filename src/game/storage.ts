@@ -4,14 +4,30 @@
  */
 
 import {
+  AudioEqualizerPreset,
+  AudioEqualizerSettings,
+  CustomHudLayout,
   DailyChallengesState,
   LevelProgress,
+  PreRunBoosterId,
   RunJitterRecord,
   RunPerformanceSample,
+  TouchButtonTransform,
   UserSettings,
 } from '../types/game';
-import { GAME_LEVELS } from './levels';
+import { TOTAL_CAMPAIGN_LEVELS } from './levels';
 import { syncDailyStateWithToday } from './dailyChallenges';
+
+export const PRE_RUN_BOOSTERS: Array<{
+  id: PreRunBoosterId;
+  label: string;
+  shortDesc: string;
+  costCoins: number;
+}> = [
+  { id: 'shield', label: 'Aegis Shield', shortDesc: '1-Hit Armor', costCoins: 40 },
+  { id: 'magnet', label: 'Coin Magnet', shortDesc: '12s Pull', costCoins: 50 },
+  { id: 'multiplier', label: '2x Score', shortDesc: '12s Surge', costCoins: 65 },
+];
 
 const STORAGE_KEY = 'rift_runner_3d_save_v1';
 const SETTINGS_KEY = 'rift_runner_3d_settings_v1';
@@ -29,10 +45,13 @@ export interface GameSaveData {
   unlockedArmors: string[];
   unlockedSwords: string[];
   upgrades: { [id: string]: number };
+  highestUnlockedLevel: number;
   levelProgress: LevelProgress[];
   dailyChallenges: DailyChallengesState;
   endlessHighScore: number;
   endlessBestDistance: number;
+  bossRushHighScore?: number;
+  bossRushBestCount?: number;
   totalRuns: number;
   totalCrystalsCollected: number;
   adsWatched: number;
@@ -41,7 +60,26 @@ export interface GameSaveData {
   recentPerformance?: RunPerformanceSample[];
   jitterHistory?: RunJitterRecord[];
   tutorialCompleted?: boolean;
+  lastPassiveClaimAt?: number;
+  boosterInventory?: Record<PreRunBoosterId, number>;
 }
+
+export const DEFAULT_AUDIO_EQUALIZER: AudioEqualizerSettings = {
+  preset: 'balanced',
+  bassDb: 0,
+  lowMidDb: 0,
+  highMidDb: 0,
+  trebleDb: 0,
+  reverbDepth: 0.25,
+};
+
+export const DEFAULT_CUSTOM_HUD_LAYOUT: CustomHudLayout = {
+  enabled: false,
+  opacity: 0.95,
+  jump: { xPct: 90, yPct: 68, scale: 1.0 },
+  dash: { xPct: 90, yPct: 84, scale: 1.05 },
+  slash: { xPct: 79, yPct: 84, scale: 1.0 },
+};
 
 const DEFAULT_SETTINGS: UserSettings = {
   graphicsQuality: 'high',
@@ -51,9 +89,21 @@ const DEFAULT_SETTINGS: UserSettings = {
   spatial8dAudio: true,
   vibrationEnabled: true,
   hapticIntensity: 'medium',
+  screenShakeIntensity: 'medium',
   joystickSensitivity: 1.0,
   cameraFOV: 65,
   showFPS: true,
+  hudButtonsPosition: 'right',
+  hudButtonsElevation: 'standard',
+  hudMinimapPosition: 'top-right',
+  customHudLayout: {
+    enabled: DEFAULT_CUSTOM_HUD_LAYOUT.enabled,
+    opacity: DEFAULT_CUSTOM_HUD_LAYOUT.opacity,
+    jump: { ...DEFAULT_CUSTOM_HUD_LAYOUT.jump },
+    dash: { ...DEFAULT_CUSTOM_HUD_LAYOUT.dash },
+    slash: { ...DEFAULT_CUSTOM_HUD_LAYOUT.slash },
+  },
+  audioEqualizer: { ...DEFAULT_AUDIO_EQUALIZER },
 };
 
 function createDefaultSaveData(): GameSaveData {
@@ -74,18 +124,13 @@ function createDefaultSaveData(): GameSaveData {
       upgrade_energy: 1,
       upgrade_magnet: 1,
     },
-    levelProgress: GAME_LEVELS.map((lvl) => ({
-      levelId: lvl.id,
-      unlocked: lvl.id === 1,
-      completed: false,
-      highScore: 0,
-      bestTime: 999,
-      crystalsCollected: 0,
-      stars: 0,
-    })),
+    highestUnlockedLevel: 1,
+    levelProgress: [],
     dailyChallenges: syncDailyStateWithToday(),
     endlessHighScore: 0,
     endlessBestDistance: 0,
+    bossRushHighScore: 0,
+    bossRushBestCount: 0,
     totalRuns: 0,
     totalCrystalsCollected: 0,
     adsWatched: 0,
@@ -94,6 +139,12 @@ function createDefaultSaveData(): GameSaveData {
     recentPerformance: [],
     jitterHistory: [],
     tutorialCompleted: false,
+    lastPassiveClaimAt: Date.now() - 10 * 60 * 1000,
+    boosterInventory: {
+      shield: 0,
+      magnet: 0,
+      multiplier: 0,
+    },
   };
 }
 
@@ -152,28 +203,56 @@ export function loadGameSave(): GameSaveData {
     if (!parsed || typeof parsed !== 'object') return defaults;
 
     const rawProgress = Array.isArray(parsed.levelProgress) ? parsed.levelProgress : [];
-    const safeProgress = defaults.levelProgress.map((defLvl) => {
-      const found = rawProgress.find(
-        (p: unknown) => p && typeof p === 'object' && (p as LevelProgress).levelId === defLvl.levelId
-      ) as Partial<LevelProgress> | undefined;
-      if (!found) return defLvl;
-      return {
-        levelId: defLvl.levelId,
-        unlocked: typeof found.unlocked === 'boolean' ? found.unlocked : defLvl.unlocked,
-        completed: typeof found.completed === 'boolean' ? found.completed : defLvl.completed,
-        highScore: finiteNum(found.highScore, defLvl.highScore, 0, 100_000_000),
-        bestTime: finiteNum(found.bestTime, defLvl.bestTime, 1, 9999),
-        crystalsCollected: finiteNum(found.crystalsCollected, defLvl.crystalsCollected, 0, 100_000),
-        stars: finiteNum(found.stars, defLvl.stars, 0, 3),
-      };
-    });
+    const progressById = new Map<number, LevelProgress>();
+    let migratedMaxUnlocked = 1;
 
-    // Migrate unlocks when campaign expands (e.g. Level 5 already completed -> unlock Level 6)
-    for (let i = 0; i < safeProgress.length - 1; i++) {
-      if (safeProgress[i].completed) {
-        safeProgress[i + 1].unlocked = true;
+    for (const item of rawProgress) {
+      if (!item || typeof item !== 'object') continue;
+      const found = item as Partial<LevelProgress>;
+      const levelId = Math.round(finiteNum(found.levelId, 0, 0, TOTAL_CAMPAIGN_LEVELS));
+      if (levelId < 1 || levelId > TOTAL_CAMPAIGN_LEVELS) continue;
+
+      const completed = Boolean(found.completed);
+      const unlocked = Boolean(found.unlocked) || completed || levelId === 1;
+      const highScore = finiteNum(found.highScore, 0, 0, 100_000_000);
+      const bestTime = finiteNum(found.bestTime, 999, 1, 9999);
+      const crystalsCollected = finiteNum(found.crystalsCollected, 0, 0, 100_000);
+      const stars = finiteNum(found.stars, 0, 0, 3);
+
+      if (unlocked) {
+        migratedMaxUnlocked = Math.max(migratedMaxUnlocked, levelId);
+      }
+      if (completed) {
+        migratedMaxUnlocked = Math.max(
+          migratedMaxUnlocked,
+          Math.min(TOTAL_CAMPAIGN_LEVELS, levelId + 1)
+        );
+      }
+
+      // Sparse retention: keep played/completed levels so 1,050 levels never bloat storage
+      if (completed || highScore > 0 || stars > 0 || crystalsCollected > 0) {
+        progressById.set(levelId, {
+          levelId,
+          unlocked: true,
+          completed,
+          highScore,
+          bestTime,
+          crystalsCollected,
+          stars,
+        });
       }
     }
+
+    const safeHighestUnlocked = Math.round(
+      finiteNum(
+        parsed.highestUnlockedLevel,
+        migratedMaxUnlocked,
+        1,
+        TOTAL_CAMPAIGN_LEVELS
+      )
+    );
+    const finalHighestUnlocked = Math.max(safeHighestUnlocked, migratedMaxUnlocked);
+    const safeProgress = Array.from(progressById.values()).sort((a, b) => a.levelId - b.levelId);
 
     const safeUpgrades: { [id: string]: number } = { ...defaults.upgrades };
     if (parsed.upgrades && typeof parsed.upgrades === 'object') {
@@ -228,10 +307,13 @@ export function loadGameSave(): GameSaveData {
         ? parsed.unlockedSwords.filter((x: unknown): x is string => typeof x === 'string')
         : defaults.unlockedSwords,
       upgrades: safeUpgrades,
+      highestUnlockedLevel: finalHighestUnlocked,
       levelProgress: safeProgress,
       dailyChallenges: syncDailyStateWithToday(parsed.dailyChallenges),
       endlessHighScore: Math.round(finiteNum(parsed.endlessHighScore, 0, 0, 100_000_000)),
       endlessBestDistance: Math.round(finiteNum(parsed.endlessBestDistance, 0, 0, 100_000_000)),
+      bossRushHighScore: Math.round(finiteNum(parsed.bossRushHighScore, 0, 0, 100_000_000)),
+      bossRushBestCount: Math.round(finiteNum(parsed.bossRushBestCount, 0, 0, 10_000)),
       totalRuns: Math.round(finiteNum(parsed.totalRuns, 0, 0, 10_000_000)),
       totalCrystalsCollected: Math.round(finiteNum(parsed.totalCrystalsCollected, 0, 0, 10_000_000)),
       adsWatched: Math.round(finiteNum(parsed.adsWatched, 0, 0, 10_000_000)),
@@ -240,6 +322,21 @@ export function loadGameSave(): GameSaveData {
       recentPerformance: Array.isArray(parsed.recentPerformance) ? parsed.recentPerformance.slice(-3) : [],
       jitterHistory: Array.isArray(parsed.jitterHistory) ? parsed.jitterHistory.slice(0, 12) : [],
       tutorialCompleted: Boolean(parsed.tutorialCompleted),
+      lastPassiveClaimAt:
+        typeof parsed.lastPassiveClaimAt === 'number' && Number.isFinite(parsed.lastPassiveClaimAt)
+          ? parsed.lastPassiveClaimAt
+          : defaults.lastPassiveClaimAt,
+      boosterInventory: {
+        shield: Math.round(
+          finiteNum(parsed.boosterInventory?.shield, 0, 0, 999)
+        ),
+        magnet: Math.round(
+          finiteNum(parsed.boosterInventory?.magnet, 0, 0, 999)
+        ),
+        multiplier: Math.round(
+          finiteNum(parsed.boosterInventory?.multiplier, 0, 0, 999)
+        ),
+      },
     };
     return merged;
   } catch (err) {
@@ -254,6 +351,31 @@ export function saveGameSave(data: GameSaveData): void {
   } catch (err) {
     console.error('Failed to write save data to localStorage:', err);
   }
+}
+
+export function getLevelProgressEntry(
+  progressList: LevelProgress[],
+  highestUnlockedLevel: number,
+  levelId: number
+): LevelProgress {
+  const existing = progressList.find((p) => p.levelId === levelId);
+  const unlocked = levelId <= highestUnlockedLevel || Boolean(existing?.unlocked);
+  if (existing) {
+    return existing.unlocked === unlocked ? existing : { ...existing, unlocked };
+  }
+  return {
+    levelId,
+    unlocked,
+    completed: false,
+    highScore: 0,
+    bestTime: 999,
+    crystalsCollected: 0,
+    stars: 0,
+  };
+}
+
+export function getTotalStarsEarned(progressList: LevelProgress[]): number {
+  return progressList.reduce((sum, entry) => sum + (entry.stars || 0), 0);
 }
 
 export function loadSettings(): UserSettings {
@@ -277,6 +399,87 @@ export function loadSettings(): UserSettings {
         ? parsed.hapticIntensity
         : DEFAULT_SETTINGS.hapticIntensity;
 
+    const screenShakeIntensity =
+      parsed.screenShakeIntensity === 'off' ||
+      parsed.screenShakeIntensity === 'low' ||
+      parsed.screenShakeIntensity === 'medium' ||
+      parsed.screenShakeIntensity === 'high'
+        ? parsed.screenShakeIntensity
+        : DEFAULT_SETTINGS.screenShakeIntensity;
+
+    const hudButtonsPosition =
+      parsed.hudButtonsPosition === 'right' ||
+      parsed.hudButtonsPosition === 'left' ||
+      parsed.hudButtonsPosition === 'split'
+        ? parsed.hudButtonsPosition
+        : DEFAULT_SETTINGS.hudButtonsPosition;
+
+    const hudButtonsElevation =
+      parsed.hudButtonsElevation === 'standard' || parsed.hudButtonsElevation === 'raised'
+        ? parsed.hudButtonsElevation
+        : DEFAULT_SETTINGS.hudButtonsElevation;
+
+    const hudMinimapPosition =
+      parsed.hudMinimapPosition === 'top-right' ||
+      parsed.hudMinimapPosition === 'top-left' ||
+      parsed.hudMinimapPosition === 'bottom-left' ||
+      parsed.hudMinimapPosition === 'hidden'
+        ? parsed.hudMinimapPosition
+        : DEFAULT_SETTINGS.hudMinimapPosition;
+
+    const rawEq =
+      parsed.audioEqualizer && typeof parsed.audioEqualizer === 'object'
+        ? (parsed.audioEqualizer as Partial<AudioEqualizerSettings>)
+        : {};
+    const validPresets: AudioEqualizerPreset[] = [
+      'balanced',
+      'bass_boost',
+      'crystal_treble',
+      'arcade_punch',
+      'custom',
+    ];
+    const eqPreset: AudioEqualizerPreset =
+      typeof rawEq.preset === 'string' && validPresets.includes(rawEq.preset as AudioEqualizerPreset)
+        ? (rawEq.preset as AudioEqualizerPreset)
+        : DEFAULT_AUDIO_EQUALIZER.preset;
+
+    const audioEqualizer: AudioEqualizerSettings = {
+      preset: eqPreset,
+      bassDb: finiteNum(rawEq.bassDb, DEFAULT_AUDIO_EQUALIZER.bassDb, -12, 12),
+      lowMidDb: finiteNum(rawEq.lowMidDb, DEFAULT_AUDIO_EQUALIZER.lowMidDb, -12, 12),
+      highMidDb: finiteNum(rawEq.highMidDb, DEFAULT_AUDIO_EQUALIZER.highMidDb, -12, 12),
+      trebleDb: finiteNum(rawEq.trebleDb, DEFAULT_AUDIO_EQUALIZER.trebleDb, -12, 12),
+      reverbDepth: finiteNum(rawEq.reverbDepth, DEFAULT_AUDIO_EQUALIZER.reverbDepth, 0, 1),
+    };
+
+    const rawHud =
+      parsed.customHudLayout && typeof parsed.customHudLayout === 'object'
+        ? (parsed.customHudLayout as Partial<CustomHudLayout>)
+        : {};
+
+    const sanitizeBtnTransform = (
+      rawBtn: unknown,
+      fallback: TouchButtonTransform
+    ): TouchButtonTransform => {
+      const obj =
+        rawBtn && typeof rawBtn === 'object'
+          ? (rawBtn as Partial<TouchButtonTransform>)
+          : {};
+      return {
+        xPct: Math.round(finiteNum(obj.xPct, fallback.xPct, 8, 92) * 10) / 10,
+        yPct: Math.round(finiteNum(obj.yPct, fallback.yPct, 18, 92) * 10) / 10,
+        scale: Math.round(finiteNum(obj.scale, fallback.scale, 0.75, 1.45) * 100) / 100,
+      };
+    };
+
+    const customHudLayout: CustomHudLayout = {
+      enabled: Boolean(rawHud.enabled),
+      opacity: Math.round(finiteNum(rawHud.opacity, DEFAULT_CUSTOM_HUD_LAYOUT.opacity, 0.5, 1.0) * 100) / 100,
+      jump: sanitizeBtnTransform(rawHud.jump, DEFAULT_CUSTOM_HUD_LAYOUT.jump),
+      dash: sanitizeBtnTransform(rawHud.dash, DEFAULT_CUSTOM_HUD_LAYOUT.dash),
+      slash: sanitizeBtnTransform(rawHud.slash, DEFAULT_CUSTOM_HUD_LAYOUT.slash),
+    };
+
     return {
       graphicsQuality: quality,
       bgmVolume: finiteNum(parsed.bgmVolume, DEFAULT_SETTINGS.bgmVolume, 0, 1),
@@ -291,9 +494,15 @@ export function loadSettings(): UserSettings {
           ? parsed.vibrationEnabled
           : DEFAULT_SETTINGS.vibrationEnabled,
       hapticIntensity,
+      screenShakeIntensity,
       joystickSensitivity: finiteNum(parsed.joystickSensitivity, DEFAULT_SETTINGS.joystickSensitivity, 0.6, 1.8),
       cameraFOV: finiteNum(parsed.cameraFOV, DEFAULT_SETTINGS.cameraFOV, 50, 90),
       showFPS: typeof parsed.showFPS === 'boolean' ? parsed.showFPS : DEFAULT_SETTINGS.showFPS,
+      hudButtonsPosition,
+      hudButtonsElevation,
+      hudMinimapPosition,
+      customHudLayout,
+      audioEqualizer,
     };
   } catch {
     return DEFAULT_SETTINGS;

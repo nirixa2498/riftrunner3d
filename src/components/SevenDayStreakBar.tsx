@@ -33,11 +33,15 @@ export const SevenDayStreakBar: React.FC<SevenDayStreakBarProps> = ({
       {/* Header Row */}
       <div className="flex items-center justify-between gap-2 mb-1.5 [@media(max-height:460px)]:mb-1">
         <div className="flex items-center gap-1.5">
-          <Flame className="w-3.5 h-3.5 text-amber-400 fill-amber-400 shrink-0" />
+          <span className="relative inline-flex items-center justify-center w-5 h-5 rounded-full bg-amber-500/20 border border-amber-400/70 animate-streak-aura shrink-0">
+            <Flame className="w-3.5 h-3.5 text-amber-300 fill-amber-400 animate-streak-flame" />
+            <span className="animate-streak-ember-0 absolute -top-0.5 left-1 w-1 h-1 rounded-full bg-amber-300" />
+            <span className="animate-streak-ember-1 absolute -top-0.5 right-1 w-1 h-1 rounded-full bg-orange-400" />
+          </span>
           <span className="font-game font-extrabold text-[11px] sm:text-xs tracking-wider uppercase text-amber-200">
             7-Day Streak
           </span>
-          <span className="text-[11px] font-cyber font-semibold text-slate-400 tabular-nums">
+          <span className="text-[11px] font-cyber font-semibold text-amber-300 tabular-nums">
             · Day {currentDayInCycle}/7
           </span>
         </div>

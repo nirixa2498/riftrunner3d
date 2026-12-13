@@ -3,185 +3,351 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
-import { ArrowLeft, Star, Play, Lock, CheckCircle, Infinity, Swords } from 'lucide-react';
-import { GAME_LEVELS } from '../game/levels';
-import { LevelProgress, GameMode } from '../types/game';
+import React, { useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  Star,
+  Play,
+  Lock,
+  CheckCircle,
+  Infinity as InfinityIcon,
+  Swords,
+  ChevronLeft,
+  ChevronRight,
+  Compass,
+  Search,
+} from 'lucide-react';
+import {
+  TOTAL_CAMPAIGN_LEVELS,
+  getLevelsPage,
+  isBossLevel,
+} from '../game/levels';
+import { getLevelProgressEntry, getTotalStarsEarned } from '../game/storage';
+import { NativeAdPayload } from '../game/admob';
+import { NativeAdCard } from './NativeAdCard';
+import { LevelProgress } from '../types/game';
 
 interface LevelSelectModalProps {
   progressList: LevelProgress[];
+  highestUnlockedLevel: number;
   onSelectLevel: (levelId: number) => void;
   onSelectEndless: () => void;
+  onSelectBossRush?: () => void;
   onBack: () => void;
+  onNativeFallbackAction?: (action?: NativeAdPayload['fallbackAction']) => void;
 }
+
+const PAGE_SIZE = 20;
+const TOTAL_PAGES = Math.ceil(TOTAL_CAMPAIGN_LEVELS / PAGE_SIZE);
+const MILESTONE_LEVELS = [1, 100, 250, 500, 750, 1000];
 
 export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
   progressList,
+  highestUnlockedLevel,
   onSelectLevel,
   onSelectEndless,
+  onSelectBossRush,
   onBack,
+  onNativeFallbackAction,
 }) => {
+  const safeHighestUnlocked = Math.max(1, Math.min(TOTAL_CAMPAIGN_LEVELS, highestUnlockedLevel));
+  const initialPage = Math.max(1, Math.min(TOTAL_PAGES, Math.ceil(safeHighestUnlocked / PAGE_SIZE)));
+
+  const [currentPage, setCurrentPage] = useState<number>(initialPage);
+  const [jumpInput, setJumpInput] = useState<string>('');
+  const [highlightedLevelId, setHighlightedLevelId] = useState<number>(safeHighestUnlocked);
+
+  const levelsOnPage = useMemo(() => getLevelsPage(currentPage, PAGE_SIZE), [currentPage]);
+  const totalStars = useMemo(() => getTotalStarsEarned(progressList), [progressList]);
+
+  const startStage = (currentPage - 1) * PAGE_SIZE + 1;
+  const endStage = Math.min(TOTAL_CAMPAIGN_LEVELS, currentPage * PAGE_SIZE);
+
+  const jumpToLevel = (targetId: number) => {
+    const clamped = Math.max(1, Math.min(TOTAL_CAMPAIGN_LEVELS, Math.floor(targetId)));
+    const targetPage = Math.ceil(clamped / PAGE_SIZE);
+    setCurrentPage(targetPage);
+    setHighlightedLevelId(clamped);
+  };
+
+  const handleJumpSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = Number.parseInt(jumpInput.trim(), 10);
+    if (!Number.isFinite(parsed)) return;
+    jumpToLevel(parsed);
+    setJumpInput('');
+  };
+
+  // Sliding window of up to 5 numeric page buttons
+  const pageButtons = useMemo(() => {
+    const maxButtons = 5;
+    let start = Math.max(1, currentPage - 2);
+    const end = Math.min(TOTAL_PAGES, start + maxButtons - 1);
+    start = Math.max(1, end - maxButtons + 1);
+    const pages: number[] = [];
+    for (let p = start; p <= end; p++) {
+      pages.push(p);
+    }
+    return pages;
+  }, [currentPage]);
+
   return (
-    <div className="absolute inset-0 z-40 bg-slate-950/90 backdrop-blur-none flex flex-col p-4 sm:p-8 overflow-y-auto select-none pointer-events-auto">
-      {/* Header */}
-      <div className="flex items-center justify-between pb-4 border-b border-slate-800 max-w-5xl mx-auto w-full">
-        <button
-          onClick={onBack}
-          className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-300 hover:text-white hover:border-cyan-400 text-sm font-cyber transition"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Back to Menu
-        </button>
+    <div className="absolute inset-0 z-40 bg-slate-950/94 backdrop-blur-none flex flex-col p-3.5 sm:p-6 overflow-y-auto select-none pointer-events-auto">
+      <div className="max-w-6xl mx-auto w-full flex flex-col gap-3.5">
+        {/* Header */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-slate-800">
+          <button
+            type="button"
+            onClick={onBack}
+            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-slate-200 hover:text-white hover:border-cyan-400 active:scale-95 text-xs sm:text-sm font-cyber font-semibold transition whitespace-nowrap shrink-0"
+          >
+            <ArrowLeft className="w-4 h-4 shrink-0" />
+            <span>Back</span>
+          </button>
 
-        <h2 className="font-game font-extrabold text-2xl sm:text-3xl tracking-wider uppercase text-cyan-300">
-          Campaign Level Select
-        </h2>
-
-        <div className="w-20" />
-      </div>
-
-      {/* Levels Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 max-w-5xl mx-auto w-full py-6">
-        {GAME_LEVELS.map((level) => {
-          const prog = progressList.find((p) => p.levelId === level.id) || {
-            unlocked: level.id === 1,
-            completed: false,
-            highScore: 0,
-            bestTime: 999,
-            stars: 0,
-          };
-
-          return (
-            <div
-              key={level.id}
-              className={`rounded-2xl border p-5 flex flex-col justify-between transition-all ${
-                prog.unlocked
-                  ? 'bg-slate-900/80 border-slate-700/80 hover:border-cyan-400 hover:shadow-lg hover:shadow-cyan-950/50'
-                  : 'bg-slate-950/60 border-slate-900 opacity-60'
-              }`}
-            >
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-cyber text-cyan-400 font-bold uppercase tracking-wider flex items-center gap-1.5">
-                    <span>Level 0{level.id}</span>
-                    {(level.id === 5 || level.id === 8) && (
-                      <span className="inline-flex items-center gap-1 text-rose-400">
-                        · <Swords className="w-3.5 h-3.5" /> Boss
-                      </span>
-                    )}
-                  </span>
-
-                  {/* Stars */}
-                  {prog.unlocked && (
-                    <div className="flex items-center gap-1">
-                      {[1, 2, 3].map((s) => (
-                        <Star
-                          key={s}
-                          className={`w-4 h-4 ${
-                            s <= prog.stars
-                              ? 'text-amber-400 fill-amber-400'
-                              : 'text-slate-700'
-                          }`}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <h3 className="font-game font-bold text-xl text-white">
-                  {level.name}
-                </h3>
-                <h4 className="text-xs font-cyber text-cyan-500 mb-2">
-                  {level.subtitle}
-                </h4>
-
-                <p className="text-xs text-slate-400 leading-relaxed mb-4">
-                  {level.description}
-                </p>
-
-                {/* Features tags */}
-                <div className="flex flex-wrap gap-1.5 mb-4">
-                  {level.features.map((feat, idx) => (
-                    <span
-                      key={idx}
-                      className="text-[10px] font-cyber px-2 py-0.5 rounded bg-slate-800/80 text-slate-300 border border-slate-700"
-                    >
-                      {feat}
-                    </span>
-                  ))}
-                </div>
-              </div>
-
-              {/* Action Button & Stats */}
-              <div className="pt-3 border-t border-slate-800 flex items-center justify-between">
-                {prog.unlocked ? (
-                  <>
-                    <div className="text-[11px] font-cyber text-slate-400">
-                      Best: <strong className="text-amber-400">{prog.highScore}</strong> pts
-                    </div>
-                    <button
-                      onClick={() => onSelectLevel(level.id)}
-                      className="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 text-slate-950 font-game font-bold text-xs uppercase tracking-wider flex items-center gap-1.5 hover:brightness-110 active:scale-95 transition"
-                    >
-                      <Play className="w-3.5 h-3.5 fill-slate-950" />
-                      Play Level
-                    </button>
-                  </>
-                ) : (
-                  <div className="flex items-center gap-2 text-slate-500 text-xs font-cyber">
-                    <Lock className="w-4 h-4" />
-                    Complete previous level to unlock
-                  </div>
-                )}
-              </div>
-            </div>
-          );
-        })}
-
-        {/* Endless Mode Card */}
-        <div className="rounded-2xl border border-purple-500/50 bg-gradient-to-br from-purple-950/40 to-slate-900/80 p-5 flex flex-col justify-between hover:border-purple-400 transition shadow-lg">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-cyber text-purple-400 font-bold uppercase tracking-wider flex items-center gap-1">
-                <Infinity className="w-3.5 h-3.5" />
-                Infinite Mode
-              </span>
-            </div>
-
-            <h3 className="font-game font-bold text-xl text-white">
-              Endless Sky Void
-            </h3>
-            <h4 className="text-xs font-cyber text-purple-400 mb-2">
-              Procedural Infinite Run
-            </h4>
-
-            <p className="text-xs text-slate-400 leading-relaxed mb-4">
-              Test your reflexes with endless floating platforms, accelerating runner speed, chaotic obstacle gauntlets, and competitive distance leaderboards.
+          <div className="text-center">
+            <h2 className="font-game font-extrabold text-xl sm:text-3xl tracking-wider uppercase text-cyan-300 leading-tight">
+              1,050+ Campaign Levels
+            </h2>
+            <p className="text-[11px] sm:text-xs font-cyber text-slate-300 mt-0.5 tabular-nums">
+              Unlocked <strong className="text-cyan-300">{safeHighestUnlocked}</strong> / {TOTAL_CAMPAIGN_LEVELS}
+              <span className="mx-2 text-slate-600">·</span>
+              Stars <strong className="text-amber-300">{totalStars}</strong> / {TOTAL_CAMPAIGN_LEVELS * 3}
             </p>
-
-            <div className="flex flex-wrap gap-1.5 mb-4">
-              <span className="text-[10px] font-cyber px-2 py-0.5 rounded bg-purple-950/80 text-purple-300 border border-purple-700">
-                Endless Generation
-              </span>
-              <span className="text-[10px] font-cyber px-2 py-0.5 rounded bg-purple-950/80 text-purple-300 border border-purple-700">
-                Scaling Multiplier
-              </span>
-            </div>
           </div>
 
-          <div className="pt-3 border-t border-purple-900/50 flex items-center justify-between">
-            <div className="text-[11px] font-cyber text-purple-300">
-              High-Risk High-Reward
-            </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {onSelectBossRush && (
+              <button
+                type="button"
+                onClick={onSelectBossRush}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 border border-rose-400/70 text-white font-game font-bold text-xs sm:text-sm uppercase tracking-wider hover:brightness-110 active:scale-95 transition shadow-lg whitespace-nowrap shrink-0"
+              >
+                <Swords className="w-4 h-4 shrink-0" />
+                <span>Boss Rush</span>
+              </button>
+            )}
+
             <button
+              type="button"
               onClick={onSelectEndless}
-              className="px-4 py-2 rounded-xl bg-gradient-to-r from-purple-500 to-indigo-600 text-white font-game font-bold text-xs uppercase tracking-wider flex items-center gap-1.5 hover:brightness-110 active:scale-95 transition"
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 border border-purple-400/70 text-white font-game font-bold text-xs sm:text-sm uppercase tracking-wider hover:brightness-110 active:scale-95 transition shadow-lg whitespace-nowrap shrink-0"
             >
-              <Play className="w-3.5 h-3.5 fill-white" />
-              Launch Endless
+              <InfinityIcon className="w-4 h-4 shrink-0" />
+              <span>Endless Sky Void</span>
             </button>
           </div>
         </div>
+
+        {/* Quick Controls Bar: Continue, Milestone Jumps & Jump-To-Level */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 bg-slate-900/90 border border-slate-800 rounded-2xl p-2.5 sm:p-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => jumpToLevel(safeHighestUnlocked)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/15 border border-cyan-400/60 text-cyan-200 hover:bg-cyan-500/25 font-cyber font-bold text-xs transition whitespace-nowrap shrink-0"
+            >
+              <Compass className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+              <span className="tabular-nums">Current (Lvl {safeHighestUnlocked})</span>
+            </button>
+
+            <div className="hidden sm:block h-5 w-[1px] bg-slate-700 mx-0.5" />
+
+            {MILESTONE_LEVELS.map((lvlNum) => {
+              const pageForMilestone = Math.ceil(lvlNum / PAGE_SIZE);
+              const isActive = currentPage === pageForMilestone;
+              return (
+                <button
+                  key={lvlNum}
+                  type="button"
+                  onClick={() => jumpToLevel(lvlNum)}
+                  className={`px-2.5 py-1.5 rounded-xl border text-xs font-cyber font-bold tabular-nums transition whitespace-nowrap shrink-0 ${
+                    isActive
+                      ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                      : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-cyan-400 hover:text-white'
+                  }`}
+                >
+                  Lvl {lvlNum}
+                </button>
+              );
+            })}
+          </div>
+
+          <form onSubmit={handleJumpSubmit} className="flex items-center gap-1.5">
+            <div className="relative flex items-center">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 pointer-events-none" />
+              <input
+                type="number"
+                min={1}
+                max={TOTAL_CAMPAIGN_LEVELS}
+                value={jumpInput}
+                onChange={(e) => setJumpInput(e.target.value)}
+                placeholder="Stage 1–1050"
+                className="w-32 sm:w-36 pl-8 pr-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-cyber text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 tabular-nums"
+              />
+            </div>
+            <button
+              type="submit"
+              className="px-3 py-1.5 rounded-xl bg-cyan-500 text-slate-950 font-game font-bold text-xs uppercase tracking-wider hover:brightness-110 active:scale-95 transition whitespace-nowrap shrink-0"
+            >
+              Go
+            </button>
+          </form>
+        </div>
+
+        {/* Chapter Pagination Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+          <div className="text-xs font-cyber text-slate-300 tabular-nums">
+            Chapter <strong className="text-white">{currentPage}</strong> / {TOTAL_PAGES}
+            <span className="mx-2 text-slate-600">·</span>
+            Stages <strong className="text-cyan-300">{startStage}–{endStage}</strong>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              disabled={currentPage <= 1}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-200 hover:border-cyan-400 disabled:opacity-40 disabled:pointer-events-none text-xs font-cyber font-semibold transition whitespace-nowrap shrink-0"
+            >
+              <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
+              <span>Prev</span>
+            </button>
+
+            {pageButtons.map((pageNum) => (
+              <button
+                key={pageNum}
+                type="button"
+                onClick={() => setCurrentPage(pageNum)}
+                className={`min-w-[34px] h-8 px-2 rounded-xl border text-xs font-cyber font-bold tabular-nums transition whitespace-nowrap shrink-0 ${
+                  pageNum === currentPage
+                    ? 'bg-cyan-500 border-cyan-300 text-slate-950 shadow-md shadow-cyan-500/30'
+                    : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-cyan-400 hover:text-white'
+                }`}
+              >
+                {pageNum}
+              </button>
+            ))}
+
+            <button
+              type="button"
+              onClick={() => setCurrentPage((p) => Math.min(TOTAL_PAGES, p + 1))}
+              disabled={currentPage >= TOTAL_PAGES}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-200 hover:border-cyan-400 disabled:opacity-40 disabled:pointer-events-none text-xs font-cyber font-semibold transition whitespace-nowrap shrink-0"
+            >
+              <span>Next</span>
+              <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+            </button>
+          </div>
+        </div>
+
+        {/* 20-Level Paginated Grid */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 pb-4">
+          {levelsOnPage.map((level) => {
+            const prog = getLevelProgressEntry(progressList, safeHighestUnlocked, level.id);
+            const boss = isBossLevel(level.id);
+            const isHighlighted = level.id === highlightedLevelId;
+            const formattedNum = String(level.id).padStart(level.id >= 1000 ? 4 : 3, '0');
+
+            return (
+              <div
+                key={level.id}
+                className={`rounded-2xl border p-4 flex flex-col justify-between transition-all ${
+                  prog.unlocked
+                    ? isHighlighted
+                      ? 'bg-slate-900/95 border-cyan-400 ring-2 ring-cyan-400/35 shadow-lg shadow-cyan-950/60'
+                      : 'bg-slate-900/85 border-slate-700/85 hover:border-cyan-400 hover:shadow-lg hover:shadow-cyan-950/50'
+                    : isHighlighted
+                    ? 'bg-slate-950/85 border-amber-500/60 opacity-85'
+                    : 'bg-slate-950/70 border-slate-900 opacity-65'
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span className="text-[11px] font-cyber text-cyan-400 font-bold uppercase tracking-wider flex items-center gap-1.5 tabular-nums">
+                      <span>LVL {formattedNum}</span>
+                      {boss && (
+                        <span className="inline-flex items-center gap-1 text-rose-400">
+                          · <Swords className="w-3.5 h-3.5 shrink-0" /> Boss
+                        </span>
+                      )}
+                      {prog.completed && (
+                        <CheckCircle className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      )}
+                    </span>
+
+                    {prog.unlocked && (
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        {[1, 2, 3].map((s) => (
+                          <Star
+                            key={s}
+                            className={`w-3.5 h-3.5 ${
+                              s <= prog.stars
+                                ? 'text-amber-400 fill-amber-400'
+                                : 'text-slate-700'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <h3 className="font-game font-bold text-base sm:text-lg text-white leading-snug">
+                    {level.name}
+                  </h3>
+                  <h4 className="text-[11px] font-cyber text-cyan-400/90 mb-1.5 truncate">
+                    {level.subtitle}
+                  </h4>
+
+                  <p className="text-[11px] font-cyber text-slate-400 mb-3 tabular-nums">
+                    {level.trackLength}m Track · {level.crystalTarget} Crystals · {level.parTime}s Par
+                  </p>
+
+                  <div className="flex flex-wrap gap-1.5 mb-3">
+                    {level.features.slice(0, 2).map((feat, idx) => (
+                      <span
+                        key={idx}
+                        className="text-[10px] font-cyber px-2 py-0.5 rounded bg-slate-800/90 text-slate-300 border border-slate-700"
+                      >
+                        {feat}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Action Footer */}
+                <div className="pt-2.5 border-t border-slate-800 flex items-center justify-between gap-2">
+                  {prog.unlocked ? (
+                    <>
+                      <div className="text-[11px] font-cyber text-slate-400 tabular-nums">
+                        Best: <strong className="text-amber-400">{prog.highScore}</strong>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onSelectLevel(level.id)}
+                        className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 text-slate-950 font-game font-bold text-xs uppercase tracking-wider flex items-center gap-1.5 hover:brightness-110 active:scale-95 transition whitespace-nowrap shrink-0"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-slate-950 shrink-0" />
+                        <span>Play</span>
+                      </button>
+                    </>
+                  ) : (
+                    <div className="flex items-center gap-1.5 text-slate-500 text-[11px] font-cyber">
+                      <Lock className="w-3.5 h-3.5 shrink-0" />
+                      <span className="tabular-nums">Clear Stage {level.id - 1}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <NativeAdCard
+          placement="level_select_footer"
+          onFallbackAction={onNativeFallbackAction}
+          className="mb-2"
+        />
       </div>
     </div>
   );

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Sparkles,
   ShieldPlus,
@@ -15,6 +15,7 @@ import {
   RotateCw,
   Gift,
 } from 'lucide-react';
+import { admobManager } from '../game/admob';
 
 export type RewardedBonusType =
   | 'revive'
@@ -23,7 +24,8 @@ export type RewardedBonusType =
   | 'free_crystals'
   | 'headstart'
   | 'extra_spin'
-  | 'mystery_crate';
+  | 'mystery_crate'
+  | 'refresh_daily_quests';
 
 interface RewardedBonusModalProps {
   rewardType: RewardedBonusType;
@@ -42,38 +44,67 @@ export const RewardedBonusModal: React.FC<RewardedBonusModalProps> = ({
 }) => {
   const [secondsLeft, setSecondsLeft] = useState<number>(BONUS_DURATION_SECONDS);
   const [progress, setProgress] = useState<number>(0);
+  const [awaitingNativeAd, setAwaitingNativeAd] = useState<boolean>(false);
+  const completedRef = useRef<boolean>(false);
 
   useEffect(() => {
-    try {
-      const bridge = (
-        window as unknown as {
-          AndroidAds?: { showRewarded?: (type: string) => void };
+    completedRef.current = false;
+    let fallbackTimer: number | undefined;
+
+    const startWebFallbackTimer = () => {
+      if (fallbackTimer !== undefined) return;
+      setAwaitingNativeAd(false);
+      const start = performance.now();
+      const totalMs = BONUS_DURATION_SECONDS * 1000;
+
+      fallbackTimer = window.setInterval(() => {
+        const elapsed = performance.now() - start;
+        const pct = Math.min(100, (elapsed / totalMs) * 100);
+        const remaining = Math.max(0, Math.ceil((totalMs - elapsed) / 1000));
+        setProgress(pct);
+        setSecondsLeft(remaining);
+
+        if (elapsed >= totalMs && fallbackTimer !== undefined) {
+          window.clearInterval(fallbackTimer);
+          fallbackTimer = undefined;
         }
-      ).AndroidAds;
-      bridge?.showRewarded?.(rewardType);
-    } catch {
-      // Safe web preview fallback
+      }, 50);
+    };
+
+    const unsubscribe = admobManager.subscribe((evt) => {
+      if (completedRef.current) return;
+      if (evt.type === 'rewarded_earned') {
+        completedRef.current = true;
+        setProgress(100);
+        setSecondsLeft(0);
+        setAwaitingNativeAd(false);
+        onComplete();
+      } else if (evt.type === 'rewarded_failed') {
+        // Offline or no-fill: switch seamlessly to Sponsor Fallback timer so user isn't blocked
+        startWebFallbackTimer();
+      } else if (evt.type === 'rewarded_closed') {
+        if (!completedRef.current) {
+          onCancel();
+        }
+      }
+    });
+
+    const nativeTriggered = admobManager.showRewardedAd(rewardType);
+    if (nativeTriggered) {
+      setAwaitingNativeAd(true);
+    } else {
+      startWebFallbackTimer();
     }
 
-    const start = performance.now();
-    const totalMs = BONUS_DURATION_SECONDS * 1000;
-
-    const timer = window.setInterval(() => {
-      const elapsed = performance.now() - start;
-      const pct = Math.min(100, (elapsed / totalMs) * 100);
-      const remaining = Math.max(0, Math.ceil((totalMs - elapsed) / 1000));
-      setProgress(pct);
-      setSecondsLeft(remaining);
-
-      if (elapsed >= totalMs) {
-        window.clearInterval(timer);
+    return () => {
+      unsubscribe();
+      if (fallbackTimer !== undefined) {
+        window.clearInterval(fallbackTimer);
       }
-    }, 50);
+    };
+  }, [onCancel, onComplete, rewardType]);
 
-    return () => window.clearInterval(timer);
-  }, [rewardType]);
-
-  const isReady = secondsLeft === 0 && progress >= 100;
+  const isReady = !awaitingNativeAd && secondsLeft === 0 && progress >= 100;
 
   const meta = (() => {
     switch (rewardType) {
@@ -133,6 +164,14 @@ export const RewardedBonusModal: React.FC<RewardedBonusModalProps> = ({
           accentClass: 'bg-gradient-to-br from-amber-500/25 to-purple-500/25 border-amber-400/70 text-amber-300',
           icon: <Gift className="w-8 h-8" />,
         };
+      case 'refresh_daily_quests':
+        return {
+          title: 'Instant Daily Quest Refresh',
+          desc: 'Swap all incomplete daily quests immediately for a brand-new set of missions.',
+          cta: 'Refresh Daily Quests',
+          accentClass: 'bg-cyan-500/20 border-cyan-400/70 text-cyan-300',
+          icon: <RotateCw className="w-8 h-8" />,
+        };
     }
   })();
 
@@ -149,7 +188,7 @@ export const RewardedBonusModal: React.FC<RewardedBonusModalProps> = ({
         </button>
 
         <span className="text-[11px] font-cyber font-bold uppercase tracking-widest text-amber-300 mb-2">
-          Bonus Reward Drop
+          Ad · Rewarded Sponsor Drop
         </span>
 
         <div
@@ -164,20 +203,29 @@ export const RewardedBonusModal: React.FC<RewardedBonusModalProps> = ({
         {/* Progress Bar */}
         <div className="w-full mb-5">
           <div className="flex items-center justify-between text-[11px] font-cyber font-bold text-slate-300 mb-1.5">
-            <span>{isReady ? 'Reward Unlocked!' : 'Sponsor Boost Playing...'}</span>
+            <span>
+              {awaitingNativeAd
+                ? 'Loading Video Ad...'
+                : isReady
+                ? 'Reward Unlocked!'
+                : 'Sponsor Boost Playing...'}
+            </span>
             <span className="tabular-nums text-amber-300">
-              {isReady ? 'READY' : `${secondsLeft}s`}
+              {awaitingNativeAd ? 'AD' : isReady ? 'READY' : `${secondsLeft}s`}
             </span>
           </div>
           <div className="w-full h-3 rounded-full bg-slate-950 border border-slate-800 overflow-hidden">
             <div
-              style={{ width: `${progress}%` }}
-              className="h-full bg-gradient-to-r from-amber-500 via-yellow-400 to-emerald-400 transition-all duration-75 rounded-full"
+              style={{ width: `${awaitingNativeAd ? 55 : progress}%` }}
+              className={`h-full bg-gradient-to-r from-amber-500 via-yellow-400 to-emerald-400 transition-all duration-75 rounded-full ${
+                awaitingNativeAd ? 'animate-pulse' : ''
+              }`}
             />
           </div>
         </div>
 
         <button
+          type="button"
           onClick={onComplete}
           disabled={!isReady}
           className={`w-full py-3.5 rounded-2xl font-game font-black text-sm uppercase tracking-wider flex items-center justify-center gap-2 transition ${
@@ -194,7 +242,7 @@ export const RewardedBonusModal: React.FC<RewardedBonusModalProps> = ({
           ) : (
             <>
               <Sparkles className="w-4 h-4" />
-              Unlocking in {secondsLeft}s...
+              {awaitingNativeAd ? 'Waiting for Ad Reward...' : `Unlocking in ${secondsLeft}s...`}
             </>
           )}
         </button>

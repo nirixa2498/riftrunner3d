@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { HeroCharacter } from '../game/hero';
 import { WorldManager, isSoftwareGl } from '../game/world';
 import { PhysicsEngine, InputState } from '../game/physics';
+import { BOSS_RUSH_LEVEL_ID } from '../game/levels';
 import {
   GameState,
   LevelConfig,
@@ -135,6 +136,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const isTutorialRef = useRef(levelConfig.id === 0);
   isTutorialRef.current = levelConfig.id === 0;
 
+  const isBossRushRef = useRef(levelConfig.id === BOSS_RUSH_LEVEL_ID);
+  isBossRushRef.current = levelConfig.id === BOSS_RUSH_LEVEL_ID;
+
   const adaptiveDensityRef = useRef(adaptiveDensityFactor);
   adaptiveDensityRef.current = adaptiveDensityFactor;
 
@@ -205,6 +209,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     world.setTrailCosmetic(selectedTrail);
 
     const physics = new PhysicsEngine();
+    physics.screenShakeUtil.setIntensityMode(settingsRef.current.screenShakeIntensity || 'medium');
     physics.reset(hero.group.position);
     physicsRef.current = physics;
 
@@ -257,6 +262,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     let lastShield = false;
     let lastAtmosphere = '';
     let lastTutorialStep = -1;
+    let lastBossesDefeated = 0;
+    let lastMilestoneId = 0;
+    let lastNearMissId = 0;
+    let lastCrystalFlashAt = 0;
+    let lastDashFlashAt = 0;
     let isDisposed = false;
 
     // Rolling frame-time window for >33ms adaptive particle/shadow auto-adjustment
@@ -387,7 +397,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           energyRegenRef.current,
           swordMultRef.current,
           isTutorialRef.current,
-          jumpBoostRef.current
+          jumpBoostRef.current,
+          isBossRushRef.current
         );
 
         world.update(dt, heroPos.z);
@@ -396,7 +407,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         stats.atmosphereLabel = atmoInfo.label;
         stats.weatherType = atmoInfo.weather;
 
-        // Push immediate HUD update on important collectible/stat/tutorial change, or ~30Hz
+        const currentBossesDefeated = stats.bossesDefeated || 0;
+        const currentMilestoneId = stats.lastComboMilestone?.id || 0;
+        const currentNearMissId = stats.lastNearMiss?.id || 0;
+
+        // Push immediate HUD update on important collectible/stat/milestone/boss change, or ~30Hz
         const importantChanged =
           stats.coins !== lastCoins ||
           stats.crystals !== lastCrystals ||
@@ -406,7 +421,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           stats.scoreMultiplierValue !== lastMultVal ||
           stats.hasShield !== lastShield ||
           atmoInfo.label !== lastAtmosphere ||
-          (stats.tutorialStep || -1) !== lastTutorialStep;
+          (stats.tutorialStep || -1) !== lastTutorialStep ||
+          currentBossesDefeated !== lastBossesDefeated ||
+          currentMilestoneId !== lastMilestoneId ||
+          currentNearMissId !== lastNearMissId ||
+          (stats.crystalFlashAt || 0) !== lastCrystalFlashAt ||
+          (stats.dashFlashAt || 0) !== lastDashFlashAt;
 
         if (importantChanged || now - hudSyncTimer >= 33) {
           lastCoins = stats.coins;
@@ -418,6 +438,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           lastShield = stats.hasShield;
           lastAtmosphere = atmoInfo.label;
           lastTutorialStep = stats.tutorialStep || -1;
+          lastBossesDefeated = currentBossesDefeated;
+          lastMilestoneId = currentMilestoneId;
+          lastNearMissId = currentNearMissId;
+          lastCrystalFlashAt = stats.crystalFlashAt || 0;
+          lastDashFlashAt = stats.dashFlashAt || 0;
           hudSyncTimer = now;
           onUpdateStatsRef.current({ ...stats });
           if (onBossUpdateRef.current) {
@@ -633,12 +658,20 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     }
   }, [selectedAuraColor]);
 
-  // Update graphic quality
+  // Update graphic quality & screen shake intensity
   useEffect(() => {
     if (worldRef.current) {
       worldRef.current.setQuality(settings.graphicsQuality);
     }
   }, [settings.graphicsQuality]);
+
+  useEffect(() => {
+    if (physicsRef.current) {
+      physicsRef.current.screenShakeUtil.setIntensityMode(
+        settings.screenShakeIntensity || 'medium'
+      );
+    }
+  }, [settings.screenShakeIntensity]);
 
   // Dynamic atmosphere / weather manual toggle
   useEffect(() => {

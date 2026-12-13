@@ -3,11 +3,20 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { ScreenShakeIntensity } from '../types/game';
+
 export interface ShakeOffset {
   x: number;
   y: number;
   roll: number;
 }
+
+const SHAKE_MULTIPLIERS: Record<ScreenShakeIntensity, number> = {
+  off: 0,
+  low: 0.5,
+  medium: 1.0,
+  high: 1.55,
+};
 
 export class ScreenShakeUtility {
   private amplitude: number = 0;
@@ -15,6 +24,14 @@ export class ScreenShakeUtility {
   private timer: number = 0;
   private frequency: number = 32;
   private seed: number = 0;
+  private intensityScale: number = 1.0;
+
+  public setIntensityMode(mode: ScreenShakeIntensity = 'medium'): void {
+    this.intensityScale = SHAKE_MULTIPLIERS[mode] ?? 1.0;
+    if (this.intensityScale <= 0) {
+      this.reset();
+    }
+  }
 
   public reset(): void {
     this.amplitude = 0;
@@ -24,9 +41,11 @@ export class ScreenShakeUtility {
   }
 
   public triggerImpact(intensity: number, durationSeconds: number = 0.28): void {
+    if (this.intensityScale <= 0) return;
+    const scaledIntensity = intensity * this.intensityScale;
     // Preserve stronger active shake while blending new high-impact events
-    if (intensity >= this.amplitude * 0.7) {
-      this.amplitude = Math.min(1.2, intensity);
+    if (scaledIntensity >= this.amplitude * 0.7) {
+      this.amplitude = Math.min(1.65, scaledIntensity);
       this.duration = Math.max(0.1, durationSeconds);
       this.timer = this.duration;
       this.seed = Math.random() * 100;
@@ -49,8 +68,18 @@ export class ScreenShakeUtility {
     this.triggerImpact(0.18, 0.2);
   }
 
+  public triggerComboMilestone(tier: 10 | 25 | 50): void {
+    if (tier >= 50) {
+      this.triggerImpact(0.78, 0.45);
+    } else if (tier >= 25) {
+      this.triggerImpact(0.54, 0.36);
+    } else {
+      this.triggerImpact(0.36, 0.28);
+    }
+  }
+
   public get currentStrength(): number {
-    if (this.timer <= 0 || this.duration <= 0) return 0;
+    if (this.intensityScale <= 0 || this.timer <= 0 || this.duration <= 0) return 0;
     const decay = Math.pow(this.timer / this.duration, 1.5);
     return this.amplitude * decay;
   }

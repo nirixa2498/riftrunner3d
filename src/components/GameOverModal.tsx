@@ -4,8 +4,10 @@
  */
 
 import React from 'react';
-import { RotateCcw, Home, ShoppingBag, AlertOctagon, Sparkles, Gem, ShieldPlus, Coins, Crown } from 'lucide-react';
+import { RotateCcw, Home, ShoppingBag, AlertOctagon, Sparkles, Gem, ShieldPlus, Coins, Crown, Swords } from 'lucide-react';
 import { PlayerStats, LevelConfig } from '../types/game';
+import { NativeAdPayload } from '../game/admob';
+import { NativeAdCard } from './NativeAdCard';
 
 interface GameOverModalProps {
   stats: PlayerStats;
@@ -21,6 +23,7 @@ interface GameOverModalProps {
   onHome: () => void;
   onShop: () => void;
   onLeaderboard: () => void;
+  onNativeFallbackAction?: (action?: NativeAdPayload['fallbackAction']) => void;
 }
 
 export const GameOverModal: React.FC<GameOverModalProps> = ({
@@ -37,6 +40,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   onHome,
   onShop,
   onLeaderboard,
+  onNativeFallbackAction,
 }) => {
   return (
     <div className="absolute inset-0 z-40 bg-slate-950/88 backdrop-blur-none flex items-center justify-center p-3 sm:p-4 select-none pointer-events-auto">
@@ -90,6 +94,18 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             <Gem className="w-4 h-4 text-cyan-400 shrink-0" />
             <span className="text-slate-100 tabular-nums font-semibold">+{stats.crystals} Crystals</span>
           </div>
+
+          {(stats.bossesDefeated || 0) > 0 && (
+            <div className="col-span-2 p-2.5 rounded-xl bg-rose-950/35 border border-rose-500/45 flex items-center justify-between">
+              <span className="flex items-center gap-2 text-rose-300 font-bold uppercase text-[11px]">
+                <Swords className="w-4 h-4 text-rose-400 shrink-0" />
+                Guardians Slain
+              </span>
+              <span className="font-game font-black text-base text-white tabular-nums">
+                {stats.bossesDefeated}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Buttons */}
@@ -154,6 +170,13 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             Main Menu
           </button>
         </div>
+
+        <NativeAdCard
+          placement="game_over_card"
+          compact
+          onFallbackAction={onNativeFallbackAction}
+          className="w-full mt-3"
+        />
       </div>
     </div>
   );

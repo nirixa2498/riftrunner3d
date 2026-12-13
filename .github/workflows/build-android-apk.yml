@@ -5,9 +5,6 @@ on:
     branches: ["main", "master"]
   workflow_dispatch:
 
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
-
 jobs:
   build_apk:
     runs-on: ubuntu-latest
@@ -15,12 +12,12 @@ jobs:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
-      - name: Setup Node.js 24
-        uses: actions/setup-node@v7
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: "22"
 
       - name: Install web dependencies & sync Android assets
         run: |
@@ -29,7 +26,7 @@ jobs:
           npm run build:android
 
       - name: Setup Java 21 (Temurin)
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@v4
         with:
           distribution: "temurin"
           java-version: "21"
@@ -47,12 +44,12 @@ jobs:
             SDKMANAGER="$SDK_DIR/tools/bin/sdkmanager"
           fi
           if [ -n "$SDKMANAGER" ]; then
-            yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null || true
+            yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
             "$SDKMANAGER" --sdk_root="$SDK_DIR" "platforms;android-35" "build-tools;35.0.0"
           fi
 
       - name: Setup Gradle 8.11.1
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
           cache-provider: "basic"
@@ -62,7 +59,7 @@ jobs:
         run: gradle assembleDebug --no-daemon --warning-mode=summary --stacktrace
 
       - name: Upload APK Artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: rift-runner-3d-debug-apk
           path: android/app/build/outputs/apk/debug/*.apk

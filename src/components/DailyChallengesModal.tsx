@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Award,
@@ -24,36 +24,69 @@ import {
   Sparkles,
   Trophy,
 } from 'lucide-react';
+import confetti from 'canvas-confetti';
 import { DailyChallenge, DailyChallengesState, WeeklyBounty } from '../types/game';
 import {
   ACHIEVEMENT_DEFINITIONS,
+  DAILY_CURRENCY_REROLL_COSTS,
   DAILY_LOGIN_REWARDS,
   DAILY_MILESTONE_CHEST_T1,
   DAILY_MILESTONE_CHEST_T2,
+  LOGIN_STREAK_MILESTONES,
   STREAK_SCORE_TIERS,
   createDailyCheckpointForDate,
   createDailyQuestMilestones,
   formatCheckpointWindowRange,
   getCheckpointRemainingMinutes,
+  getDailySupplyDropStatus,
   getLocalDateKey,
   getRewardForLoginStreak,
   getStreakScoreMultiplier,
+  getTimeUntilNextDailyReset,
+  getTimeUntilNextWeeklyReset,
+  hasCurrencyDailyQuestReroll,
+  hasFreeDailyQuestRerollToken,
   isWithinDailyCheckpointWindow,
   syncAchievementsList,
 } from '../game/dailyChallenges';
+import { PRE_RUN_BOOSTERS } from '../game/storage';
 import { VANITY_AURAS } from '../game/levels';
+import { soundManager } from '../game/audio';
+
+function fireStreakConfetti() {
+  if (
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  ) {
+    return;
+  }
+  confetti({
+    particleCount: 70,
+    spread: 72,
+    origin: { y: 0.72 },
+    disableForReducedMotion: true,
+    colors: ['#fde047', '#22d3ee', '#fb923c', '#e879f9', '#34d399'],
+  });
+}
 
 interface DailyChallengesModalProps {
   dailyState: DailyChallengesState;
   unlockedArmors: string[];
+  coins?: number;
+  crystals?: number;
   onClaimDailyBonus: () => void;
   onClaimDailyCheckpoint: () => void;
   onClaimChallengeReward: (challengeId: string) => void;
   onClaimDailyQuestMilestone: (tier: 1 | 2) => void;
   onClaimAchievementTier: (achievementId: string, tierNumber: number) => void;
   onClaimWeeklyBounty: (bountyId: string) => void;
+  onClaimStreakMilestone?: (days: number) => void;
   onSelectVanityAura: (auraId: string | undefined) => void;
   onRefreshMiniMissions: () => void;
+  onRerollDailyQuest?: (challengeId: string) => void;
+  onRerollDailyQuestWithCurrency?: (challengeId: string, currency: 'coins' | 'crystals') => void;
+  onWatchRefreshQuestsAd?: () => void;
+  onClaimInstantSupply?: (kind: 'crystals' | 'booster') => void;
   onBack: () => void;
 }
 
@@ -101,7 +134,23 @@ const MissionCard: React.FC<{
   challenge: DailyChallenge;
   accent: 'cyan' | 'fuchsia';
   onClaim: (id: string) => void;
-}> = ({ challenge: ch, accent, onClaim }) => {
+  canReroll?: boolean;
+  onReroll?: (id: string) => void;
+  canCurrencyReroll?: boolean;
+  coins?: number;
+  crystals?: number;
+  onCurrencyReroll?: (id: string, currency: 'coins' | 'crystals') => void;
+}> = ({
+  challenge: ch,
+  accent,
+  onClaim,
+  canReroll = false,
+  onReroll,
+  canCurrencyReroll = false,
+  coins = 0,
+  crystals = 0,
+  onCurrencyReroll,
+}) => {
   const pct = Math.min(100, Math.floor((ch.progress / ch.target) * 100));
   const isReady = ch.progress >= ch.target && !ch.claimed;
 
@@ -120,11 +169,18 @@ const MissionCard: React.FC<{
       ? 'Combo'
       : ch.metric === 'slides'
       ? 'Slides'
+      : ch.metric === 'jumps'
+      ? 'Jumps'
+      : ch.metric === 'dashes'
+      ? 'Dashes'
       : ch.metric === 'crystals'
       ? 'Crystals'
       : ch.metric === 'distance'
       ? 'Distance'
       : 'Coins';
+  const boosterMeta = ch.rewardBoosterId
+    ? PRE_RUN_BOOSTERS.find((b) => b.id === ch.rewardBoosterId)
+    : undefined;
 
   return (
     <div
@@ -164,8 +220,8 @@ const MissionCard: React.FC<{
       </div>
 
       {/* Reward & Claim Action */}
-      <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0 min-w-[150px]">
-        <div className="flex items-center gap-3 text-xs font-cyber font-bold tabular-nums">
+      <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0 min-w-[165px]">
+        <div className="flex flex-wrap items-center justify-end gap-2.5 text-xs font-cyber font-bold tabular-nums">
           <span className="flex items-center gap-1 text-amber-300">
             <Coins className="w-3.5 h-3.5" />
             +{ch.rewardCoins}
@@ -174,6 +230,11 @@ const MissionCard: React.FC<{
             <Gem className="w-3.5 h-3.5" />
             +{ch.rewardCrystals}
           </span>
+          {boosterMeta && (
+            <span className="px-1.5 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/45 text-[10px] text-emerald-300 whitespace-nowrap">
+              +1 {boosterMeta.label}
+            </span>
+          )}
         </div>
 
         {ch.claimed ? (
@@ -184,15 +245,64 @@ const MissionCard: React.FC<{
         ) : isReady ? (
           <button
             type="button"
-            onClick={() => onClaim(ch.id)}
+            onClick={() => {
+              soundManager.playUiClick('claim');
+              onClaim(ch.id);
+            }}
             className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-game font-black text-xs uppercase tracking-wider hover:brightness-110 active:scale-95 transition whitespace-nowrap"
           >
             Claim Reward
           </button>
         ) : (
-          <span className="text-xs font-cyber text-slate-500 tabular-nums">
-            {pct}% Complete
-          </span>
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
+            <span className="text-xs font-cyber text-slate-500 tabular-nums mr-1">
+              {pct}%
+            </span>
+            {canReroll && onReroll && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundManager.playUiClick('tap');
+                  onReroll(ch.id);
+                }}
+                title="Spend 1 Free Daily Reroll Token to swap this quest"
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-cyan-500/50 hover:border-cyan-300 text-[10px] font-cyber font-bold text-cyan-300 hover:text-white active:scale-95 transition whitespace-nowrap"
+              >
+                <RefreshCw className="w-3 h-3" />
+                Free Reroll
+              </button>
+            )}
+            {canCurrencyReroll && onCurrencyReroll && (
+              <>
+                <button
+                  type="button"
+                  disabled={coins < DAILY_CURRENCY_REROLL_COSTS.coins}
+                  onClick={() => {
+                    soundManager.playUiClick('tap');
+                    onCurrencyReroll(ch.id, 'coins');
+                  }}
+                  title={`Reroll once per day for ${DAILY_CURRENCY_REROLL_COSTS.coins} Coins`}
+                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-950 border border-amber-500/50 hover:border-amber-300 disabled:opacity-40 disabled:cursor-not-allowed text-[10px] font-cyber font-bold text-amber-300 hover:text-white active:scale-95 transition whitespace-nowrap tabular-nums"
+                >
+                  <RefreshCw className="w-2.5 h-2.5" />
+                  {DAILY_CURRENCY_REROLL_COSTS.coins}c
+                </button>
+                <button
+                  type="button"
+                  disabled={crystals < DAILY_CURRENCY_REROLL_COSTS.crystals}
+                  onClick={() => {
+                    soundManager.playUiClick('tap');
+                    onCurrencyReroll(ch.id, 'crystals');
+                  }}
+                  title={`Reroll once per day for ${DAILY_CURRENCY_REROLL_COSTS.crystals} Crystals`}
+                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-950 border border-cyan-500/50 hover:border-cyan-300 disabled:opacity-40 disabled:cursor-not-allowed text-[10px] font-cyber font-bold text-cyan-300 hover:text-white active:scale-95 transition whitespace-nowrap tabular-nums"
+                >
+                  <RefreshCw className="w-2.5 h-2.5" />
+                  {DAILY_CURRENCY_REROLL_COSTS.crystals}g
+                </button>
+              </>
+            )}
+          </div>
         )}
       </div>
     </div>
@@ -219,9 +329,14 @@ const WeeklyBountyCard: React.FC<{
     >
       <div className="flex-1 space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Crown className="w-4 h-4 text-amber-400 shrink-0" />
             <h4 className="font-game font-bold text-base text-white">{bounty.title}</h4>
+            {bounty.seasonBadge && (
+              <span className="px-2 py-0.5 rounded-md bg-purple-950/90 border border-purple-500/55 text-[10px] font-cyber font-bold text-purple-200 uppercase whitespace-nowrap">
+                {bounty.seasonBadge}
+              </span>
+            )}
           </div>
           <span className="text-xs font-cyber font-bold tabular-nums text-amber-300 shrink-0">
             {bounty.progress.toLocaleString()} / {bounty.target.toLocaleString()}
@@ -275,17 +390,41 @@ const WeeklyBountyCard: React.FC<{
 export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
   dailyState,
   unlockedArmors,
+  coins = 0,
+  crystals = 0,
   onClaimDailyBonus,
   onClaimDailyCheckpoint,
   onClaimChallengeReward,
   onClaimDailyQuestMilestone,
   onClaimAchievementTier,
   onClaimWeeklyBounty,
+  onClaimStreakMilestone,
   onSelectVanityAura,
   onRefreshMiniMissions,
+  onRerollDailyQuest,
+  onRerollDailyQuestWithCurrency,
+  onWatchRefreshQuestsAd,
+  onClaimInstantSupply,
   onBack,
 }) => {
-  const [activeTab, setActiveTab] = useState<'quests' | 'achievements' | 'streak'>('quests');
+  const freeRerollAvailable = hasFreeDailyQuestRerollToken(dailyState);
+  const currencyRerollAvailable = hasCurrencyDailyQuestReroll(dailyState);
+  const supplyStatus = getDailySupplyDropStatus(dailyState);
+  const supplyBoosterMeta =
+    PRE_RUN_BOOSTERS.find((b) => b.id === supplyStatus.boosterId) || PRE_RUN_BOOSTERS[0];
+  const [activeTab, setActiveTab] = useState<'quests' | 'achievements' | 'streak' | 'archive'>('quests');
+  const [archiveFilter, setArchiveFilter] = useState<'all' | 'daily' | 'mini' | 'weekly'>('all');
+  const [nowTick, setNowTick] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTick(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const nowDate = new Date(nowTick);
+  const dailyCountdown = getTimeUntilNextDailyReset(nowDate);
+  const weeklyCountdown = getTimeUntilNextWeeklyReset(nowDate);
+  const claimedStreakMilestones = new Set(dailyState.claimedStreakMilestones || []);
 
   const todayLoginReward = getRewardForLoginStreak(dailyState.loginStreak);
   const currentDayInCycle = ((Math.max(1, dailyState.loginStreak) - 1) % 7) + 1;
@@ -296,6 +435,14 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
   const totalHistoryCoins = missionHistory
     .filter((h) => h.claimed)
     .reduce((sum, h) => sum + h.rewardCoins, 0);
+  const totalHistoryCrystals = missionHistory
+    .filter((h) => h.claimed)
+    .reduce((sum, h) => sum + h.rewardCrystals, 0);
+  const uniqueArchiveDays = new Set(missionHistory.map((h) => h.dateKey)).size;
+  const filteredHistory =
+    archiveFilter === 'all'
+      ? missionHistory
+      : missionHistory.filter((h) => h.source === archiveFilter);
 
   const activeStreakMult = getStreakScoreMultiplier(dailyState.loginStreak);
   const activeBonusPct = Math.round((activeStreakMult - 1) * 100);
@@ -353,10 +500,14 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
     (t1Ready ? 1 : 0) +
     (t2Ready ? 1 : 0);
 
+  const unclaimedMilestonesCount = LOGIN_STREAK_MILESTONES.filter(
+    (ms) => dailyState.loginStreak >= ms.days && !claimedStreakMilestones.has(ms.days)
+  ).length;
+
   const streakClaimableCount =
     (dailyState.dailyBonusClaimed ? 0 : 1) +
     weeklyBounties.filter((w) => w.progress >= w.target && !w.claimed).length +
-    unclaimedHistoryCount;
+    unclaimedMilestonesCount;
 
   const monthLabel = new Date().toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
   const calendarCells = buildMonthCalendarCells(dailyState.loginDates || []);
@@ -368,7 +519,10 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-800 max-w-4xl mx-auto w-full">
         <button
           type="button"
-          onClick={onBack}
+          onClick={() => {
+            soundManager.playUiClick('back');
+            onBack();
+          }}
           className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-slate-300 hover:text-white hover:border-cyan-400 text-sm font-cyber transition whitespace-nowrap"
         >
           <ArrowLeft className="w-4 h-4 shrink-0" />
@@ -389,7 +543,10 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
       <div className="flex flex-wrap items-center justify-center gap-2 max-w-4xl mx-auto w-full pt-4">
         <button
           type="button"
-          onClick={() => setActiveTab('quests')}
+          onClick={() => {
+            soundManager.playUiClick('tab');
+            setActiveTab('quests');
+          }}
           className={`px-4 py-2 rounded-xl font-game font-bold text-xs sm:text-sm uppercase tracking-wider flex items-center gap-2 transition whitespace-nowrap ${
             activeTab === 'quests'
               ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/25'
@@ -407,7 +564,10 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
 
         <button
           type="button"
-          onClick={() => setActiveTab('achievements')}
+          onClick={() => {
+            soundManager.playUiClick('tab');
+            setActiveTab('achievements');
+          }}
           className={`px-4 py-2 rounded-xl font-game font-bold text-xs sm:text-sm uppercase tracking-wider flex items-center gap-2 transition whitespace-nowrap ${
             activeTab === 'achievements'
               ? 'bg-amber-400 text-slate-950 shadow-md shadow-amber-400/25'
@@ -425,7 +585,10 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
 
         <button
           type="button"
-          onClick={() => setActiveTab('streak')}
+          onClick={() => {
+            soundManager.playUiClick('tab');
+            setActiveTab('streak');
+          }}
           className={`px-4 py-2 rounded-xl font-game font-bold text-xs sm:text-sm uppercase tracking-wider flex items-center gap-2 transition whitespace-nowrap ${
             activeTab === 'streak'
               ? 'bg-purple-500 text-white shadow-md shadow-purple-500/25'
@@ -440,9 +603,69 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
             </span>
           )}
         </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            soundManager.playUiClick('tab');
+            setActiveTab('archive');
+          }}
+          className={`px-4 py-2 rounded-xl font-game font-bold text-xs sm:text-sm uppercase tracking-wider flex items-center gap-2 transition whitespace-nowrap ${
+            activeTab === 'archive'
+              ? 'bg-emerald-400 text-slate-950 shadow-md shadow-emerald-400/25'
+              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+          }`}
+        >
+          <History className="w-4 h-4 shrink-0" />
+          <span>Quest Archive</span>
+          {unclaimedHistoryCount > 0 && (
+            <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-game font-black text-[10px] leading-none tabular-nums">
+              {unclaimedHistoryCount}
+            </span>
+          )}
+        </button>
       </div>
 
       <div className="max-w-4xl mx-auto w-full py-5 space-y-6">
+        {/* Live Countdown Timer Widget for Quest Rotation, Weekly Bounties & Streak Resets */}
+        <div className="rounded-2xl border border-cyan-500/40 bg-slate-900/85 px-4 py-3 grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+          <div className="flex items-center gap-2.5">
+            <Clock className="w-4 h-4 text-cyan-400 shrink-0" />
+            <div>
+              <div className="text-[10px] font-cyber uppercase tracking-wider text-slate-400">
+                Daily &amp; Procedural Rotation
+              </div>
+              <div className="text-sm font-game font-black text-cyan-300 tabular-nums">
+                {dailyCountdown.formattedHms}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <Flame className="w-4 h-4 text-amber-400 shrink-0" />
+            <div>
+              <div className="text-[10px] font-cyber uppercase tracking-wider text-slate-400">
+                Login Streak Reset Window
+              </div>
+              <div className="text-sm font-game font-black text-amber-300 tabular-nums">
+                {dailyCountdown.formattedHms}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <Crown className="w-4 h-4 text-purple-400 shrink-0" />
+            <div>
+              <div className="text-[10px] font-cyber uppercase tracking-wider text-slate-400">
+                Weekly Bounty Rotation
+              </div>
+              <div className="text-sm font-game font-black text-purple-300 tabular-nums">
+                {weeklyCountdown.formattedHms}
+              </div>
+            </div>
+          </div>
+        </div>
+
         {/* TAB 1: DAILY QUESTS + MILESTONE CHESTS + CHECKPOINT + MINI-MISSIONS */}
         {activeTab === 'quests' && (
           <>
@@ -624,16 +847,126 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
               </div>
             </div>
 
+            {/* Daily Instant Crystal & Free Booster Drops */}
+            {onClaimInstantSupply && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="rounded-2xl border border-cyan-500/45 bg-gradient-to-r from-cyan-950/60 to-slate-900 p-4 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-cyan-500/20 border border-cyan-400/50 flex items-center justify-center text-cyan-300 shrink-0">
+                      <Gem className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="font-game font-bold text-sm text-white">
+                        Daily Instant Crystals
+                      </div>
+                      <div className="text-xs font-cyber text-cyan-300 tabular-nums">
+                        +{supplyStatus.crystalsAmount} Rift Crystals Ready
+                      </div>
+                    </div>
+                  </div>
+                  {supplyStatus.crystalsReady ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundManager.playUiClick('claim');
+                        onClaimInstantSupply('crystals');
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-cyan-400 text-slate-950 font-game font-black text-xs uppercase hover:brightness-110 active:scale-95 transition whitespace-nowrap shrink-0"
+                    >
+                      Claim +{supplyStatus.crystalsAmount}g
+                    </button>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-xs font-cyber font-bold text-emerald-400 shrink-0">
+                      <CheckCircle2 className="w-4 h-4" />
+                      Claimed
+                    </span>
+                  )}
+                </div>
+
+                <div className="rounded-2xl border border-emerald-500/45 bg-gradient-to-r from-emerald-950/60 to-slate-900 p-4 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center text-emerald-300 shrink-0">
+                      <Shield className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="font-game font-bold text-sm text-white">
+                        Daily Free Booster Drop
+                      </div>
+                      <div className="text-xs font-cyber text-emerald-300">
+                        +1 {supplyBoosterMeta.label} Charge
+                      </div>
+                    </div>
+                  </div>
+                  {supplyStatus.boosterReady ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundManager.playUiClick('claim');
+                        onClaimInstantSupply('booster');
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-400 text-slate-950 font-game font-black text-xs uppercase hover:brightness-110 active:scale-95 transition whitespace-nowrap shrink-0"
+                    >
+                      Claim Free
+                    </button>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-xs font-cyber font-bold text-emerald-400 shrink-0">
+                      <CheckCircle2 className="w-4 h-4" />
+                      Claimed
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* Today's Real-Time Trackable Daily Challenges */}
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="font-game font-bold text-lg text-cyan-300 flex items-center gap-2">
-                  <Flame className="w-5 h-5 text-cyan-400" />
-                  Today&apos;s Quests
-                </h3>
-                <span className="text-xs font-cyber text-slate-400">
-                  Live progress displayed in-game HUD
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-game font-bold text-lg text-cyan-300 flex items-center gap-2">
+                    <Flame className="w-5 h-5 text-cyan-400" />
+                    Today&apos;s Quests
+                  </h3>
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-cyber mt-0.5">
+                    <span
+                      className={`font-bold tabular-nums ${
+                        freeRerollAvailable ? 'text-amber-300' : 'text-slate-500'
+                      }`}
+                    >
+                      {freeRerollAvailable ? '1 Free Reroll Ready' : 'Free Token Used'}
+                    </span>
+                    <span className="text-slate-600">·</span>
+                    <span
+                      className={`font-bold tabular-nums ${
+                        currencyRerollAvailable ? 'text-cyan-300' : 'text-slate-500'
+                      }`}
+                    >
+                      {currencyRerollAvailable
+                        ? `1/Day Coin/Crystal Reroll Ready`
+                        : 'Daily Currency Reroll Used'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-[11px] font-cyber text-cyan-300 tabular-nums">
+                    <Clock className="w-3.5 h-3.5 text-cyan-400" />
+                    Resets {dailyCountdown.formattedHms}
+                  </span>
+                  {onWatchRefreshQuestsAd && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundManager.playUiClick('tap');
+                        onWatchRefreshQuestsAd();
+                      }}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500/20 to-cyan-500/20 border border-amber-400/65 hover:border-amber-300 text-amber-200 hover:text-white active:scale-95 text-xs font-cyber font-bold transition whitespace-nowrap"
+                      title="Watch Rewarded Video Ad to instantly refresh incomplete daily quests"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5 text-amber-300" />
+                      Instant Refresh (Ad)
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-3">
@@ -643,6 +976,14 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                     challenge={ch}
                     accent="cyan"
                     onClaim={onClaimChallengeReward}
+                    canReroll={freeRerollAvailable && Boolean(onRerollDailyQuest)}
+                    onReroll={onRerollDailyQuest}
+                    canCurrencyReroll={
+                      currencyRerollAvailable && Boolean(onRerollDailyQuestWithCurrency)
+                    }
+                    coins={coins}
+                    crystals={crystals}
+                    onCurrencyReroll={onRerollDailyQuestWithCurrency}
                   />
                 ))}
               </div>
@@ -873,7 +1214,10 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                 ) : (
                   <button
                     type="button"
-                    onClick={onClaimDailyBonus}
+                    onClick={() => {
+                      fireStreakConfetti();
+                      onClaimDailyBonus();
+                    }}
                     className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-game font-black text-xs uppercase tracking-wider flex items-center gap-2 hover:brightness-110 active:scale-95 transition shrink-0 shadow-lg shadow-amber-500/25 whitespace-nowrap"
                   >
                     <Gift className="w-4 h-4" />
@@ -943,6 +1287,67 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                       >
                         {tier.minStreak}d: +{tier.bonusPercent}%
                       </span>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Unique Login Streak Milestones */}
+              <div className="space-y-2 pt-1">
+                <div className="text-xs font-cyber font-bold uppercase tracking-wider text-amber-300">
+                  Unique Login Streak Milestones · Passive Vault Boosts
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                  {LOGIN_STREAK_MILESTONES.map((ms) => {
+                    const reached = dailyState.loginStreak >= ms.days;
+                    const claimed = claimedStreakMilestones.has(ms.days);
+                    return (
+                      <div
+                        key={ms.days}
+                        className={`rounded-xl border p-2.5 flex flex-col justify-between gap-2 ${
+                          claimed
+                            ? 'bg-emerald-950/35 border-emerald-700/50'
+                            : reached
+                            ? 'bg-amber-950/55 border-amber-400/80'
+                            : 'bg-slate-950/75 border-slate-800'
+                        }`}
+                      >
+                        <div>
+                          <div className="flex items-center justify-between text-[10px] font-cyber font-bold">
+                            <span className="text-amber-300 tabular-nums">Day {ms.days}</span>
+                            <span className="text-cyan-300 tabular-nums">+{ms.passiveBonusPct}% Vault</span>
+                          </div>
+                          <div className="font-game font-bold text-xs text-white mt-0.5">
+                            {ms.title}
+                          </div>
+                          <div className="text-[10px] font-cyber text-slate-300 tabular-nums mt-0.5">
+                            +{ms.rewardCoins}c · +{ms.rewardCrystals}g
+                            {ms.rewardSpins ? ` · +${ms.rewardSpins} Spin` : ''}
+                          </div>
+                        </div>
+
+                        {claimed ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-cyber font-bold text-emerald-400">
+                            <CheckCircle2 className="w-3 h-3" />
+                            Claimed
+                          </span>
+                        ) : reached && onClaimStreakMilestone ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              fireStreakConfetti();
+                              onClaimStreakMilestone(ms.days);
+                            }}
+                            className="w-full py-1.5 rounded-lg bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 font-game font-black text-[10px] uppercase tracking-wider hover:brightness-110 active:scale-95 transition whitespace-nowrap"
+                          >
+                            Claim Milestone
+                          </button>
+                        ) : (
+                          <span className="text-[10px] font-cyber text-slate-500 tabular-nums">
+                            {dailyState.loginStreak}/{ms.days} Days
+                          </span>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
@@ -1080,12 +1485,19 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h3 className="font-game font-bold text-lg text-pink-300 flex items-center gap-2">
-                    <Crown className="w-5 h-5 text-amber-400" />
-                    Weekly Bounties · Exclusive Skins
-                  </h3>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-game font-bold text-lg text-pink-300 flex items-center gap-2">
+                      <Crown className="w-5 h-5 text-amber-400" />
+                      Weekly Seasonal Bounties
+                    </h3>
+                    {weeklyBounties[0]?.seasonName && (
+                      <span className="px-2 py-0.5 rounded-lg bg-purple-950/85 border border-purple-400/55 text-[10px] font-cyber font-bold text-purple-200 uppercase">
+                        {weeklyBounties[0].seasonName}
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs font-cyber text-slate-400">
-                    Multi-session challenges rewarding rare non-purchasable warrior armor suits.
+                    Rotating weekly seasonal challenges rewarding rare non-purchasable warrior armor suits.
                   </p>
                 </div>
                 <span className="text-xs font-cyber text-purple-300 tabular-nums">
@@ -1104,121 +1516,172 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                 ))}
               </div>
             </div>
+          </>
+        )}
 
-            {/* Completed Mission History */}
-            <div className="space-y-3 pt-2">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h3 className="font-game font-bold text-lg text-emerald-300 flex items-center gap-2">
-                    <History className="w-5 h-5 text-emerald-400" />
-                    Completed Mission History
-                  </h3>
-                  <p className="text-xs font-cyber text-slate-400">
-                    Track past completed missions and claim any unclaimed performance rewards.
-                  </p>
+        {activeTab === 'archive' && (
+          <div className="space-y-5">
+            {/* Archive Summary Stat Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="rounded-2xl border border-emerald-500/35 bg-slate-900/80 p-3.5">
+                <div className="text-[10px] font-cyber uppercase tracking-wider text-slate-400">
+                  Missions Completed
                 </div>
-                <div className="flex items-center gap-3 text-xs font-cyber tabular-nums text-slate-300">
-                  <span>{missionHistory.length} Completed</span>
-                  <span className="text-slate-600">·</span>
-                  <span className="text-amber-300">{totalHistoryCoins.toLocaleString()}c Earned</span>
-                  {unclaimedHistoryCount > 0 && (
-                    <>
-                      <span className="text-slate-600">·</span>
-                      <span className="text-emerald-300 font-bold">
-                        {unclaimedHistoryCount} Unclaimed
-                      </span>
-                    </>
-                  )}
+                <div className="font-game font-black text-2xl text-emerald-300 tabular-nums mt-0.5">
+                  {missionHistory.length}
                 </div>
               </div>
-
-              {missionHistory.length === 0 ? (
-                <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5 text-center text-xs font-cyber text-slate-400">
-                  Complete any daily, mini, or weekly mission to record it in your visual history log.
+              <div className="rounded-2xl border border-cyan-500/35 bg-slate-900/80 p-3.5">
+                <div className="text-[10px] font-cyber uppercase tracking-wider text-slate-400">
+                  Active Days Logged
                 </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {missionHistory.map((entry) => {
-                    const sourceLabel =
-                      entry.source === 'weekly'
-                        ? 'Weekly Bounty'
-                        : entry.source === 'mini'
-                        ? 'Mini-Mission'
-                        : 'Daily Mission';
-                    const canClaimPast = !entry.claimed && entry.progress >= entry.target;
+                <div className="font-game font-black text-2xl text-cyan-300 tabular-nums mt-0.5">
+                  {uniqueArchiveDays}
+                </div>
+              </div>
+              <div className="rounded-2xl border border-amber-500/35 bg-slate-900/80 p-3.5">
+                <div className="text-[10px] font-cyber uppercase tracking-wider text-slate-400">
+                  Archive Coins Claimed
+                </div>
+                <div className="font-game font-black text-2xl text-amber-300 tabular-nums mt-0.5">
+                  {totalHistoryCoins.toLocaleString()}
+                </div>
+              </div>
+              <div className="rounded-2xl border border-purple-500/35 bg-slate-900/80 p-3.5">
+                <div className="text-[10px] font-cyber uppercase tracking-wider text-slate-400">
+                  Crystals Claimed
+                </div>
+                <div className="font-game font-black text-2xl text-purple-300 tabular-nums mt-0.5">
+                  {totalHistoryCrystals.toLocaleString()}
+                </div>
+              </div>
+            </div>
 
-                    return (
-                      <div
-                        key={entry.id}
-                        className={`rounded-2xl border p-4 flex flex-col justify-between gap-3 ${
-                          canClaimPast
-                            ? 'bg-slate-900 border-amber-400/75 shadow-lg shadow-amber-950/25'
-                            : 'bg-slate-900/60 border-emerald-800/45'
-                        }`}
-                      >
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-cyber text-slate-400 tabular-nums">
-                              {entry.dateKey} · {sourceLabel}
-                            </span>
-                            <span
-                              className={`text-[11px] font-cyber font-bold tabular-nums ${
-                                canClaimPast ? 'text-amber-300' : 'text-emerald-400'
-                              }`}
-                            >
-                              {entry.progress.toLocaleString()} / {entry.target.toLocaleString()}
-                            </span>
-                          </div>
+            {/* Header + Category Filters */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="font-game font-bold text-lg text-emerald-300 flex items-center gap-2">
+                  <History className="w-5 h-5 text-emerald-400" />
+                  Completed Quest Archive
+                </h3>
+                <p className="text-xs font-cyber text-slate-400">
+                  Chronological log of completed daily quests, mini-missions, and bounties.
+                </p>
+              </div>
 
-                          <h4 className="font-game font-bold text-sm text-white">{entry.title}</h4>
-                          <p className="text-xs font-cyber text-slate-400">{entry.description}</p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'daily', label: 'Daily' },
+                    { id: 'mini', label: 'Mini' },
+                    { id: 'weekly', label: 'Weekly' },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setArchiveFilter(item.id)}
+                    className={`px-3 py-1.5 rounded-lg font-cyber font-bold text-xs uppercase tracking-wider transition whitespace-nowrap ${
+                      archiveFilter === item.id
+                        ? 'bg-emerald-400 text-slate-950'
+                        : 'bg-slate-900 text-slate-300 hover:text-white border border-slate-800'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-                          <div className="w-full h-1.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
-                            <div
-                              style={{ width: '100%' }}
-                              className={`h-full rounded-full ${
-                                canClaimPast
-                                  ? 'bg-gradient-to-r from-amber-400 to-orange-400'
-                                  : 'bg-gradient-to-r from-emerald-500 to-cyan-400'
-                              }`}
-                            />
-                          </div>
+            {filteredHistory.length === 0 ? (
+              <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-6 text-center text-xs font-cyber text-slate-400">
+                {missionHistory.length === 0
+                  ? 'Complete any daily, mini, or weekly mission to record it in your quest archive.'
+                  : 'No completed missions match this category filter yet.'}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {filteredHistory.map((entry) => {
+                  const sourceLabel =
+                    entry.source === 'weekly'
+                      ? 'Weekly Bounty'
+                      : entry.source === 'mini'
+                      ? 'Mini-Mission'
+                      : 'Daily Mission';
+                  const canClaimPast = !entry.claimed && entry.progress >= entry.target;
+
+                  return (
+                    <div
+                      key={entry.id}
+                      className={`rounded-2xl border p-4 flex flex-col justify-between gap-3 ${
+                        canClaimPast
+                          ? 'bg-slate-900 border-amber-400/75 shadow-lg shadow-amber-950/25'
+                          : 'bg-slate-900/60 border-emerald-800/45'
+                      }`}
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-cyber text-slate-400 tabular-nums">
+                            {entry.dateKey} · {sourceLabel}
+                          </span>
+                          <span
+                            className={`text-[11px] font-cyber font-bold tabular-nums ${
+                              canClaimPast ? 'text-amber-300' : 'text-emerald-400'
+                            }`}
+                          >
+                            {entry.progress.toLocaleString()} / {entry.target.toLocaleString()}
+                          </span>
                         </div>
 
-                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/70">
-                          <div className="flex items-center gap-3 text-xs font-cyber font-bold tabular-nums">
-                            <span className="flex items-center gap-1 text-amber-300">
-                              <Coins className="w-3.5 h-3.5" />
-                              +{entry.rewardCoins}
-                            </span>
-                            <span className="flex items-center gap-1 text-cyan-300">
-                              <Gem className="w-3.5 h-3.5" />
-                              +{entry.rewardCrystals}
-                            </span>
-                          </div>
+                        <h4 className="font-game font-bold text-sm text-white">{entry.title}</h4>
+                        <p className="text-xs font-cyber text-slate-400">{entry.description}</p>
 
-                          {canClaimPast ? (
-                            <button
-                              type="button"
-                              onClick={() => onClaimChallengeReward(entry.id)}
-                              className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-game font-black text-[11px] uppercase tracking-wider hover:brightness-110 active:scale-95 transition whitespace-nowrap"
-                            >
-                              Claim Past Reward
-                            </button>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-cyber font-bold text-emerald-400">
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              Reward Claimed
-                            </span>
-                          )}
+                        <div className="w-full h-1.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+                          <div
+                            style={{ width: '100%' }}
+                            className={`h-full rounded-full ${
+                              canClaimPast
+                                ? 'bg-gradient-to-r from-amber-400 to-orange-400'
+                                : 'bg-gradient-to-r from-emerald-500 to-cyan-400'
+                            }`}
+                          />
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </>
+
+                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/70">
+                        <div className="flex items-center gap-3 text-xs font-cyber font-bold tabular-nums">
+                          <span className="flex items-center gap-1 text-amber-300">
+                            <Coins className="w-3.5 h-3.5" />
+                            +{entry.rewardCoins}
+                          </span>
+                          <span className="flex items-center gap-1 text-cyan-300">
+                            <Gem className="w-3.5 h-3.5" />
+                            +{entry.rewardCrystals}
+                          </span>
+                        </div>
+
+                        {canClaimPast ? (
+                          <button
+                            type="button"
+                            onClick={() => onClaimChallengeReward(entry.id)}
+                            className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-game font-black text-[11px] uppercase tracking-wider hover:brightness-110 active:scale-95 transition whitespace-nowrap"
+                          >
+                            Claim Past Reward
+                          </button>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-cyber font-bold text-emerald-400">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            Reward Claimed
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         )}
       </div>
     </div>

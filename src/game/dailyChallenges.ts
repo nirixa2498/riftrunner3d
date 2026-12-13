@@ -11,7 +11,9 @@ import {
   DailyCheckpointState,
   DailyMissionHistoryEntry,
   DailyQuestMilestoneState,
+  LoginStreakMilestone,
   PlayerStats,
+  PreRunBoosterId,
   WeeklyBounty,
 } from '../types/game';
 import { VANITY_AURAS } from './levels';
@@ -214,6 +216,7 @@ interface ChallengeTemplate {
   target: number;
   rewardCoins: number;
   rewardCrystals: number;
+  rewardBoosterId?: PreRunBoosterId;
   singleRun?: boolean;
 }
 
@@ -228,13 +231,22 @@ const CHALLENGE_POOL_COINS: ChallengeTemplate[] = [
     rewardCrystals: 8,
   },
   {
+    id: 'coins_150',
+    title: 'Sky Bounty Gatherer',
+    description: 'Collect 150 sky coins across runs today',
+    metric: 'coins',
+    target: 150,
+    rewardCoins: 125,
+    rewardCrystals: 12,
+  },
+  {
     id: 'coins_300',
     title: 'Sky Treasure Sweep',
     description: 'Collect 300 coins across runs today',
     metric: 'coins',
     target: 300,
-    rewardCoins: 140,
-    rewardCrystals: 10,
+    rewardCoins: 160,
+    rewardCrystals: 14,
   },
   {
     id: 'coins_500',
@@ -242,8 +254,9 @@ const CHALLENGE_POOL_COINS: ChallengeTemplate[] = [
     description: 'Collect 500 coins across runs today',
     metric: 'coins',
     target: 500,
-    rewardCoins: 180,
-    rewardCrystals: 14,
+    rewardCoins: 220,
+    rewardCrystals: 20,
+    rewardBoosterId: 'magnet',
   },
 ];
 
@@ -258,6 +271,16 @@ const CHALLENGE_POOL_DISTANCE: ChallengeTemplate[] = [
     rewardCrystals: 10,
   },
   {
+    id: 'dist_1500',
+    title: 'Sky Bridge Sprint: 1,500m',
+    description: 'Sprint 1,500m across sky islands today',
+    metric: 'distance',
+    target: 1500,
+    rewardCoins: 155,
+    rewardCrystals: 14,
+    rewardBoosterId: 'shield',
+  },
+  {
     id: 'dist_2000',
     title: 'Distance Reached: 2,000m',
     description: 'Travel 2,000m in total distance today',
@@ -265,6 +288,16 @@ const CHALLENGE_POOL_DISTANCE: ChallengeTemplate[] = [
     target: 2000,
     rewardCoins: 180,
     rewardCrystals: 15,
+  },
+  {
+    id: 'dist_3500',
+    title: 'Cloud Horizon Marathon',
+    description: 'Cover 3,500m cumulative distance across sky worlds today',
+    metric: 'distance',
+    target: 3500,
+    rewardCoins: 260,
+    rewardCrystals: 24,
+    rewardBoosterId: 'multiplier',
   },
 ];
 
@@ -277,6 +310,7 @@ const CHALLENGE_POOL_SKILLS: ChallengeTemplate[] = [
     target: 10,
     rewardCoins: 130,
     rewardCrystals: 14,
+    rewardBoosterId: 'shield',
   },
   {
     id: 'slides_5',
@@ -288,6 +322,26 @@ const CHALLENGE_POOL_SKILLS: ChallengeTemplate[] = [
     rewardCrystals: 12,
   },
   {
+    id: 'jumps_18',
+    title: 'Sky Leap Acrobat',
+    description: 'Execute 18 Rift Jumps across runs today',
+    metric: 'jumps',
+    target: 18,
+    rewardCoins: 120,
+    rewardCrystals: 13,
+    rewardBoosterId: 'magnet',
+  },
+  {
+    id: 'dashes_6',
+    title: 'Rift Dash Ignition',
+    description: 'Trigger 6 supersonic Rift Dashes during gameplay today',
+    metric: 'dashes',
+    target: 6,
+    rewardCoins: 140,
+    rewardCrystals: 15,
+    rewardBoosterId: 'shield',
+  },
+  {
     id: 'combo_12',
     title: 'Unbroken Flow',
     description: 'Reach a 12+ Combo Chain in a single run',
@@ -295,6 +349,65 @@ const CHALLENGE_POOL_SKILLS: ChallengeTemplate[] = [
     target: 12,
     rewardCoins: 160,
     rewardCrystals: 14,
+    singleRun: true,
+  },
+  {
+    id: 'crystals_20',
+    title: 'Aether Crystal Hunt',
+    description: 'Harvest 20 glowing Rift Crystals across runs today',
+    metric: 'crystals',
+    target: 20,
+    rewardCoins: 150,
+    rewardCrystals: 18,
+    rewardBoosterId: 'magnet',
+  },
+  {
+    id: 'crystals_35',
+    title: 'Prismatic Crystal Surge',
+    description: 'Collect 35 Rift Crystals across runs today',
+    metric: 'crystals',
+    target: 35,
+    rewardCoins: 210,
+    rewardCrystals: 24,
+    rewardBoosterId: 'multiplier',
+  },
+  {
+    id: 'obstacles_25',
+    title: 'Rift Vanguard Blitz',
+    description: 'Shatter or clear 25 obstacles across runs today',
+    metric: 'obstacles_cleared',
+    target: 25,
+    rewardCoins: 210,
+    rewardCrystals: 22,
+  },
+  {
+    id: 'dashes_12',
+    title: 'Supersonic Overdrive',
+    description: 'Perform 12 Rift Dashes across runs today',
+    metric: 'dashes',
+    target: 12,
+    rewardCoins: 200,
+    rewardCrystals: 20,
+    rewardBoosterId: 'multiplier',
+  },
+  {
+    id: 'jumps_35',
+    title: 'Stratosphere Vaults',
+    description: 'Perform 35 Rift Jumps and double jumps today',
+    metric: 'jumps',
+    target: 35,
+    rewardCoins: 175,
+    rewardCrystals: 18,
+  },
+  {
+    id: 'combo_25',
+    title: 'Hyperdrive Surge',
+    description: 'Hit a 25x Neon Hyperdrive combo chain in one run',
+    metric: 'max_combo',
+    target: 25,
+    rewardCoins: 250,
+    rewardCrystals: 26,
+    rewardBoosterId: 'multiplier',
     singleRun: true,
   },
 ];
@@ -385,48 +498,204 @@ function hashDateKey(dateKey: string): number {
   return hash;
 }
 
+export interface SeasonalThemeSpec {
+  seasonName: string;
+  seasonBadge: string;
+  bounties: Array<{
+    key: string;
+    title: string;
+    description: string;
+    metric: DailyChallenge['metric'];
+    target: number;
+    rewardArmorId: string;
+    rewardArmorName: string;
+    rewardCoins: number;
+    rewardCrystals: number;
+  }>;
+}
+
+const SEASONAL_BOUNTY_ROTATIONS: SeasonalThemeSpec[] = [
+  {
+    seasonName: 'Solar Equinox Season',
+    seasonBadge: 'Solar Season',
+    bounties: [
+      {
+        key: 'solar_obstacles',
+        title: 'Solar Vanguard: Shatter 60 Obstacles',
+        description: 'Destroy or clear 60 obstacles this week to unlock Celestial Valkyrie armor.',
+        metric: 'obstacles_cleared',
+        target: 60,
+        rewardArmorId: 'armor_celestial_valkyrie',
+        rewardArmorName: 'Celestial Valkyrie',
+        rewardCoins: 450,
+        rewardCrystals: 40,
+      },
+      {
+        key: 'solar_distance',
+        title: 'Equinox Voyager: 5,000m Distance',
+        description: 'Run 5,000m cumulative distance this week to unlock Obsidian Sovereign armor.',
+        metric: 'distance',
+        target: 5000,
+        rewardArmorId: 'armor_obsidian_sovereign',
+        rewardArmorName: 'Obsidian Sovereign',
+        rewardCoins: 600,
+        rewardCrystals: 55,
+      },
+      {
+        key: 'solar_coins',
+        title: 'Sunfire Vault: Collect 450 Coins',
+        description: 'Collect 450 sky coins this week to unlock Aether Seraph armor.',
+        metric: 'coins',
+        target: 450,
+        rewardArmorId: 'armor_aether_seraph',
+        rewardArmorName: 'Aether Seraph',
+        rewardCoins: 400,
+        rewardCrystals: 35,
+      },
+    ],
+  },
+  {
+    seasonName: 'Cyber Monsoon Season',
+    seasonBadge: 'Cyber Season',
+    bounties: [
+      {
+        key: 'cyber_dashes',
+        title: 'Hyper-Volt Blitz: 35 Rift Dashes',
+        description: 'Perform 35 Rift Dashes this week to unlock Aether Seraph armor.',
+        metric: 'dashes',
+        target: 35,
+        rewardArmorId: 'armor_aether_seraph',
+        rewardArmorName: 'Aether Seraph',
+        rewardCoins: 480,
+        rewardCrystals: 45,
+      },
+      {
+        key: 'cyber_crystals',
+        title: 'Prism Surge: Harvest 90 Crystals',
+        description: 'Collect 90 Rift Crystals across runs this week to unlock Celestial Valkyrie armor.',
+        metric: 'crystals',
+        target: 90,
+        rewardArmorId: 'armor_celestial_valkyrie',
+        rewardArmorName: 'Celestial Valkyrie',
+        rewardCoins: 550,
+        rewardCrystals: 50,
+      },
+      {
+        key: 'cyber_obstacles',
+        title: 'Neon Breaker: Clear 75 Obstacles',
+        description: 'Clear 75 obstacles this week to unlock Obsidian Sovereign armor.',
+        metric: 'obstacles_cleared',
+        target: 75,
+        rewardArmorId: 'armor_obsidian_sovereign',
+        rewardArmorName: 'Obsidian Sovereign',
+        rewardCoins: 620,
+        rewardCrystals: 55,
+      },
+    ],
+  },
+  {
+    seasonName: 'Astral Zenith Season',
+    seasonBadge: 'Astral Season',
+    bounties: [
+      {
+        key: 'astral_jumps',
+        title: 'Starfall Acrobat: 120 Rift Jumps',
+        description: 'Execute 120 Rift Jumps this week to unlock Celestial Valkyrie armor.',
+        metric: 'jumps',
+        target: 120,
+        rewardArmorId: 'armor_celestial_valkyrie',
+        rewardArmorName: 'Celestial Valkyrie',
+        rewardCoins: 460,
+        rewardCrystals: 42,
+      },
+      {
+        key: 'astral_distance',
+        title: 'Zenith Horizon: 6,000m Run',
+        description: 'Travel 6,000m across floating worlds this week to unlock Obsidian Sovereign armor.',
+        metric: 'distance',
+        target: 6000,
+        rewardArmorId: 'armor_obsidian_sovereign',
+        rewardArmorName: 'Obsidian Sovereign',
+        rewardCoins: 650,
+        rewardCrystals: 60,
+      },
+      {
+        key: 'astral_crystals',
+        title: 'Aether Sovereign: 75 Crystals',
+        description: 'Collect 75 crystals this week to unlock Aether Seraph armor.',
+        metric: 'crystals',
+        target: 75,
+        rewardArmorId: 'armor_aether_seraph',
+        rewardArmorName: 'Aether Seraph',
+        rewardCoins: 440,
+        rewardCrystals: 40,
+      },
+    ],
+  },
+  {
+    seasonName: 'Crimson Forge Season',
+    seasonBadge: 'Crimson Season',
+    bounties: [
+      {
+        key: 'crimson_slides',
+        title: 'Shadow Tactician: 40 Tactical Slides',
+        description: 'Execute 40 low tactical slides this week to unlock Obsidian Sovereign armor.',
+        metric: 'slides',
+        target: 40,
+        rewardArmorId: 'armor_obsidian_sovereign',
+        rewardArmorName: 'Obsidian Sovereign',
+        rewardCoins: 500,
+        rewardCrystals: 46,
+      },
+      {
+        key: 'crimson_coins',
+        title: 'Forge Treasury: 600 Coins',
+        description: 'Collect 600 coins across runs this week to unlock Aether Seraph armor.',
+        metric: 'coins',
+        target: 600,
+        rewardArmorId: 'armor_aether_seraph',
+        rewardArmorName: 'Aether Seraph',
+        rewardCoins: 520,
+        rewardCrystals: 48,
+      },
+      {
+        key: 'crimson_dashes',
+        title: 'Overdrive Crusher: 40 Rift Dashes',
+        description: 'Perform 40 Rift Dashes this week to unlock Celestial Valkyrie armor.',
+        metric: 'dashes',
+        target: 40,
+        rewardArmorId: 'armor_celestial_valkyrie',
+        rewardArmorName: 'Celestial Valkyrie',
+        rewardCoins: 580,
+        rewardCrystals: 52,
+      },
+    ],
+  },
+];
+
+export function getSeasonalRotationForWeek(weekKey: string): SeasonalThemeSpec {
+  const seed = hashDateKey(weekKey);
+  return SEASONAL_BOUNTY_ROTATIONS[seed % SEASONAL_BOUNTY_ROTATIONS.length];
+}
+
 export function generateWeeklyBounties(weekKey: string): WeeklyBounty[] {
-  return [
-    {
-      id: `${weekKey}_weekly_obstacles`,
-      title: 'Sky Vanguard: Shatter 60 Obstacles',
-      description: 'Destroy or clear 60 obstacles across multiple runs this week to unlock Celestial Valkyrie armor.',
-      metric: 'obstacles_cleared',
-      target: 60,
-      progress: 0,
-      rewardArmorId: 'armor_celestial_valkyrie',
-      rewardArmorName: 'Celestial Valkyrie',
-      rewardCoins: 450,
-      rewardCrystals: 40,
-      claimed: false,
-    },
-    {
-      id: `${weekKey}_weekly_distance`,
-      title: 'Voyager Bounty: 5,000m Distance Reached',
-      description: 'Run 5,000m cumulative distance this week to unlock Obsidian Sovereign armor.',
-      metric: 'distance',
-      target: 5000,
-      progress: 0,
-      rewardArmorId: 'armor_obsidian_sovereign',
-      rewardArmorName: 'Obsidian Sovereign',
-      rewardCoins: 600,
-      rewardCrystals: 55,
-      claimed: false,
-    },
-    {
-      id: `${weekKey}_weekly_coins`,
-      title: 'Aether Vault: Collect 450 Coins',
-      description: 'Collect 450 sky coins across runs this week to unlock Aether Seraph armor.',
-      metric: 'coins',
-      target: 450,
-      progress: 0,
-      rewardArmorId: 'armor_aether_seraph',
-      rewardArmorName: 'Aether Seraph',
-      rewardCoins: 400,
-      rewardCrystals: 35,
-      claimed: false,
-    },
-  ];
+  const season = getSeasonalRotationForWeek(weekKey);
+  return season.bounties.map((item) => ({
+    id: `${weekKey}_${item.key}`,
+    title: item.title,
+    description: item.description,
+    metric: item.metric,
+    target: item.target,
+    progress: 0,
+    rewardArmorId: item.rewardArmorId,
+    rewardArmorName: item.rewardArmorName,
+    rewardCoins: item.rewardCoins,
+    rewardCrystals: item.rewardCrystals,
+    claimed: false,
+    seasonName: season.seasonName,
+    seasonBadge: season.seasonBadge,
+    isSeasonal: true,
+  }));
 }
 
 export function generateDailyChallengesForDate(dateKey: string): DailyChallenge[] {
@@ -434,15 +703,17 @@ export function generateDailyChallengesForDate(dateKey: string): DailyChallenge[
 
   const coinTemplate = CHALLENGE_POOL_COINS[seed % CHALLENGE_POOL_COINS.length];
   const distTemplate = CHALLENGE_POOL_DISTANCE[(seed >> 1) % CHALLENGE_POOL_DISTANCE.length];
-  const skillTemplate = CHALLENGE_POOL_SKILLS[(seed >> 2) % CHALLENGE_POOL_SKILLS.length];
+  const skillIdx = (seed >> 2) % CHALLENGE_POOL_SKILLS.length;
+  const skillTemplate = CHALLENGE_POOL_SKILLS[skillIdx];
 
-  // Always include an explicit slide or obstacle mission alongside coins/distance
-  const slideFallback: ChallengeTemplate =
-    skillTemplate.id === 'slides_5'
-      ? CHALLENGE_POOL_SKILLS[0]
-      : CHALLENGE_POOL_SKILLS[1];
+  // Rotate a distinct 4th bounty quest alongside coins, distance, and primary skill
+  let bonusIdx = (seed >> 3) % CHALLENGE_POOL_SKILLS.length;
+  if (bonusIdx === skillIdx) {
+    bonusIdx = (skillIdx + 1) % CHALLENGE_POOL_SKILLS.length;
+  }
+  const bonusTemplate = CHALLENGE_POOL_SKILLS[bonusIdx];
 
-  return [coinTemplate, distTemplate, skillTemplate, slideFallback].map((tpl) => ({
+  return [coinTemplate, distTemplate, skillTemplate, bonusTemplate].map((tpl) => ({
     ...tpl,
     id: `${dateKey}_${tpl.id}`,
     progress: 0,
@@ -496,7 +767,7 @@ export function generateProceduralMiniMissions(seedInput?: number): DailyChallen
   });
 }
 
-const MAX_MISSION_HISTORY = 24;
+const MAX_MISSION_HISTORY = 60;
 
 function toHistoryEntry(
   ch: DailyChallenge,
@@ -703,6 +974,14 @@ export function syncDailyStateWithToday(existing?: DailyChallengesState): DailyC
       dailyCheckpoint: createDailyCheckpointForDate(today, now),
       dailyQuestMilestones: createDailyQuestMilestones(today),
       achievements: syncAchievementsList(existing?.achievements),
+      dailyQuestRerollDateKey: today,
+      dailyQuestRerollUsed: false,
+      dailyQuestCurrencyRerollDateKey: today,
+      dailyQuestCurrencyRerollUsed: false,
+      dailyInstantCrystalsDateKey: today,
+      dailyInstantCrystalsClaimed: false,
+      dailyInstantBoosterDateKey: today,
+      dailyInstantBoosterClaimed: false,
     };
     return baseState;
   }
@@ -748,6 +1027,26 @@ export function syncDailyStateWithToday(existing?: DailyChallengesState): DailyC
       dailyCheckpoint: syncedCheckpoint,
       dailyQuestMilestones: syncedMilestones,
       achievements: syncedAchievements,
+      dailyQuestRerollDateKey: today,
+      dailyQuestRerollUsed:
+        existing.dailyQuestRerollDateKey === today
+          ? Boolean(existing.dailyQuestRerollUsed)
+          : false,
+      dailyQuestCurrencyRerollDateKey: today,
+      dailyQuestCurrencyRerollUsed:
+        existing.dailyQuestCurrencyRerollDateKey === today
+          ? Boolean(existing.dailyQuestCurrencyRerollUsed)
+          : false,
+      dailyInstantCrystalsDateKey: today,
+      dailyInstantCrystalsClaimed:
+        existing.dailyInstantCrystalsDateKey === today
+          ? Boolean(existing.dailyInstantCrystalsClaimed)
+          : false,
+      dailyInstantBoosterDateKey: today,
+      dailyInstantBoosterClaimed:
+        existing.dailyInstantBoosterDateKey === today
+          ? Boolean(existing.dailyInstantBoosterClaimed)
+          : false,
       ...unlocks,
     };
   }
@@ -778,6 +1077,14 @@ export function syncDailyStateWithToday(existing?: DailyChallengesState): DailyC
     dailyCheckpoint: createDailyCheckpointForDate(today, now),
     dailyQuestMilestones: createDailyQuestMilestones(today),
     achievements: syncedAchievements,
+    dailyQuestRerollDateKey: today,
+    dailyQuestRerollUsed: false,
+    dailyQuestCurrencyRerollDateKey: today,
+    dailyQuestCurrencyRerollUsed: false,
+    dailyInstantCrystalsDateKey: today,
+    dailyInstantCrystalsClaimed: false,
+    dailyInstantBoosterDateKey: today,
+    dailyInstantBoosterClaimed: false,
   };
   const unlocks = syncStreakUnlocks(nextBase);
 
@@ -804,6 +1111,10 @@ export function getLiveMetricValue(
       return stats.maxCombo;
     case 'slides':
       return stats.slidesCount || 0;
+    case 'jumps':
+      return stats.jumpsCount || 0;
+    case 'dashes':
+      return stats.dashesCount || 0;
     default:
       return 0;
   }
@@ -938,10 +1249,223 @@ export function rerollProceduralMiniMissions(
   };
 }
 
+export const DAILY_CURRENCY_REROLL_COSTS = {
+  coins: 60,
+  crystals: 8,
+} as const;
+
+export const DAILY_INSTANT_CRYSTALS_AMOUNT = 10;
+
+export function hasFreeDailyQuestRerollToken(state: DailyChallengesState): boolean {
+  const synced = syncDailyStateWithToday(state);
+  return !(
+    synced.dailyQuestRerollDateKey === synced.currentDateKey && synced.dailyQuestRerollUsed
+  );
+}
+
+export function hasCurrencyDailyQuestReroll(state: DailyChallengesState): boolean {
+  const synced = syncDailyStateWithToday(state);
+  return !(
+    synced.dailyQuestCurrencyRerollDateKey === synced.currentDateKey &&
+    synced.dailyQuestCurrencyRerollUsed
+  );
+}
+
+function buildReplacementChallenge(
+  synced: DailyChallengesState,
+  targetIdx: number,
+  targetTitle: string,
+  excludedTitles: Set<string>,
+  seedSalt: number
+): DailyChallenge | null {
+  const allTemplates = [
+    ...CHALLENGE_POOL_COINS,
+    ...CHALLENGE_POOL_DISTANCE,
+    ...CHALLENGE_POOL_SKILLS,
+  ];
+  const candidates = allTemplates.filter(
+    (tpl) => !excludedTitles.has(tpl.title) && tpl.title !== targetTitle
+  );
+  const pool =
+    candidates.length > 0 ? candidates : allTemplates.filter((t) => t.title !== targetTitle);
+  if (pool.length === 0) return null;
+
+  const rng = (Date.now() ^ Math.imul(targetIdx + 1 + seedSalt, 2654435761)) >>> 0;
+  const chosen = pool[rng % pool.length];
+  return {
+    ...chosen,
+    id: `${synced.currentDateKey}_${chosen.id}_rr_${rng.toString(36)}`,
+    progress: 0,
+    claimed: false,
+    singleRun: Boolean(chosen.singleRun || chosen.metric === 'max_combo'),
+    isMiniMission: false,
+  };
+}
+
+export function rerollDailyQuestInState(
+  state: DailyChallengesState,
+  challengeId: string
+): DailyChallengesState | null {
+  const synced = syncDailyStateWithToday(state);
+  if (!hasFreeDailyQuestRerollToken(synced)) {
+    return null;
+  }
+
+  const targetIdx = synced.challenges.findIndex((c) => c.id === challengeId);
+  if (targetIdx < 0) return null;
+
+  const target = synced.challenges[targetIdx];
+  if (target.claimed || target.progress >= target.target) {
+    return null;
+  }
+
+  const activeTitles = new Set(synced.challenges.map((c) => c.title));
+  const replacement = buildReplacementChallenge(synced, targetIdx, target.title, activeTitles, 11);
+  if (!replacement) return null;
+
+  const nextChallenges = synced.challenges.map((ch, idx) =>
+    idx === targetIdx ? replacement : ch
+  );
+
+  return {
+    ...synced,
+    challenges: nextChallenges,
+    dailyQuestRerollDateKey: synced.currentDateKey,
+    dailyQuestRerollUsed: true,
+  };
+}
+
+export function rerollDailyQuestWithCurrency(
+  state: DailyChallengesState,
+  challengeId: string,
+  currency: 'coins' | 'crystals'
+): {
+  nextState: DailyChallengesState;
+  costCoins: number;
+  costCrystals: number;
+} | null {
+  const synced = syncDailyStateWithToday(state);
+  if (!hasCurrencyDailyQuestReroll(synced)) {
+    return null;
+  }
+
+  const targetIdx = synced.challenges.findIndex((c) => c.id === challengeId);
+  if (targetIdx < 0) return null;
+
+  const target = synced.challenges[targetIdx];
+  if (target.claimed || target.progress >= target.target) {
+    return null;
+  }
+
+  const activeTitles = new Set(synced.challenges.map((c) => c.title));
+  const replacement = buildReplacementChallenge(synced, targetIdx, target.title, activeTitles, 29);
+  if (!replacement) return null;
+
+  const nextChallenges = synced.challenges.map((ch, idx) =>
+    idx === targetIdx ? replacement : ch
+  );
+
+  return {
+    nextState: {
+      ...synced,
+      challenges: nextChallenges,
+      dailyQuestCurrencyRerollDateKey: synced.currentDateKey,
+      dailyQuestCurrencyRerollUsed: true,
+    },
+    costCoins: currency === 'coins' ? DAILY_CURRENCY_REROLL_COSTS.coins : 0,
+    costCrystals: currency === 'crystals' ? DAILY_CURRENCY_REROLL_COSTS.crystals : 0,
+  };
+}
+
+export function refreshDailyQuestsViaAdInState(
+  state: DailyChallengesState
+): DailyChallengesState {
+  const synced = syncDailyStateWithToday(state);
+  const usedTitles = new Set(
+    synced.challenges.filter((c) => c.progress >= c.target || c.claimed).map((c) => c.title)
+  );
+
+  const nextChallenges = synced.challenges.map((ch, idx) => {
+    if (ch.claimed || ch.progress >= ch.target) {
+      return ch;
+    }
+    const replacement = buildReplacementChallenge(synced, idx, ch.title, usedTitles, 47 + idx * 7);
+    if (!replacement) return ch;
+    usedTitles.add(replacement.title);
+    return replacement;
+  });
+
+  return {
+    ...synced,
+    challenges: nextChallenges,
+  };
+}
+
+export function getDailySupplyDropStatus(state: DailyChallengesState): {
+  crystalsReady: boolean;
+  crystalsAmount: number;
+  boosterReady: boolean;
+  boosterId: PreRunBoosterId;
+} {
+  const synced = syncDailyStateWithToday(state);
+  const boosterCycle: PreRunBoosterId[] = ['shield', 'magnet', 'multiplier'];
+  const boosterId = boosterCycle[hashDateKey(synced.currentDateKey) % boosterCycle.length];
+  return {
+    crystalsReady: !(
+      synced.dailyInstantCrystalsDateKey === synced.currentDateKey &&
+      synced.dailyInstantCrystalsClaimed
+    ),
+    crystalsAmount: DAILY_INSTANT_CRYSTALS_AMOUNT,
+    boosterReady: !(
+      synced.dailyInstantBoosterDateKey === synced.currentDateKey &&
+      synced.dailyInstantBoosterClaimed
+    ),
+    boosterId,
+  };
+}
+
+export function claimDailyInstantSupplyInState(
+  state: DailyChallengesState,
+  kind: 'crystals' | 'booster'
+): {
+  nextState: DailyChallengesState;
+  rewardCrystals: number;
+  rewardBoosterId?: PreRunBoosterId;
+} | null {
+  const synced = syncDailyStateWithToday(state);
+  const status = getDailySupplyDropStatus(synced);
+  if (kind === 'crystals') {
+    if (!status.crystalsReady) return null;
+    return {
+      nextState: {
+        ...synced,
+        dailyInstantCrystalsDateKey: synced.currentDateKey,
+        dailyInstantCrystalsClaimed: true,
+      },
+      rewardCrystals: status.crystalsAmount,
+    };
+  }
+  if (!status.boosterReady) return null;
+  return {
+    nextState: {
+      ...synced,
+      dailyInstantBoosterDateKey: synced.currentDateKey,
+      dailyInstantBoosterClaimed: true,
+    },
+    rewardCrystals: 0,
+    rewardBoosterId: status.boosterId,
+  };
+}
+
 export function claimMissionRewardInState(
   state: DailyChallengesState,
   challengeId: string
-): { nextState: DailyChallengesState; rewardCoins: number; rewardCrystals: number } | null {
+): {
+  nextState: DailyChallengesState;
+  rewardCoins: number;
+  rewardCrystals: number;
+  rewardBoosterId?: PreRunBoosterId;
+} | null {
   const synced = syncDailyStateWithToday(state);
   const historyList = synced.missionHistory || [];
 
@@ -986,6 +1510,7 @@ export function claimMissionRewardInState(
     },
     rewardCoins: rewardSource.rewardCoins,
     rewardCrystals: rewardSource.rewardCrystals,
+    rewardBoosterId: activeTarget?.rewardBoosterId,
   };
 }
 
@@ -1234,5 +1759,198 @@ export function getClaimableDailyCount(state: DailyChallengesState): number {
     if (h.progress >= h.target && !h.claimed) claimableIds.add(h.id);
   }
 
-  return loginCount + checkpointCount + milestoneChestCount + achievementCount + claimableIds.size;
+  let milestoneCount = 0;
+  const claimedMilestones = new Set(synced.claimedStreakMilestones || []);
+  for (const m of LOGIN_STREAK_MILESTONES) {
+    if (synced.loginStreak >= m.days && !claimedMilestones.has(m.days)) {
+      milestoneCount++;
+    }
+  }
+
+  const supplyStatus = getDailySupplyDropStatus(synced);
+  const supplyCount = (supplyStatus.crystalsReady ? 1 : 0) + (supplyStatus.boosterReady ? 1 : 0);
+
+  return (
+    loginCount +
+    checkpointCount +
+    milestoneChestCount +
+    achievementCount +
+    milestoneCount +
+    supplyCount +
+    claimableIds.size
+  );
 }
+
+export const LOGIN_STREAK_MILESTONES: LoginStreakMilestone[] = [
+  {
+    days: 1,
+    title: 'Sky Initiate',
+    badge: 'Spark Crest',
+    rewardCoins: 75,
+    rewardCrystals: 8,
+    passiveBonusPct: 10,
+  },
+  {
+    days: 3,
+    title: 'Rift Pathfinder',
+    badge: 'Ember Sigil',
+    rewardCoins: 180,
+    rewardCrystals: 18,
+    rewardSpins: 1,
+    passiveBonusPct: 25,
+  },
+  {
+    days: 7,
+    title: 'Solar Vanguard',
+    badge: 'Apex Halo',
+    rewardCoins: 420,
+    rewardCrystals: 40,
+    rewardSpins: 1,
+    passiveBonusPct: 50,
+  },
+  {
+    days: 14,
+    title: 'Chrono Sovereign',
+    badge: 'Astral Crown',
+    rewardCoins: 900,
+    rewardCrystals: 85,
+    rewardSpins: 2,
+    passiveBonusPct: 80,
+  },
+  {
+    days: 30,
+    title: 'Omega Mythic',
+    badge: 'Celestial Core',
+    rewardCoins: 2000,
+    rewardCrystals: 200,
+    rewardSpins: 5,
+    passiveBonusPct: 120,
+  },
+];
+
+export function claimStreakMilestoneInState(
+  state: DailyChallengesState,
+  milestoneDays: number
+): {
+  nextState: DailyChallengesState;
+  rewardCoins: number;
+  rewardCrystals: number;
+  rewardSpins: number;
+} | null {
+  const synced = syncDailyStateWithToday(state);
+  const milestone = LOGIN_STREAK_MILESTONES.find((m) => m.days === milestoneDays);
+  if (!milestone || synced.loginStreak < milestone.days) return null;
+  const claimed = synced.claimedStreakMilestones || [];
+  if (claimed.includes(milestone.days)) return null;
+
+  return {
+    nextState: {
+      ...synced,
+      claimedStreakMilestones: [...claimed, milestone.days].sort((a, b) => a - b),
+      unlockedBadges: Array.from(new Set([...(synced.unlockedBadges || []), milestone.badge])),
+    },
+    rewardCoins: milestone.rewardCoins,
+    rewardCrystals: milestone.rewardCrystals,
+    rewardSpins: milestone.rewardSpins || 0,
+  };
+}
+
+export interface PassiveCoinBonusInfo {
+  coinsPerMinute: number;
+  streakBoostPct: number;
+  pendingCoins: number;
+  maxVaultCoins: number;
+  fillPercent: number;
+}
+
+export function getPassiveCoinBonusInfo(
+  lastPassiveClaimAt: number | undefined,
+  loginStreak: number,
+  highestUnlockedLevel: number,
+  nowMs: number = Date.now()
+): PassiveCoinBonusInfo {
+  const streakBoostPct = LOGIN_STREAK_MILESTONES.reduce(
+    (best, m) => (loginStreak >= m.days ? Math.max(best, m.passiveBonusPct) : best),
+    0
+  );
+  const worldBonus = Math.min(8, Math.floor(Math.max(1, highestUnlockedLevel) / 10));
+  const basePerMinute = 3 + worldBonus;
+  const coinsPerMinute = Math.max(3, Math.round(basePerMinute * (1 + streakBoostPct / 100)));
+  const maxVaultCoins = 240 + streakBoostPct * 2;
+  const anchorMs =
+    typeof lastPassiveClaimAt === 'number' && Number.isFinite(lastPassiveClaimAt)
+      ? lastPassiveClaimAt
+      : nowMs - 10 * 60 * 1000;
+  const elapsedMinutes = Math.max(0, (nowMs - anchorMs) / 60000);
+  const pendingCoins = Math.min(maxVaultCoins, Math.floor(elapsedMinutes * coinsPerMinute));
+  const fillPercent = Math.min(100, Math.round((pendingCoins / Math.max(1, maxVaultCoins)) * 100));
+
+  return {
+    coinsPerMinute,
+    streakBoostPct,
+    pendingCoins,
+    maxVaultCoins,
+    fillPercent,
+  };
+}
+
+export interface ResetCountdown {
+  totalSeconds: number;
+  days: number;
+  hours: number;
+  minutes: number;
+  seconds: number;
+  formattedHm: string;
+  formattedHms: string;
+  formattedDhm: string;
+}
+
+export function getTimeUntilNextDailyReset(now: Date = new Date()): ResetCountdown {
+  const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 0);
+  const totalSeconds = Math.max(0, Math.floor((nextMidnight.getTime() - now.getTime()) / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return {
+    totalSeconds,
+    days: 0,
+    hours,
+    minutes,
+    seconds,
+    formattedHm: `${hours}h ${pad(minutes)}m`,
+    formattedHms: `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`,
+    formattedDhm: `${hours}h ${pad(minutes)}m`,
+  };
+}
+
+export function getTimeUntilNextWeeklyReset(now: Date = new Date()): ResetCountdown {
+  const day = now.getDay(); // 0 = Sun, 1 = Mon ... 6 = Sat
+  const daysUntilMonday = day === 0 ? 1 : 8 - day;
+  const nextMonday = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + daysUntilMonday,
+    0,
+    0,
+    0,
+    0
+  );
+  const totalSeconds = Math.max(0, Math.floor((nextMonday.getTime() - now.getTime()) / 1000));
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return {
+    totalSeconds,
+    days,
+    hours,
+    minutes,
+    seconds,
+    formattedHm: `${days * 24 + hours}h ${pad(minutes)}m`,
+    formattedHms: `${days}d ${pad(hours)}:${pad(minutes)}:${pad(seconds)}`,
+    formattedDhm: `${days}d ${hours}h ${pad(minutes)}m`,
+  };
+}
+

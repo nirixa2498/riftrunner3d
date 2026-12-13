@@ -21,8 +21,10 @@ import { DailyChallengesModal } from './components/DailyChallengesModal';
 import { RewardedBonusModal, RewardedBonusType } from './components/RewardedBonusModal';
 import { LuckySpinModal, SpinReward } from './components/LuckySpinModal';
 import { LeaderboardModal } from './components/LeaderboardModal';
+import { HudLayoutEditorModal } from './components/HudLayoutEditorModal';
 import { soundManager } from './game/audio';
 import { vibrationManager } from './game/vibration';
+import { admobManager, NativeAdPayload } from './game/admob';
 import {
   clearLeaderboardEntries,
   loadLeaderboardEntries,
@@ -36,32 +38,41 @@ import {
   claimDailyCheckpointInState,
   claimDailyQuestMilestoneInState,
   claimMissionRewardInState,
+  claimStreakMilestoneInState,
   claimWeeklyBountyInState,
   getClaimableDailyCount,
+  getPassiveCoinBonusInfo,
   getRewardForLoginStreak,
   getStreakScoreMultiplier,
+  rerollDailyQuestInState,
   rerollProceduralMiniMissions,
   selectVanityAuraInState,
   syncDailyStateWithToday,
 } from './game/dailyChallenges';
 import {
-  GAME_LEVELS,
+  BOSS_RUSH_LEVEL_ID,
+  BOSS_RUSH_LEVEL,
+  ENDLESS_LEVEL_ID,
+  TOTAL_CAMPAIGN_LEVELS,
   TUTORIAL_LEVEL,
   HERO_CHARACTERS,
   TRAIL_COSMETICS,
   ARMOR_COSMETICS,
   SWORD_COSMETICS,
   VANITY_AURAS,
+  getLevelConfig,
 } from './game/levels';
 import {
   appendJitterRecord,
   appendPerformanceSample,
   computeAdaptiveDifficultyFactor,
+  getTotalStarsEarned,
   loadGameSave,
   saveGameSave,
   loadSettings,
   saveSettings,
   GameSaveData,
+  PRE_RUN_BOOSTERS,
 } from './game/storage';
 import {
   GameState,
@@ -77,6 +88,8 @@ import {
   LeaderboardEntry,
   LiveJitterSnapshot,
   RunJitterRecord,
+  PreRunBoosterId,
+  CustomHudLayout,
 } from './types/game';
 import { InputState } from './game/physics';
 
@@ -84,9 +97,13 @@ function createBaseStats(
   maxHp: number,
   magnetUpgradeLevel: number = 1,
   withHeadstart: boolean = false,
-  streakScoreMultiplier: number = 1.0
+  streakScoreMultiplier: number = 1.0,
+  armedBoosters: PreRunBoosterId[] = []
 ): PlayerStats {
   const magnetDur = 8 + Math.max(0, magnetUpgradeLevel - 1) * 2.5;
+  const hasShield = withHeadstart || armedBoosters.includes('shield');
+  const hasMagnet = withHeadstart || armedBoosters.includes('magnet');
+  const hasMultiplier = withHeadstart || armedBoosters.includes('multiplier');
   return {
     maxHealth: maxHp,
     currentHealth: maxHp,
@@ -111,12 +128,12 @@ function createBaseStats(
     maxCombo: 0,
     obstaclesCleared: 0,
     slidesCount: 0,
-    hasShield: withHeadstart,
-    magnetTimer: withHeadstart ? Math.max(12, magnetDur) : 0,
-    magnetMaxTime: Math.max(withHeadstart ? 12 : 0, magnetDur),
-    scoreMultiplierTimer: withHeadstart ? 12 : 0,
-    scoreMultiplierMaxTime: withHeadstart ? 12 : 10,
-    scoreMultiplierValue: withHeadstart ? 2 : 1,
+    hasShield,
+    magnetTimer: hasMagnet ? Math.max(12, magnetDur) : 0,
+    magnetMaxTime: Math.max(hasMagnet ? 12 : 0, magnetDur),
+    scoreMultiplierTimer: hasMultiplier ? 12 : 0,
+    scoreMultiplierMaxTime: hasMultiplier ? 12 : 10,
+    scoreMultiplierValue: hasMultiplier ? 2 : 1,
     streakScoreMultiplier,
     feverTimer: 0,
     feverMaxTime: 6.0,
@@ -129,6 +146,7 @@ function createBaseStats(
     tutorialTotalSteps: 5,
     tutorialHint: '',
     tutorialCompleted: false,
+    bossesDefeated: 0,
   };
 }
 
@@ -168,8 +186,10 @@ export default function App() {
     setLiveJitter(snapshot);
   }, []);
 
-  // Remember where Settings was opened from ('menu' or 'paused')
+  // Remember where Settings / HUD Editor were opened from
   const settingsReturnStateRef = useRef<'menu' | 'paused'>('menu');
+  const hudEditorReturnStateRef = useRef<'settings' | 'paused'>('settings');
+  const [armedBoosters, setArmedBoosters] = useState<PreRunBoosterId[]>([]);
 
   // Authoritative run session counter (forces 100% clean level & physics reset on every run)
   const [runSessionId, setRunSessionId] = useState<number>(1);
@@ -213,9 +233,12 @@ export default function App() {
     if (gameMode === 'tutorial') {
       return TUTORIAL_LEVEL;
     }
+    if (gameMode === 'boss_rush') {
+      return BOSS_RUSH_LEVEL;
+    }
     if (gameMode === 'endless') {
       return {
-        id: 99,
+        id: ENDLESS_LEVEL_ID,
         name: 'Endless Sky Void',
         subtitle: 'Infinite Procedural Run',
         description:
@@ -233,7 +256,7 @@ export default function App() {
         features: ['Infinite Track', '500m Speed Scaling', 'Endless Crystals'],
       };
     }
-    return GAME_LEVELS.find((l) => l.id === currentLevelId) || GAME_LEVELS[0];
+    return getLevelConfig(currentLevelId);
   }, [currentLevelId, gameMode]);
 
   // Daily Challenges & Login Streak derived state
@@ -300,23 +323,27 @@ export default function App() {
   // Unified Input State ref
   const inputStateRef = useRef<InputState>(createEmptyInput());
 
-  // Audio & Haptic Vibration settings sync (including 8D Spatial Audio)
+  // Audio & Haptic Vibration settings sync (including 8D Spatial Audio & Equalizer)
   useEffect(() => {
     soundManager.setMute(settings.isMuted);
     soundManager.setBgmVolume(settings.bgmVolume);
     soundManager.setSfxVolume(settings.sfxVolume);
     soundManager.setSpatial8DAudio(settings.spatial8dAudio !== false);
+    soundManager.setEqualizerSettings(settings.audioEqualizer);
     vibrationManager.setEnabled(settings.vibrationEnabled);
     vibrationManager.setIntensity(settings.hapticIntensity || 'medium');
   }, [settings]);
 
-  // Background Music Control
+  // Background Music & AdMob Banner Visibility Control (strictly hidden during active gameplay)
   useEffect(() => {
     if (gameState === 'running' || gameState === 'menu' || gameState === 'countdown') {
       soundManager.startMusic();
     } else {
       soundManager.stopMusic();
     }
+    const hideBanner =
+      gameState === 'running' || gameState === 'countdown' || gameState === 'hud_editor';
+    admobManager.setBannerVisible(!hideBanner);
   }, [gameState]);
 
   // Cleanup countdown timer on unmount
@@ -364,13 +391,35 @@ export default function App() {
         countedRun: false,
       };
 
+      // Deduct coin cost for any armed pre-run boosters (tutorial never consumes paid boosters)
+      let effectiveBoosters: PreRunBoosterId[] = [];
+      if (mode !== 'tutorial' && !withHeadstart && armedBoosters.length > 0) {
+        const boosterCost = PRE_RUN_BOOSTERS.filter((b) => armedBoosters.includes(b.id)).reduce(
+          (sum, b) => sum + b.costCoins,
+          0
+        );
+        if (boosterCost > 0 && saveData.coins >= boosterCost) {
+          effectiveBoosters = [...armedBoosters];
+          setSaveData((prev) => {
+            const next: GameSaveData = {
+              ...prev,
+              coins: Math.max(0, prev.coins - boosterCost),
+            };
+            saveGameSave(next);
+            return next;
+          });
+        }
+        setArmedBoosters([]);
+      }
+
       const currentMaxHp = 100 + ((saveData.upgrades.upgrade_health || 1) - 1) * 25;
       const currentMagnetLvl = saveData.upgrades.upgrade_magnet || 1;
       const freshStats = createBaseStats(
         currentMaxHp,
         currentMagnetLvl,
         withHeadstart,
-        streakScoreMultiplier
+        streakScoreMultiplier,
+        effectiveBoosters
       );
       setRunInitialStats(freshStats);
       setPlayerStats(freshStats);
@@ -400,7 +449,42 @@ export default function App() {
         }, 550);
       }, 550);
     },
-    [clearCountdown, saveData.upgrades, streakScoreMultiplier]
+    [armedBoosters, clearCountdown, saveData.coins, saveData.upgrades, streakScoreMultiplier]
+  );
+
+  const handleToggleBooster = useCallback(
+    (boosterId: PreRunBoosterId) => {
+      setArmedBoosters((prev) => {
+        if (prev.includes(boosterId)) {
+          return prev.filter((id) => id !== boosterId);
+        }
+        const nextList = [...prev, boosterId];
+        const totalCost = PRE_RUN_BOOSTERS.filter((b) => nextList.includes(b.id)).reduce(
+          (sum, b) => sum + b.costCoins,
+          0
+        );
+        if (totalCost > saveData.coins) return prev;
+        return nextList;
+      });
+      soundManager.playLaneShift();
+      vibrationManager.vibrateCoinPickup();
+    },
+    [saveData.coins]
+  );
+
+  const handleNativeFallbackAction = useCallback(
+    (action?: NativeAdPayload['fallbackAction']) => {
+      if (action === 'lucky_spin') {
+        setGameState('lucky_spin');
+      } else if (action === 'shop') {
+        setGameState('shop');
+      } else if (action === 'free_crystals') {
+        setRewardModalType('free_crystals');
+      } else {
+        setRewardModalType('free_coins');
+      }
+    },
+    []
   );
 
   const handlePause = useCallback(() => {
@@ -421,7 +505,22 @@ export default function App() {
   // Keyboard Event Listeners
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+      const activeEl = document.activeElement as HTMLElement | null;
+      const isFormOrButtonFocused = Boolean(
+        activeEl &&
+          (activeEl.tagName === 'INPUT' ||
+            activeEl.tagName === 'TEXTAREA' ||
+            activeEl.tagName === 'SELECT' ||
+            activeEl.tagName === 'BUTTON' ||
+            activeEl.tagName === 'A' ||
+            activeEl.getAttribute('role') === 'button' ||
+            activeEl.getAttribute('role') === 'switch')
+      );
+
+      if (
+        (gameState === 'running' || gameState === 'countdown') &&
+        ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)
+      ) {
         e.preventDefault();
       }
 
@@ -430,12 +529,16 @@ export default function App() {
           handlePause();
         } else if (gameState === 'paused') {
           setGameState('running');
+        } else if (gameState === 'hud_editor') {
+          setGameState(hudEditorReturnStateRef.current);
         }
         return;
       }
 
       if ((e.code === 'Enter' || e.code === 'Space') && gameState === 'menu') {
-        startNewRun('adventure', 1);
+        if (isFormOrButtonFocused) return;
+        e.preventDefault();
+        startNewRun('adventure', saveData.highestUnlockedLevel || 1);
         return;
       }
 
@@ -505,7 +608,7 @@ export default function App() {
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleBlur);
     };
-  }, [gameState, startNewRun, handlePause]);
+  }, [gameState, startNewRun, handlePause, saveData.highestUnlockedLevel]);
 
   // Save Settings updater
   const updateSettings = useCallback((updater: (prev: UserSettings) => UserSettings) => {
@@ -522,6 +625,7 @@ export default function App() {
       setPlayerStats(finalStats);
       soundManager.playDefeat();
       setGameState('gameover');
+      admobManager.recordRunEndedAndMaybeShowInterstitial(gameMode === 'tutorial');
 
       const deltaCoins = Math.max(0, finalStats.coins - runBankedRef.current.coins);
       const deltaCrystals = Math.max(0, finalStats.crystals - runBankedRef.current.crystals);
@@ -605,7 +709,7 @@ export default function App() {
               })
             : prev.jitterHistory;
 
-        const totalStarsEarned = prev.levelProgress.reduce((s, l) => s + l.stars, 0);
+        const totalStarsEarned = getTotalStarsEarned(prev.levelProgress);
 
         const next: GameSaveData = {
           ...prev,
@@ -625,6 +729,14 @@ export default function App() {
             gameMode === 'endless'
               ? Math.max(prev.endlessBestDistance, finalStats.distance)
               : prev.endlessBestDistance,
+          bossRushHighScore:
+            gameMode === 'boss_rush'
+              ? Math.max(prev.bossRushHighScore || 0, finalStats.score)
+              : prev.bossRushHighScore || 0,
+          bossRushBestCount:
+            gameMode === 'boss_rush'
+              ? Math.max(prev.bossRushBestCount || 0, finalStats.bossesDefeated || 0)
+              : prev.bossRushBestCount || 0,
           totalRuns: prev.totalRuns + runIncrement,
           totalCrystalsCollected: prev.totalCrystalsCollected + deltaCrystals,
           recentPerformance: nextPerf,
@@ -666,6 +778,7 @@ export default function App() {
       soundManager.playVictory();
       vibrationManager.vibrateVictory();
       setGameState('victory');
+      admobManager.recordRunEndedAndMaybeShowInterstitial(gameMode === 'tutorial');
 
       const deltaCoins = Math.max(0, finalStats.coins - runBankedRef.current.coins);
       const deltaCrystals = Math.max(0, finalStats.crystals - runBankedRef.current.crystals);
@@ -723,25 +836,30 @@ export default function App() {
       const tutorialRewardCrystals = gameMode === 'tutorial' ? 5 : 0;
 
       setSaveData((prev) => {
-        const updatedProgress =
-          gameMode === 'tutorial'
-            ? prev.levelProgress
-            : prev.levelProgress.map((lvl) => {
-                if (lvl.levelId === currentLevelId) {
-                  return {
-                    ...lvl,
-                    completed: true,
-                    highScore: Math.max(lvl.highScore, finalStats.score),
-                    bestTime: Math.min(lvl.bestTime, elapsedSeconds),
-                    crystalsCollected: Math.max(lvl.crystalsCollected, finalStats.crystals),
-                    stars: Math.max(lvl.stars, stars),
-                  };
-                }
-                if (lvl.levelId === currentLevelId + 1) {
-                  return { ...lvl, unlocked: true };
-                }
-                return lvl;
-              });
+        let updatedProgress = prev.levelProgress;
+        let nextHighestUnlocked = prev.highestUnlockedLevel || 1;
+
+        if (gameMode !== 'tutorial') {
+          const existingIdx = prev.levelProgress.findIndex((lvl) => lvl.levelId === currentLevelId);
+          const existing = existingIdx >= 0 ? prev.levelProgress[existingIdx] : undefined;
+          const mergedEntry = {
+            levelId: currentLevelId,
+            unlocked: true,
+            completed: true,
+            highScore: Math.max(existing?.highScore || 0, finalStats.score),
+            bestTime: Math.min(existing?.bestTime ?? 999, elapsedSeconds),
+            crystalsCollected: Math.max(existing?.crystalsCollected || 0, finalStats.crystals),
+            stars: Math.max(existing?.stars || 0, stars),
+          };
+          updatedProgress =
+            existingIdx >= 0
+              ? prev.levelProgress.map((lvl, idx) => (idx === existingIdx ? mergedEntry : lvl))
+              : [...prev.levelProgress, mergedEntry];
+          nextHighestUnlocked = Math.min(
+            TOTAL_CAMPAIGN_LEVELS,
+            Math.max(nextHighestUnlocked, currentLevelId + 1)
+          );
+        }
 
         const nextPerf =
           gameMode === 'tutorial'
@@ -781,12 +899,13 @@ export default function App() {
               })
             : prev.jitterHistory;
 
-        const totalStarsEarned = updatedProgress.reduce((s, l) => s + l.stars, 0);
+        const totalStarsEarned = getTotalStarsEarned(updatedProgress);
 
         const next: GameSaveData = {
           ...prev,
           coins: prev.coins + deltaCoins + tutorialRewardCoins,
           crystals: prev.crystals + deltaCrystals + tutorialRewardCrystals,
+          highestUnlockedLevel: nextHighestUnlocked,
           levelProgress: updatedProgress,
           dailyChallenges: applyRunProgressToDaily(
             prev.dailyChallenges,
@@ -1072,6 +1191,25 @@ export default function App() {
     vibrationManager.vibrateCoinPickup();
   }, []);
 
+  const handleRerollDailyQuest = useCallback((challengeId: string) => {
+    let didReroll = false;
+    setSaveData((prev) => {
+      const updated = rerollDailyQuestInState(prev.dailyChallenges, challengeId);
+      if (!updated) return prev;
+      didReroll = true;
+      const next: GameSaveData = {
+        ...prev,
+        dailyChallenges: updated,
+      };
+      saveGameSave(next);
+      return next;
+    });
+    if (didReroll) {
+      soundManager.playLaneShift();
+      vibrationManager.vibrateCoinPickup();
+    }
+  }, []);
+
   const handleClaimDailyQuestMilestone = useCallback((tier: 1 | 2) => {
     setSaveData((prev) => {
       const result = claimDailyQuestMilestoneInState(prev.dailyChallenges, tier);
@@ -1124,12 +1262,53 @@ export default function App() {
     vibrationManager.vibrateVictory();
   }, []);
 
+  const handleClaimPassiveCoins = useCallback(() => {
+    setSaveData((prev) => {
+      const nowMs = Date.now();
+      const info = getPassiveCoinBonusInfo(
+        prev.lastPassiveClaimAt,
+        prev.dailyChallenges.loginStreak,
+        prev.highestUnlockedLevel || 1,
+        nowMs
+      );
+      if (info.pendingCoins <= 0) return prev;
+      const next: GameSaveData = {
+        ...prev,
+        coins: prev.coins + info.pendingCoins,
+        lastPassiveClaimAt: nowMs,
+      };
+      saveGameSave(next);
+      return next;
+    });
+    soundManager.playCoin();
+    vibrationManager.vibrateCoinPickup();
+  }, []);
+
+  const handleClaimStreakMilestone = useCallback((milestoneDays: number) => {
+    setSaveData((prev) => {
+      const result = claimStreakMilestoneInState(prev.dailyChallenges, milestoneDays);
+      if (!result) return prev;
+      const next: GameSaveData = {
+        ...prev,
+        coins: prev.coins + result.rewardCoins,
+        crystals: prev.crystals + result.rewardCrystals,
+        totalCrystalsCollected: prev.totalCrystalsCollected + result.rewardCrystals,
+        bonusSpinsAvailable: (prev.bonusSpinsAvailable || 0) + result.rewardSpins,
+        dailyChallenges: result.nextState,
+      };
+      saveGameSave(next);
+      return next;
+    });
+    soundManager.playVictory();
+    vibrationManager.vibrateVictory();
+  }, []);
+
   const handleNextLevel = () => {
     if (gameMode === 'tutorial') {
       startNewRun('adventure', 1);
       return;
     }
-    if (currentLevelId < GAME_LEVELS.length) {
+    if (currentLevelId < TOTAL_CAMPAIGN_LEVELS) {
       setCurrentLevelId((prev) => prev + 1);
       startNewRun('adventure', currentLevelId + 1);
     } else {
@@ -1309,17 +1488,33 @@ export default function App() {
             showFPS={settings.showFPS}
             spatial8dAudio={settings.spatial8dAudio !== false}
             selectedHeroName={selectedHero.name}
+            isMuted={settings.isMuted}
+            onToggleMute={() =>
+              updateSettings((prev) => ({ ...prev, isMuted: !prev.isMuted }))
+            }
             onPause={handlePause}
             onCycleAtmosphere={() => setCycleAtmosphereToken((t) => t + 1)}
           />
           {gameState === 'running' && gameMode !== 'tutorial' && (
-            <DailyMissionsHUD dailyState={syncedDailyState} playerStats={playerStats} />
+            <DailyMissionsHUD
+              dailyState={syncedDailyState}
+              playerStats={playerStats}
+              position={settings.hudMinimapPosition || 'top-right'}
+              hudButtonsPosition={settings.hudButtonsPosition || 'right'}
+              trackLength={currentLevelConfig.trackLength}
+              isEndless={gameMode === 'endless'}
+              isBossRush={gameMode === 'boss_rush'}
+              bossActive={Boolean(bossState?.active)}
+            />
           )}
           {gameState === 'running' && (
             <TouchControls
               inputState={inputStateRef}
               playerStats={playerStats}
               sensitivity={settings.joystickSensitivity}
+              hudButtonsPosition={settings.hudButtonsPosition || 'right'}
+              hudButtonsElevation={settings.hudButtonsElevation || 'standard'}
+              customHudLayout={settings.customHudLayout}
             />
           )}
         </>
@@ -1345,9 +1540,20 @@ export default function App() {
           dailyStreak={syncedDailyState.loginStreak}
           dailyBonusClaimed={syncedDailyState.dailyBonusClaimed}
           spinAvailableCount={spinAvailableCount}
+          highestUnlockedLevel={saveData.highestUnlockedLevel || 1}
           selectedHeroName={selectedHero.name}
           selectedTrailName={selectedTrail.name}
           spatial8dAudio={settings.spatial8dAudio !== false}
+          dailyState={syncedDailyState}
+          lastPassiveClaimAt={saveData.lastPassiveClaimAt}
+          onClaimDailyBonus={handleClaimDailyBonus}
+          onClaimChallengeReward={handleClaimChallengeReward}
+          onClaimWeeklyBounty={handleClaimWeeklyBounty}
+          onClaimPassiveCoins={handleClaimPassiveCoins}
+          onClaimStreakMilestone={handleClaimStreakMilestone}
+          armedBoosters={armedBoosters}
+          onToggleBooster={handleToggleBooster}
+          onNativeFallbackAction={handleNativeFallbackAction}
         />
       )}
 
@@ -1373,8 +1579,10 @@ export default function App() {
           onClaimDailyQuestMilestone={handleClaimDailyQuestMilestone}
           onClaimAchievementTier={handleClaimAchievementTier}
           onClaimWeeklyBounty={handleClaimWeeklyBounty}
+          onClaimStreakMilestone={handleClaimStreakMilestone}
           onSelectVanityAura={handleSelectVanityAura}
           onRefreshMiniMissions={handleRefreshMiniMissions}
+          onRerollDailyQuest={handleRerollDailyQuest}
           onBack={() => setGameState('menu')}
         />
       )}
@@ -1383,9 +1591,12 @@ export default function App() {
       {gameState === 'level_select' && (
         <LevelSelectModal
           progressList={saveData.levelProgress}
+          highestUnlockedLevel={saveData.highestUnlockedLevel || 1}
           onSelectLevel={(lvlId) => startNewRun('adventure', lvlId)}
           onSelectEndless={() => startNewRun('endless')}
+          onSelectBossRush={() => startNewRun('boss_rush', BOSS_RUSH_LEVEL_ID)}
           onBack={() => setGameState('menu')}
+          onNativeFallbackAction={handleNativeFallbackAction}
         />
       )}
 
@@ -1444,7 +1655,23 @@ export default function App() {
         <SettingsModal
           settings={settings}
           onUpdateSettings={updateSettings}
+          onOpenHudEditor={() => {
+            hudEditorReturnStateRef.current = 'settings';
+            setGameState('hud_editor');
+          }}
           onBack={() => setGameState(settingsReturnStateRef.current)}
+        />
+      )}
+
+      {/* Interactive Custom Touch HUD Editor */}
+      {gameState === 'hud_editor' && (
+        <HudLayoutEditorModal
+          initialLayout={settings.customHudLayout}
+          onSave={(layout: CustomHudLayout) => {
+            updateSettings((prev) => ({ ...prev, customHudLayout: layout }));
+            setGameState(hudEditorReturnStateRef.current);
+          }}
+          onCancel={() => setGameState(hudEditorReturnStateRef.current)}
         />
       )}
 
@@ -1452,12 +1679,20 @@ export default function App() {
       {gameState === 'paused' && (
         <PauseModal
           levelConfig={currentLevelConfig}
+          isMuted={settings.isMuted}
+          onToggleMute={() =>
+            updateSettings((prev) => ({ ...prev, isMuted: !prev.isMuted }))
+          }
           onResume={() => setGameState('running')}
           onRestart={() => startNewRun(gameMode, currentLevelId)}
           onHome={handleReturnHome}
           onSettings={() => {
             settingsReturnStateRef.current = 'paused';
             setGameState('settings');
+          }}
+          onOpenHudEditor={() => {
+            hudEditorReturnStateRef.current = 'paused';
+            setGameState('hud_editor');
           }}
         />
       )}
@@ -1495,6 +1730,7 @@ export default function App() {
           onHome={handleReturnHome}
           onShop={() => setGameState('shop')}
           onLeaderboard={() => setGameState('leaderboard')}
+          onNativeFallbackAction={handleNativeFallbackAction}
         />
       )}
 
@@ -1515,9 +1751,10 @@ export default function App() {
           onLeaderboard={() => setGameState('leaderboard')}
           onHome={handleReturnHome}
           hasNextLevel={
-            (currentLevelId < GAME_LEVELS.length && gameMode === 'adventure') ||
+            (currentLevelId < TOTAL_CAMPAIGN_LEVELS && gameMode === 'adventure') ||
             gameMode === 'tutorial'
           }
+          onNativeFallbackAction={handleNativeFallbackAction}
         />
       )}
 

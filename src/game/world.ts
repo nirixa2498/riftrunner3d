@@ -17,7 +17,14 @@ import {
   GameplayWeatherKind,
   TrailCosmetic,
 } from '../types/game';
-import { TRAIL_COSMETICS } from './levels';
+import {
+  ENDLESS_LEVEL_ID,
+  BOSS_RUSH_LEVEL_ID,
+  TRAIL_COSMETICS,
+  isBossLevel,
+  getBossArchetype,
+} from './levels';
+import { soundManager } from './audio';
 
 // Software WebGL detection per Three.js skill
 export const isSoftwareGl = (() => {
@@ -79,6 +86,15 @@ export interface CollectibleItem {
   value: number;
 }
 
+export interface BladeWaveProjectile {
+  mesh: THREE.Mesh;
+  pos: THREE.Vector3;
+  active: boolean;
+  speed: number;
+  damageMultiplier: number;
+  life: number;
+}
+
 export interface SkyBoss {
   group: THREE.Group;
   bodyMesh: THREE.Mesh;
@@ -87,10 +103,17 @@ export interface SkyBoss {
   rightHand: THREE.Group;
   state: BossState;
   shockwaves: Array<{ mesh: THREE.Mesh; radius: number; maxRadius: number; active: boolean }>;
+  handSlamTimer: number;
+  salvoCount: number;
+  archetypeIndex: number;
+  coreColorHex: number;
+  shockwaveColorHex: number;
 }
 
 interface BurstParticle {
-  mesh: THREE.Mesh;
+  index: number;
+  pos: THREE.Vector3;
+  rot: THREE.Euler;
   vel: THREE.Vector3;
   spin: THREE.Vector3;
   scaleVec: THREE.Vector3;
@@ -106,7 +129,17 @@ interface SparkRing {
   maxScale: number;
 }
 
+const PARTICLE_POOL_SIZE = 192;
+const IS_LOW_HARDWARE_DEVICE =
+  typeof navigator !== 'undefined' &&
+  typeof navigator.hardwareConcurrency === 'number' &&
+  navigator.hardwareConcurrency > 0 &&
+  navigator.hardwareConcurrency <= 4;
+
 const _dummy = new THREE.Object3D();
+const _pDummy = new THREE.Object3D();
+const _pColor = new THREE.Color();
+const _zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
 
 export type WeatherKind = 'clear' | 'rain' | 'embers' | 'snow';
 
@@ -514,14 +547,17 @@ export class WorldManager {
   public obstacles: InteractiveObstacle[] = [];
   public collectibles: CollectibleItem[] = [];
   public boss: SkyBoss | null = null;
+  public bladeWaves: BladeWaveProjectile[] = [];
 
-  // Pooled pickup burst particles & shock rings + active customizable particle trail
+  // Single-draw-call InstancedMesh particle pool & shock rings + active customizable particle trail
+  private particleInstanced!: THREE.InstancedMesh;
   private particlePool: BurstParticle[] = [];
   private activeParticles: BurstParticle[] = [];
   private sparkRingPool: SparkRing[] = [];
   private activeSparkRings: SparkRing[] = [];
   private activeTrail: TrailCosmetic = TRAIL_COSMETICS[0];
   private trailHueCounter: number = 0;
+  private levelRngState: number = 1337;
 
   // Shared Geometries & Materials (Prevent disposal of reused assets & avoid GPU OOM)
   private sharedGeometries: Set<THREE.BufferGeometry> = new Set();
@@ -532,6 +568,7 @@ export class WorldManager {
   private orbGeo: THREE.SphereGeometry;
   private particleGeo: THREE.OctahedronGeometry;
   private sparkRingGeo: THREE.RingGeometry;
+  private bladeWaveGeo: THREE.TorusGeometry;
 
   // Material caches
   private stoneMaterial: THREE.MeshStandardMaterial;
@@ -631,6 +668,8 @@ export class WorldManager {
     this.orbGeo = new THREE.SphereGeometry(0.38, 12, 12);
     this.particleGeo = new THREE.OctahedronGeometry(0.15);
     this.sparkRingGeo = new THREE.RingGeometry(0.35, 0.55, 24);
+    this.bladeWaveGeo = new THREE.TorusGeometry(0.75, 0.14, 8, 20, Math.PI);
+    this.bladeWaveGeo.rotateX(Math.PI / 2);
 
     const rawAniso =
       typeof this.renderer.capabilities?.getMaxAnisotropy === 'function'
@@ -754,6 +793,7 @@ export class WorldManager {
       this.particleGeo,
       this.sparkRingGeo,
       this.powerRingGeo,
+      this.bladeWaveGeo,
     ].forEach((g) => this.sharedGeometries.add(g));
 
     [
@@ -771,20 +811,28 @@ export class WorldManager {
       this.hazardMaterial,
     ].forEach((m) => this.sharedMaterials.add(m));
 
-    // 7. Expanded Particle Spark, Energy Crackle & Customizable Trail Pool (224 pooled particles)
-    for (let i = 0; i < 224; i++) {
-      const pMat = new THREE.MeshBasicMaterial({
-        color: 0xfacc15,
-        transparent: true,
-        opacity: 1,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      });
-      const mesh = new THREE.Mesh(this.particleGeo, pMat);
-      mesh.visible = false;
-      this.scene.add(mesh);
+    // 7. Single-Draw-Call Instanced Particle Spark, Energy Crackle & Trail Pool (192 instances)
+    const particleMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.particleInstanced = new THREE.InstancedMesh(
+      this.particleGeo,
+      particleMat,
+      PARTICLE_POOL_SIZE
+    );
+    this.particleInstanced.frustumCulled = false;
+    this.particleInstanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
+      this.particleInstanced.setMatrixAt(i, _zeroMatrix);
+      this.particleInstanced.setColorAt(i, _pColor.setHex(0xfacc15));
       this.particlePool.push({
-        mesh,
+        index: i,
+        pos: new THREE.Vector3(),
+        rot: new THREE.Euler(),
         vel: new THREE.Vector3(),
         spin: new THREE.Vector3(),
         scaleVec: new THREE.Vector3(1, 1, 1),
@@ -793,6 +841,11 @@ export class WorldManager {
         gravity: 11,
       });
     }
+    this.particleInstanced.instanceMatrix.needsUpdate = true;
+    if (this.particleInstanced.instanceColor) {
+      this.particleInstanced.instanceColor.needsUpdate = true;
+    }
+    this.scene.add(this.particleInstanced);
 
     for (let i = 0; i < 16; i++) {
       const rMat = new THREE.MeshBasicMaterial({
@@ -811,6 +864,28 @@ export class WorldManager {
         life: 0,
         maxLife: 0.35,
         maxScale: 2.6,
+      });
+    }
+
+    for (let i = 0; i < 10; i++) {
+      const wMat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.95,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const wMesh = new THREE.Mesh(this.bladeWaveGeo, wMat);
+      wMesh.visible = false;
+      this.scene.add(wMesh);
+      this.bladeWaves.push({
+        mesh: wMesh,
+        pos: new THREE.Vector3(),
+        active: false,
+        speed: 58,
+        damageMultiplier: 1,
+        life: 0,
       });
     }
 
@@ -896,13 +971,9 @@ export class WorldManager {
     this.skyDome.renderOrder = -10;
     this.scene.add(this.skyDome);
 
-    // 12. Optional Post-Processing Bloom for high-impact Rift Dash & Emissives
+    // 12. Optional Post-Processing Bloom for high-impact Rift Dash & Emissives + Low-End Auto Scaling
     this.qualitySetting = quality;
-    this.setupPostProcessing(
-      Math.max(1, canvas.clientWidth || window.innerWidth),
-      Math.max(1, canvas.clientHeight || window.innerHeight),
-      quality
-    );
+    this.applyEffectiveRenderTuning();
   }
 
   private createDeckSurfaceTextures(
@@ -1229,10 +1300,13 @@ export class WorldManager {
       isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, Math.min(qualityMaxDpr, tierMaxDpr))
     );
 
-    // 2. Particle complexity & weather vertex budget
-    this.particleComplexityScale = tier === 0 ? 1.0 : tier === 1 ? 0.55 : 0.25;
+    // 2. Particle complexity & weather vertex budget (auto-scaled for low-core mobile/Android GPUs)
+    const hardwareFactor = quality === 'low' ? 0.5 : IS_LOW_HARDWARE_DEVICE ? 0.72 : 1.0;
+    this.particleComplexityScale =
+      (tier === 0 ? 1.0 : tier === 1 ? 0.55 : 0.25) * hardwareFactor;
+    const baseWeather = Math.round(WEATHER_PARTICLE_COUNT * hardwareFactor);
     this.activeWeatherCount =
-      tier === 0 ? WEATHER_PARTICLE_COUNT : tier === 1 ? 88 : 40;
+      tier === 0 ? baseWeather : tier === 1 ? Math.min(88, baseWeather) : 40;
     this.weatherPoints.geometry.setDrawRange(0, this.activeWeatherCount);
 
     // 3. Shadow resolution & enablement
@@ -1375,7 +1449,7 @@ export class WorldManager {
     this.activeSparkRings.push(ring);
   }
 
-  // Spawn 3D sparkle burst at collected coin / crystal / gate position
+  // Spawn 3D sparkle burst at collected coin / crystal / gate position (InstancedMesh single draw call)
   public spawnPickupBurst(
     pos: THREE.Vector3,
     colorHex: number,
@@ -1385,6 +1459,7 @@ export class WorldManager {
   ) {
     const scaledCount = Math.max(2, Math.round(sparkCount * this.particleComplexityScale));
     let spawned = 0;
+    _pColor.setHex(colorHex);
     for (let i = 0; i < this.particlePool.length && spawned < scaledCount; i++) {
       const p = this.particlePool[i];
       if (p.life <= 0) {
@@ -1392,13 +1467,17 @@ export class WorldManager {
         p.life = life;
         p.maxLife = life;
         p.gravity = 9 + Math.random() * 5;
-        p.mesh.position.copy(pos);
+        p.pos.copy(pos);
+        p.rot.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
         const s = 0.8 + Math.random() * 0.6;
         p.scaleVec.set(s, s, s);
-        p.mesh.scale.copy(p.scaleVec);
-        (p.mesh.material as THREE.MeshBasicMaterial).color.setHex(colorHex);
-        (p.mesh.material as THREE.MeshBasicMaterial).opacity = 1;
-        p.mesh.visible = true;
+
+        _pDummy.position.copy(p.pos);
+        _pDummy.rotation.copy(p.rot);
+        _pDummy.scale.copy(p.scaleVec);
+        _pDummy.updateMatrix();
+        this.particleInstanced.setMatrixAt(p.index, _pDummy.matrix);
+        this.particleInstanced.setColorAt(p.index, _pColor);
 
         const angle = (spawned / scaledCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
         const speed = 3.2 + Math.random() * 3.4;
@@ -1417,6 +1496,13 @@ export class WorldManager {
       }
     }
 
+    if (spawned > 0) {
+      this.particleInstanced.instanceMatrix.needsUpdate = true;
+      if (this.particleInstanced.instanceColor) {
+        this.particleInstanced.instanceColor.needsUpdate = true;
+      }
+    }
+
     if (withRing && this.adaptivePerfTier < 2) {
       this.emitSparkRing(pos, ringColorHex ?? colorHex, 2.8, 0.36);
     }
@@ -1427,7 +1513,57 @@ export class WorldManager {
   }
 
   public spawnCrystalSparks(pos: THREE.Vector3) {
-    this.spawnPickupBurst(pos, 0x38bdf8, 14, true, 0xe879f9);
+    const palette = [0x38bdf8, 0xe879f9, 0xfde047, 0xa5f3fc];
+    const scaledCount = Math.max(6, Math.round(20 * this.particleComplexityScale));
+    let spawned = 0;
+    for (let i = 0; i < this.particlePool.length && spawned < scaledCount; i++) {
+      const p = this.particlePool[i];
+      if (p.life <= 0) {
+        const life = 0.42 + Math.random() * 0.24;
+        p.life = life;
+        p.maxLife = life;
+        p.gravity = 7.5 + Math.random() * 4.5;
+        p.pos.copy(pos);
+        p.rot.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
+        const s = 0.95 + Math.random() * 0.7;
+        p.scaleVec.set(s, s * 1.4, s);
+
+        _pColor.setHex(palette[spawned % palette.length]);
+        _pDummy.position.copy(p.pos);
+        _pDummy.rotation.copy(p.rot);
+        _pDummy.scale.copy(p.scaleVec);
+        _pDummy.updateMatrix();
+        this.particleInstanced.setMatrixAt(p.index, _pDummy.matrix);
+        this.particleInstanced.setColorAt(p.index, _pColor);
+
+        const angle = (spawned / scaledCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
+        const speed = 3.8 + Math.random() * 4.2;
+        p.vel.set(
+          Math.cos(angle) * speed,
+          3.4 + Math.random() * 4.8,
+          Math.sin(angle) * speed
+        );
+        p.spin.set(
+          (Math.random() - 0.5) * 18,
+          (Math.random() - 0.5) * 18,
+          (Math.random() - 0.5) * 18
+        );
+        this.activeParticles.push(p);
+        spawned++;
+      }
+    }
+
+    if (spawned > 0) {
+      this.particleInstanced.instanceMatrix.needsUpdate = true;
+      if (this.particleInstanced.instanceColor) {
+        this.particleInstanced.instanceColor.needsUpdate = true;
+      }
+    }
+
+    this.emitSparkRing(pos, 0xe879f9, 3.6, 0.38);
+    if (this.adaptivePerfTier < 2) {
+      this.emitSparkRing(pos, 0x38bdf8, 2.3, 0.26);
+    }
   }
 
   public setTrailCosmetic(trail: TrailCosmetic) {
@@ -1435,12 +1571,12 @@ export class WorldManager {
   }
 
   /**
-   * Dazzling customizable particle trails behind the hero during high-speed dashes,
+   * Dazzling customizable particle trails behind the hero during runs, high-speed dashes,
    * speed boosts, Rift jumps, and double-jump flips.
    */
   public spawnTrailParticleBurst(
     heroPos: THREE.Vector3,
-    kind: 'dash' | 'jump' | 'double_jump' | 'speed',
+    kind: 'run' | 'dash' | 'jump' | 'double_jump' | 'speed',
     isBurstStart: boolean = false
   ) {
     const trail = this.activeTrail;
@@ -1450,79 +1586,107 @@ export class WorldManager {
     const isPrism = trail.style === 'prism';
 
     const rawCount =
-      kind === 'double_jump'
+      kind === 'run'
+        ? 2
+        : kind === 'double_jump'
         ? 14
         : kind === 'jump'
         ? 6
         : isBurstStart
-        ? 16
+        ? 24
         : kind === 'speed'
-        ? 3
-        : 4;
+        ? 4
+        : 6;
     const sparkCount = Math.max(
       isBurstStart || kind === 'double_jump' ? 4 : 1,
       Math.round(rawCount * this.particleComplexityScale)
     );
 
-    const yOffset = kind === 'jump' || kind === 'double_jump' ? 0.18 : 0.72;
-    _trailCenter.set(heroPos.x, heroPos.y + yOffset, heroPos.z - 0.15);
+    const yOffset =
+      kind === 'run' ? 0.45 : kind === 'jump' || kind === 'double_jump' ? 0.18 : 0.72;
+    _trailCenter.set(heroPos.x, heroPos.y + yOffset, heroPos.z - (kind === 'run' ? 0.32 : 0.15));
 
     let spawned = 0;
     for (let i = 0; i < this.particlePool.length && spawned < sparkCount; i++) {
       const p = this.particlePool[i];
       if (p.life <= 0) {
         const life =
-          kind === 'double_jump'
+          kind === 'run'
+            ? 0.24 + Math.random() * 0.12
+            : kind === 'double_jump'
             ? 0.42 + Math.random() * 0.16
             : kind === 'jump'
             ? 0.28 + Math.random() * 0.12
             : isBurstStart
-            ? 0.36 + Math.random() * 0.14
-            : 0.26 + Math.random() * 0.12;
+            ? 0.42 + Math.random() * 0.16
+            : 0.28 + Math.random() * 0.14;
 
         p.life = life;
         p.maxLife = life;
-        p.gravity = isFlame ? -2.4 : kind === 'double_jump' ? 3.5 : -0.6;
+        p.gravity = isFlame ? -2.4 : kind === 'double_jump' ? 3.5 : kind === 'run' ? 0.4 : -0.6;
 
-        // Twin ribbon offset during dash/speed sprints
+        // Twin ribbon offset during dash/speed/run sprints
         const laneSide = spawned % 2 === 0 ? -0.26 : 0.26;
         const spreadX =
-          kind === 'dash' || kind === 'speed'
+          kind === 'run'
+            ? laneSide * 0.7 + (Math.random() - 0.5) * 0.18
+            : kind === 'dash' || kind === 'speed'
             ? laneSide + (Math.random() - 0.5) * 0.24
             : (Math.random() - 0.5) * 0.5;
         const spreadY =
-          kind === 'dash' || kind === 'speed' ? (Math.random() - 0.3) * 0.65 : Math.random() * 0.25;
+          kind === 'run'
+            ? Math.random() * 0.35
+            : kind === 'dash' || kind === 'speed'
+            ? (Math.random() - 0.3) * 0.65
+            : Math.random() * 0.25;
 
-        p.mesh.position.set(
+        p.pos.set(
           _trailCenter.x + spreadX,
           _trailCenter.y + spreadY,
           _trailCenter.z + (Math.random() - 0.5) * 0.3
         );
+        p.rot.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
 
-        const thick = isPrism ? 0.78 + Math.random() * 0.45 : 0.56 + Math.random() * 0.4;
+        const thick =
+          kind === 'run'
+            ? (isPrism ? 0.55 : 0.42) + Math.random() * 0.25
+            : isPrism
+            ? 0.78 + Math.random() * 0.45
+            : 0.56 + Math.random() * 0.4;
         const streak =
-          kind === 'dash' || kind === 'speed'
-            ? 1.9 + Math.random() * 1.1
+          kind === 'run'
+            ? 1.05 + Math.random() * 0.5
+            : kind === 'dash' || kind === 'speed'
+            ? 2.0 + Math.random() * 1.15
             : 1.15 + Math.random() * 0.6;
         p.scaleVec.set(thick, isFlame ? streak * 1.15 : thick, streak);
-        p.mesh.scale.copy(p.scaleVec);
 
         const colorIdx = isRainbow
           ? (this.trailHueCounter + spawned) % colors.length
           : spawned % colors.length;
-        (p.mesh.material as THREE.MeshBasicMaterial).color.setHex(colors[colorIdx]);
-        (p.mesh.material as THREE.MeshBasicMaterial).opacity = 1;
-        p.mesh.visible = true;
+        _pColor.setHex(colors[colorIdx]);
+        _pDummy.position.copy(p.pos);
+        _pDummy.rotation.copy(p.rot);
+        _pDummy.scale.copy(p.scaleVec);
+        _pDummy.updateMatrix();
+        this.particleInstanced.setMatrixAt(p.index, _pDummy.matrix);
+        this.particleInstanced.setColorAt(p.index, _pColor);
 
         const angle = (spawned / Math.max(1, sparkCount)) * Math.PI * 2 + Math.random() * 0.35;
-        if (kind === 'double_jump') {
+        if (kind === 'run') {
+          p.vel.set(
+            (Math.random() - 0.5) * 1.1,
+            (isFlame ? 1.5 : 0.5) + Math.random() * 1.0,
+            -3.2 - Math.random() * 2.2
+          );
+        } else if (kind === 'double_jump') {
           const rad = 3.4 + Math.random() * 2.4;
           p.vel.set(Math.cos(angle) * rad, 1.4 + Math.random() * 2.5, Math.sin(angle) * rad - 2.0);
         } else if (kind === 'jump') {
           const rad = 2.2 + Math.random() * 1.6;
           p.vel.set(Math.cos(angle) * rad, 0.8 + Math.random() * 1.8, Math.sin(angle) * rad - 1.5);
         } else {
-          const radialSpeed = isBurstStart ? 4.4 + Math.random() * 3.2 : 1.4 + Math.random() * 1.8;
+          const radialSpeed = isBurstStart ? 4.8 + Math.random() * 3.4 : 1.5 + Math.random() * 1.9;
           p.vel.set(
             Math.cos(angle) * radialSpeed,
             (isFlame ? 1.8 : 0.4) + (Math.random() - 0.35) * 3.0,
@@ -1541,14 +1705,21 @@ export class WorldManager {
       }
     }
 
+    if (spawned > 0) {
+      this.particleInstanced.instanceMatrix.needsUpdate = true;
+      if (this.particleInstanced.instanceColor) {
+        this.particleInstanced.instanceColor.needsUpdate = true;
+      }
+    }
+
     this.trailHueCounter = (this.trailHueCounter + 1) % Math.max(1, colors.length);
 
     if (kind === 'double_jump' && this.adaptivePerfTier < 2) {
       this.emitSparkRing(_trailCenter, trail.ringColor, 3.1, 0.34);
     } else if (isBurstStart) {
-      this.emitSparkRing(_trailCenter, trail.ringColor, 3.6, 0.32);
+      this.emitSparkRing(_trailCenter, trail.ringColor, 4.1, 0.36);
       if (this.adaptivePerfTier < 2) {
-        this.emitSparkRing(_trailCenter, colors[colors.length - 1], 2.2, 0.24);
+        this.emitSparkRing(_trailCenter, 0xffffff, 2.5, 0.25);
       }
     }
   }
@@ -1604,16 +1775,18 @@ export class WorldManager {
         p.life = life;
         p.maxLife = life;
         p.gravity = 7 + Math.random() * 4;
-        p.mesh.position.copy(pos);
+        p.pos.copy(pos);
+        p.rot.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
         const s = 1.05 + Math.random() * 0.65;
         p.scaleVec.set(s, s * 1.35, s);
-        p.mesh.scale.copy(p.scaleVec);
 
-        (p.mesh.material as THREE.MeshBasicMaterial).color.setHex(
-          cfg.colors[spawned % cfg.colors.length]
-        );
-        (p.mesh.material as THREE.MeshBasicMaterial).opacity = 1;
-        p.mesh.visible = true;
+        _pColor.setHex(cfg.colors[spawned % cfg.colors.length]);
+        _pDummy.position.copy(p.pos);
+        _pDummy.rotation.copy(p.rot);
+        _pDummy.scale.copy(p.scaleVec);
+        _pDummy.updateMatrix();
+        this.particleInstanced.setMatrixAt(p.index, _pDummy.matrix);
+        this.particleInstanced.setColorAt(p.index, _pColor);
 
         const angle = (spawned / scaledCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
         const speed = 3.8 + Math.random() * 4.4;
@@ -1632,10 +1805,125 @@ export class WorldManager {
       }
     }
 
+    if (spawned > 0) {
+      this.particleInstanced.instanceMatrix.needsUpdate = true;
+      if (this.particleInstanced.instanceColor) {
+        this.particleInstanced.instanceColor.needsUpdate = true;
+      }
+    }
+
     this.emitSparkRing(pos, cfg.ringOuter, 3.6, 0.4);
     if (this.adaptivePerfTier < 2) {
       this.emitSparkRing(pos, cfg.ringInner, 2.2, 0.28);
     }
+  }
+
+  /**
+   * Explosive neon particle burst + concentric rings on 10x / 25x / 50x combo milestones.
+   */
+  public spawnComboMilestoneBurst(pos: THREE.Vector3, tier: 10 | 25 | 50) {
+    const palette =
+      tier >= 50
+        ? [0xfde047, 0xe879f9, 0x22d3ee, 0xf43f5e]
+        : tier >= 25
+        ? [0xe879f9, 0x38bdf8, 0xfbbf24]
+        : [0x22d3ee, 0x34d399, 0xbae6fd];
+
+    const rawCount = tier >= 50 ? 40 : tier >= 25 ? 28 : 20;
+    const scaledCount = Math.max(6, Math.round(rawCount * this.particleComplexityScale));
+    let spawned = 0;
+
+    for (let i = 0; i < this.particlePool.length && spawned < scaledCount; i++) {
+      const p = this.particlePool[i];
+      if (p.life <= 0) {
+        const life = 0.48 + Math.random() * 0.26;
+        p.life = life;
+        p.maxLife = life;
+        p.gravity = 6.5 + Math.random() * 4;
+        p.pos.set(pos.x, pos.y + 0.9, pos.z);
+        p.rot.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
+        const s = (tier >= 50 ? 1.45 : tier >= 25 ? 1.25 : 1.05) + Math.random() * 0.6;
+        p.scaleVec.set(s, s * 1.4, s);
+
+        _pColor.setHex(palette[spawned % palette.length]);
+        _pDummy.position.copy(p.pos);
+        _pDummy.rotation.copy(p.rot);
+        _pDummy.scale.copy(p.scaleVec);
+        _pDummy.updateMatrix();
+        this.particleInstanced.setMatrixAt(p.index, _pDummy.matrix);
+        this.particleInstanced.setColorAt(p.index, _pColor);
+
+        const angle = (spawned / scaledCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.3;
+        const speed = (tier >= 50 ? 6.2 : 4.6) + Math.random() * 4.5;
+        p.vel.set(
+          Math.cos(angle) * speed,
+          4.2 + Math.random() * 5.2,
+          Math.sin(angle) * speed + 2.5
+        );
+        p.spin.set(
+          (Math.random() - 0.5) * 24,
+          (Math.random() - 0.5) * 24,
+          (Math.random() - 0.5) * 24
+        );
+        this.activeParticles.push(p);
+        spawned++;
+      }
+    }
+
+    if (spawned > 0) {
+      this.particleInstanced.instanceMatrix.needsUpdate = true;
+      if (this.particleInstanced.instanceColor) {
+        this.particleInstanced.instanceColor.needsUpdate = true;
+      }
+    }
+
+    _trailCenter.set(pos.x, pos.y + 0.9, pos.z);
+    this.emitSparkRing(_trailCenter, palette[0], tier >= 50 ? 5.2 : 3.8, 0.42);
+    if (this.adaptivePerfTier < 2) {
+      this.emitSparkRing(_trailCenter, palette[1], tier >= 50 ? 3.8 : 2.6, 0.3);
+      if (tier >= 25) {
+        this.emitSparkRing(_trailCenter, palette[2], 6.4, 0.52);
+      }
+    }
+  }
+
+  public launchBladeWave(
+    heroPos: THREE.Vector3,
+    colorHex: number = 0x38bdf8,
+    damageMultiplier: number = 1.0
+  ) {
+    const wave = this.bladeWaves.find((w) => !w.active);
+    if (!wave) return;
+
+    wave.active = true;
+    wave.speed = 62;
+    wave.damageMultiplier = damageMultiplier;
+    wave.life = 0.72;
+    wave.pos.set(heroPos.x, heroPos.y + 1.25, heroPos.z + 1.2);
+    wave.mesh.position.copy(wave.pos);
+    wave.mesh.scale.setScalar(1.25);
+    (wave.mesh.material as THREE.MeshBasicMaterial).color.setHex(colorHex);
+    (wave.mesh.material as THREE.MeshBasicMaterial).opacity = 0.95;
+    wave.mesh.visible = true;
+  }
+
+  public spawnBossHitExplosion(pos: THREE.Vector3, colorHex: number, isVictory: boolean = false) {
+    this.spawnPickupBurst(pos, colorHex, isVictory ? 36 : 16, true, isVictory ? 0xfde047 : 0xffffff);
+    if (isVictory && this.adaptivePerfTier < 2) {
+      this.emitSparkRing(pos, 0xfde047, 7.5, 0.55);
+      this.emitSparkRing(pos, colorHex, 5.2, 0.42);
+    }
+  }
+
+  private disposeCurrentBoss() {
+    if (!this.boss) return;
+    this.scene.remove(this.boss.group);
+    this.disposeObject3D(this.boss.group);
+    this.boss.shockwaves.forEach((sw) => {
+      this.scene.remove(sw.mesh);
+      this.disposeObject3D(sw.mesh);
+    });
+    this.boss = null;
   }
 
   // Generate initial safe zone + lookahead chunks
@@ -1661,25 +1949,21 @@ export class WorldManager {
       this.scene.remove(this.finishPortal);
       this.disposeObject3D(this.finishPortal);
     }
-    if (this.boss) {
-      this.scene.remove(this.boss.group);
-      this.disposeObject3D(this.boss.group);
-      this.boss.shockwaves.forEach((sw) => {
-        this.scene.remove(sw.mesh);
-        this.disposeObject3D(sw.mesh);
-      });
-    }
+    this.disposeCurrentBoss();
 
     this.platforms = [];
     this.obstacles = [];
     this.collectibles = [];
     this.tutorialGuides = [];
     this.finishPortal = null;
-    this.boss = null;
     this.activeLevelConfig = levelConfig;
     this.adaptiveDensityFactor = Math.max(0.75, Math.min(1.3, adaptiveDensityFactor));
     this.portalSpawned = false;
     this.spawnCounter = 0;
+    this.levelRngState =
+      levelConfig.id === ENDLESS_LEVEL_ID || levelConfig.id === BOSS_RUSH_LEVEL_ID
+        ? ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0) || 1
+        : ((levelConfig.id * 2654435761 + 1013904223) >>> 0) || 1;
     this.manualAtmosphereOffset = 0;
     this.currentAtmosphereIndex = 0;
     this.dynamicWeather = 'Clear Sky';
@@ -1687,18 +1971,27 @@ export class WorldManager {
     this.lightningCooldown = 4.5;
     this.lightningFlashIntensity = 0;
 
-    // Reset active particles & rings
-    for (const p of this.activeParticles) {
-      p.life = 0;
-      p.mesh.visible = false;
+    // Reset active instanced particles, spark rings & blade waves
+    if (this.activeParticles.length > 0) {
+      for (const p of this.activeParticles) {
+        p.life = 0;
+        this.particleInstanced.setMatrixAt(p.index, _zeroMatrix);
+      }
+      this.activeParticles = [];
+      this.particleInstanced.instanceMatrix.needsUpdate = true;
     }
-    this.activeParticles = [];
 
     for (const r of this.activeSparkRings) {
       r.life = 0;
       r.mesh.visible = false;
     }
     this.activeSparkRings = [];
+
+    for (const w of this.bladeWaves) {
+      w.active = false;
+      w.life = 0;
+      w.mesh.visible = false;
+    }
 
     // Reset distant scenery Z positions cleanly
     this.cloudData.forEach((c, i) => {
@@ -1715,7 +2008,7 @@ export class WorldManager {
     });
 
     // Apply initial shader skybox, fog, and lighting colors
-    if (levelConfig.id === 99) {
+    if (levelConfig.id === ENDLESS_LEVEL_ID) {
       const initialPreset = ENDLESS_ATMOSPHERES[0];
       this.currentAtmosphereLabel = initialPreset.label;
       this.currentWeatherType = initialPreset.weather;
@@ -1784,6 +2077,19 @@ export class WorldManager {
     // --- Interactive Tutorial Track (id === 0) ---
     if (levelConfig.id === 0) {
       this.buildTutorialTrack();
+      return;
+    }
+
+    // --- Boss Rush Arena Start (id === BOSS_RUSH_LEVEL_ID) ---
+    if (levelConfig.id === BOSS_RUSH_LEVEL_ID) {
+      this.createPlatform(0, 0, 27.5, 9.2, 2, 95, false, false);
+      this.spawnCoinLine(-2.6, 1.0, 12, 4);
+      this.spawnCoinLine(2.6, 1.0, 12, 4);
+      this.spawnEnergyOrb(0, 1.35, 18);
+      this.spawnCrystal(0, 1.45, 36);
+      this.nextSpawnZ = 75;
+      this.spawnBoss(0, 3, 22, BOSS_RUSH_LEVEL_ID, 1);
+      this.streamWorldAhead(0);
       return;
     }
 
@@ -1905,6 +2211,11 @@ export class WorldManager {
     this.nextSpawnZ = 999;
   }
 
+  private nextRand(): number {
+    this.levelRngState = (Math.imul(1664525, this.levelRngState) + 1013904223) >>> 0;
+    return this.levelRngState / 4294967296;
+  }
+
   /**
    * Dynamic obstacle & platform spawner called every frame in the game loop.
    * Scales obstacle frequency every 500m AND applies adaptive difficulty from recent runs.
@@ -1913,40 +2224,93 @@ export class WorldManager {
     if (!this.activeLevelConfig || this.activeLevelConfig.id === 0) return;
 
     const levelConfig = this.activeLevelConfig;
-    const isEndless = levelConfig.id === 99;
+    const isEndless = levelConfig.id === ENDLESS_LEVEL_ID;
+    const isBossRush = levelConfig.id === BOSS_RUSH_LEVEL_ID;
+    const isCampaignBossStage = !isEndless && !isBossRush && isBossLevel(levelConfig.id);
     const totalLength = levelConfig.trackLength;
     const lookaheadZ = heroZ + 170;
     const lanes: (-2.6 | 0 | 2.6)[] = [-2.6, 0, 2.6];
 
+    // If Campaign boss was defeated, spawn the Finish Portal right ahead
+    if (
+      isCampaignBossStage &&
+      this.boss &&
+      !this.boss.state.active &&
+      !this.portalSpawned
+    ) {
+      this.portalSpawned = true;
+      const portalZ = Math.max(heroZ + 22, this.nextSpawnZ - 10);
+      this.createPlatform(0, 0, portalZ, 9.2, 2, 42, false, false);
+      this.createFinishPortal(0, 1.5, portalZ + 10);
+      this.nextSpawnZ = portalZ + 42;
+      return;
+    }
+
     while (this.nextSpawnZ < lookaheadZ) {
-      // Check if Adventure level reached its finish portal / boss arena
-      if (!isEndless && this.nextSpawnZ >= totalLength - 35) {
-        if (!this.portalSpawned) {
-          this.portalSpawned = true;
-          if (levelConfig.id === 5 || levelConfig.id === 8) {
-            const arenaRadius = 28;
-            const arenaZ = totalLength - 10;
-            this.createCircularPlatform(0, 0, arenaZ, arenaRadius);
-            this.spawnBoss(0, 3, arenaZ + 12, levelConfig.id === 8);
-            this.createFinishPortal(0, 1.5, arenaZ + 25);
-          } else {
-            const endLen = 36;
-            this.createPlatform(0, 0, this.nextSpawnZ + endLen / 2, 8.6, 2, endLen, false);
-            this.createFinishPortal(0, 1.5, this.nextSpawnZ + endLen - 8);
+      // Dedicated wide continuous boss pursuit deck during Boss Rush or active Boss Fight
+      if (isBossRush || (this.boss && this.boss.state.active)) {
+        const segLen = 28;
+        this.createPlatform(0, 0, this.nextSpawnZ + segLen / 2, 9.2, 2, segLen, false, false);
+        this.spawnCounter++;
+        const pickupLane = lanes[this.spawnCounter % lanes.length];
+        if (this.spawnCounter % 2 === 0) {
+          this.spawnEnergyOrb(pickupLane, 1.35, this.nextSpawnZ + 8);
+          this.spawnCoinLine(pickupLane, 1.0, this.nextSpawnZ + 12, 3);
+        } else {
+          this.spawnCrystal(pickupLane, 1.45, this.nextSpawnZ + 14);
+        }
+        if (this.spawnCounter % 5 === 0) {
+          this.spawnPowerUp(0, 1.4, this.nextSpawnZ + 20, 'powerup_shield');
+        }
+        this.nextSpawnZ += segLen;
+        continue;
+      }
+
+      // Check if Adventure level reached its finish portal / boss encounter
+      if (!isEndless && !isBossRush && this.nextSpawnZ >= totalLength - 45) {
+        if (isCampaignBossStage) {
+          if (!this.boss) {
+            const arenaRunwayLen = 44;
+            this.createPlatform(
+              0,
+              0,
+              this.nextSpawnZ + arenaRunwayLen / 2,
+              9.2,
+              2,
+              arenaRunwayLen,
+              false,
+              false
+            );
+            this.spawnEnergyOrb(0, 1.35, this.nextSpawnZ + 6);
+            this.spawnBoss(0, 3, Math.max(heroZ + 18, this.nextSpawnZ + 18), levelConfig.id, 1);
+            soundManager.playBossSpawn();
+            this.nextSpawnZ += arenaRunwayLen;
+            continue;
           }
+          break;
+        } else if (!this.portalSpawned) {
+          this.portalSpawned = true;
+          const endLen = 36;
+          this.createPlatform(0, 0, this.nextSpawnZ + endLen / 2, 8.6, 2, endLen, false);
+          this.createFinishPortal(0, 1.5, this.nextSpawnZ + endLen - 8);
           this.nextSpawnZ = totalLength + 100;
+          break;
         }
         break;
       }
 
-      // --- Dynamic Distance-Based + Adaptive Difficulty Scaling ---
+      // --- Dynamic Distance-Based + Adaptive Difficulty + Campaign Stage Scaling ---
       const distanceMeters = Math.max(0, this.nextSpawnZ);
-      const tierSteps = Math.floor(distanceMeters / 500);
+      const campaignTierBoost =
+        !isEndless && levelConfig.id > 8
+          ? Math.min(2.0, Math.floor((levelConfig.id - 1) / 50) * 0.1)
+          : 0;
+      const tierSteps = Math.floor(distanceMeters / 500) + campaignTierBoost;
       const adaptiveMult = this.adaptiveDensityFactor;
       const obstacleFrequency = Math.min(0.97, (0.55 + tierSteps * 0.14) * adaptiveMult);
       const extraObstacleChance = Math.min(0.8, (tierSteps * 0.18 + 0.08) * adaptiveMult);
       const baseSegmentLen = Math.max(13, 24 - tierSteps * 2.0 - (adaptiveMult - 1) * 4);
-      const segmentLen = baseSegmentLen + Math.random() * 6;
+      const segmentLen = baseSegmentLen + this.nextRand() * 6;
 
       this.spawnCounter++;
       const theme = isEndless
@@ -1958,11 +2322,11 @@ export class WorldManager {
             'neon_citadel',
             'volcanic_forge',
             'omega_zenith',
-          ][tierSteps % 7] as LevelConfig['theme'])
+          ][Math.floor(distanceMeters / 500) % 7] as LevelConfig['theme'])
         : levelConfig.theme;
 
       if (theme === 'broken_island') {
-        const isMoving = Math.random() > 0.55;
+        const isMoving = this.nextRand() > 0.55;
         this.createPlatform(
           0,
           0,
@@ -1977,13 +2341,13 @@ export class WorldManager {
           1.5 + tierSteps * 0.15
         );
 
-        if (Math.random() < obstacleFrequency) {
-          const chosenLane = lanes[Math.floor(Math.random() * lanes.length)];
+        if (this.nextRand() < obstacleFrequency) {
+          const chosenLane = lanes[Math.floor(this.nextRand() * lanes.length)];
           this.spawnLaserGrid(chosenLane, 1.4, this.nextSpawnZ + segmentLen * 0.5);
 
-          if (Math.random() < extraObstacleChance) {
+          if (this.nextRand() < extraObstacleChance) {
             const otherLanes = lanes.filter((l) => l !== chosenLane);
-            const secondLane = otherLanes[Math.floor(Math.random() * otherLanes.length)];
+            const secondLane = otherLanes[Math.floor(this.nextRand() * otherLanes.length)];
             this.spawnRotatingBlade(secondLane, 1.35, this.nextSpawnZ + segmentLen * 0.8);
           }
 
@@ -1995,22 +2359,22 @@ export class WorldManager {
 
         this.nextSpawnZ += segmentLen + 3.5;
       } else if (theme === 'ancient_temple') {
-        const isCollapse = Math.random() > 0.55;
+        const isCollapse = this.nextRand() > 0.55;
         this.createPlatform(0, 0, this.nextSpawnZ + segmentLen / 2, 8.2, 2, segmentLen, isCollapse);
 
-        const bladeLane = lanes[Math.floor(Math.random() * lanes.length)];
-        if (Math.random() < obstacleFrequency) {
+        const bladeLane = lanes[Math.floor(this.nextRand() * lanes.length)];
+        if (this.nextRand() < obstacleFrequency) {
           this.spawnRotatingBlade(bladeLane, 1.35, this.nextSpawnZ + segmentLen * 0.5);
         }
 
         const openLanes = lanes.filter((l) => l !== bladeLane);
-        const coinLane = openLanes[Math.floor(Math.random() * openLanes.length)];
+        const coinLane = openLanes[Math.floor(this.nextRand() * openLanes.length)];
 
-        if (Math.random() > 0.45) {
+        if (this.nextRand() > 0.45) {
           this.spawnSpeedPad(coinLane, 0.05, this.nextSpawnZ + 3);
         }
 
-        if (Math.random() < 0.3 + tierSteps * 0.08) {
+        if (this.nextRand() < 0.3 + tierSteps * 0.08) {
           this.spawnRiftGate(0, 1.8, this.nextSpawnZ + segmentLen * 0.85);
           this.spawnEnergyOrb(coinLane, 1.3, this.nextSpawnZ + segmentLen * 0.3);
         }
@@ -2020,13 +2384,13 @@ export class WorldManager {
       } else if (theme === 'crystal_cave') {
         this.createPlatform(0, 0, this.nextSpawnZ + segmentLen / 2, 8.2, 2, segmentLen, false);
 
-        const safeLane = lanes[Math.floor(Math.random() * lanes.length)];
-        if (Math.random() < obstacleFrequency) {
+        const safeLane = lanes[Math.floor(this.nextRand() * lanes.length)];
+        if (this.nextRand() < obstacleFrequency) {
           const rollerX = safeLane === 0 ? 2.0 : safeLane === -2.6 ? 1.3 : -1.3;
           this.spawnSpikedRoller(rollerX, 1.25, this.nextSpawnZ + segmentLen * 0.5);
         }
 
-        if (Math.random() > 0.5) {
+        if (this.nextRand() > 0.5) {
           this.spawnJumpPad(safeLane, 0.05, this.nextSpawnZ + 3);
         }
 
@@ -2036,13 +2400,13 @@ export class WorldManager {
       } else if (theme === 'neon_citadel') {
         this.createPlatform(0, 0, this.nextSpawnZ + segmentLen / 2, 8.4, 2, segmentLen, false);
 
-        const safeLane = lanes[Math.floor(Math.random() * lanes.length)];
+        const safeLane = lanes[Math.floor(this.nextRand() * lanes.length)];
         const hazardLanes = lanes.filter((l) => l !== safeLane);
 
         this.spawnSpeedPad(safeLane, 0.05, this.nextSpawnZ + 3.2);
         this.spawnCoinLine(safeLane, 1.0, this.nextSpawnZ + 6, 4);
         this.spawnLaserGrid(hazardLanes[0], 1.4, this.nextSpawnZ + segmentLen * 0.45);
-        if (Math.random() < 0.72) {
+        if (this.nextRand() < 0.72) {
           this.spawnLaserGrid(hazardLanes[1], 1.4, this.nextSpawnZ + segmentLen * 0.65);
         }
         if (this.spawnCounter % 2 === 0) {
@@ -2057,14 +2421,14 @@ export class WorldManager {
         const isCollapse = this.spawnCounter % 2 === 0;
         this.createPlatform(0, 0, this.nextSpawnZ + segmentLen / 2, 8.2, 2, segmentLen, isCollapse);
 
-        const openLane = lanes[Math.floor(Math.random() * lanes.length)];
+        const openLane = lanes[Math.floor(this.nextRand() * lanes.length)];
         const dangerLanes = lanes.filter((l) => l !== openLane);
 
         this.spawnRotatingBlade(dangerLanes[0], 1.35, this.nextSpawnZ + segmentLen * 0.45);
-        if (Math.random() < 0.68) {
+        if (this.nextRand() < 0.68) {
           this.spawnRotatingBlade(dangerLanes[1], 1.35, this.nextSpawnZ + segmentLen * 0.72);
         }
-        if (Math.random() > 0.45) {
+        if (this.nextRand() > 0.45) {
           this.spawnJumpPad(openLane, 0.05, this.nextSpawnZ + 2.8);
           this.spawnCoinArc(openLane, 1.8, this.nextSpawnZ + 5, 4);
         } else {
@@ -2089,7 +2453,7 @@ export class WorldManager {
           1.85 + tierSteps * 0.12
         );
 
-        const heroLane = lanes[Math.floor(Math.random() * lanes.length)];
+        const heroLane = lanes[Math.floor(this.nextRand() * lanes.length)];
         const blocked = lanes.filter((l) => l !== heroLane);
 
         this.spawnSpeedPad(heroLane, 0.05, this.nextSpawnZ + 2.5);
@@ -2106,18 +2470,18 @@ export class WorldManager {
       } else {
         this.createPlatform(0, 0, this.nextSpawnZ + segmentLen / 2, 8.2, 2, segmentLen, false);
 
-        if (Math.random() < obstacleFrequency) {
-          const obsLane = lanes[Math.floor(Math.random() * lanes.length)];
+        if (this.nextRand() < obstacleFrequency) {
+          const obsLane = lanes[Math.floor(this.nextRand() * lanes.length)];
           this.spawnRotatingBlade(obsLane, 1.35, this.nextSpawnZ + segmentLen * 0.5);
 
-          if (Math.random() < extraObstacleChance) {
+          if (this.nextRand() < extraObstacleChance) {
             const remaining = lanes.filter((l) => l !== obsLane);
             this.spawnLaserGrid(remaining[0], 1.4, this.nextSpawnZ + segmentLen * 0.8);
           }
 
           const freeLanes = lanes.filter((l) => l !== obsLane);
           this.spawnCoinLine(freeLanes[0], 1.0, this.nextSpawnZ + 4, 4);
-          if (Math.random() > 0.4) {
+          if (this.nextRand() > 0.4) {
             this.spawnCrystal(freeLanes[freeLanes.length - 1], 1.4, this.nextSpawnZ + segmentLen * 0.5);
           }
         } else {
@@ -2621,20 +2985,35 @@ export class WorldManager {
     );
   }
 
-  // --- Boss Encounter (Level 5 Sky Colossus & Level 8 Omega Rift Titan) ---
-  public spawnBoss(x: number, y: number, z: number, isOmega: boolean = false) {
+  // --- Multi-Phase Elemental Boss Encounter (Campaign every 5 levels & Nonstop Boss Rush) ---
+  public spawnBoss(
+    x: number,
+    y: number,
+    z: number,
+    levelId: number = 5,
+    bossNumber: number = 1
+  ) {
+    this.disposeCurrentBoss();
+
+    const isBossRush = levelId === BOSS_RUSH_LEVEL_ID;
+    const archetypeIndex = isBossRush
+      ? bossNumber - 1
+      : levelId === 8
+      ? 4
+      : Math.max(0, Math.floor(levelId / 5) - 1);
+    const spec = getBossArchetype(archetypeIndex);
+    const isOmega = spec.element === 'omega' || levelId === 8 || (!isBossRush && levelId % 10 === 0);
+
     const group = new THREE.Group();
 
     const bodyGeo = new THREE.DodecahedronGeometry(2.8, 1);
-    const bodyMat = isOmega
-      ? new THREE.MeshStandardMaterial({
-          color: 0x581c87,
-          emissive: 0xd97706,
-          emissiveIntensity: 0.45,
-          metalness: 0.85,
-          roughness: 0.2,
-        })
-      : this.templeMaterial;
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: spec.bodyHex,
+      emissive: spec.emissiveHex,
+      emissiveIntensity: 0.45,
+      metalness: 0.85,
+      roughness: 0.22,
+    });
     const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
     bodyMesh.castShadow = true;
     group.add(bodyMesh);
@@ -2642,48 +3021,60 @@ export class WorldManager {
     const coreGeo = new THREE.OctahedronGeometry(1.2);
     const coreMesh = new THREE.Mesh(
       coreGeo,
-      new THREE.MeshBasicMaterial({ color: isOmega ? 0xfbbf24 : 0x38bdf8 })
+      new THREE.MeshBasicMaterial({ color: spec.coreHex })
     );
-    coreMesh.position.set(0, 0, 1.8);
+    coreMesh.position.set(0, 0, -1.9);
     group.add(coreMesh);
 
     const handGeo = new THREE.BoxGeometry(1.4, 1.2, 1.8);
     const leftHand = new THREE.Group();
     const leftMesh = new THREE.Mesh(handGeo, this.stoneMaterial);
     leftHand.add(leftMesh);
-    leftHand.position.set(-4.5, -1.0, 2);
+    leftHand.position.set(-4.5, -1.0, 0);
     group.add(leftHand);
 
     const rightHand = new THREE.Group();
     const rightMesh = new THREE.Mesh(handGeo, this.stoneMaterial);
     rightHand.add(rightMesh);
-    rightHand.position.set(4.5, -1.0, 2);
+    rightHand.position.set(4.5, -1.0, 0);
     group.add(rightHand);
 
     if (isOmega) {
       group.scale.setScalar(1.22);
     }
 
-    group.position.set(x, y + 5, z);
+    group.position.set(x, y + 4.5, z);
     this.scene.add(group);
 
     const shockwaves: Array<{ mesh: THREE.Mesh; radius: number; maxRadius: number; active: boolean }> = [];
-    const swGeo = new THREE.RingGeometry(0.5, 0.8, 32);
+    const swGeo = new THREE.RingGeometry(0.5, 0.85, 32);
     swGeo.rotateX(-Math.PI / 2);
     const swMat = new THREE.MeshBasicMaterial({
-      color: isOmega ? 0xf59e0b : 0xef4444,
+      color: spec.shockwaveHex,
       transparent: true,
-      opacity: 0.8,
+      opacity: 0.85,
       side: THREE.DoubleSide,
     });
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4; i++) {
       const swMesh = new THREE.Mesh(swGeo, swMat.clone());
       swMesh.visible = false;
       this.scene.add(swMesh);
-      shockwaves.push({ mesh: swMesh, radius: 0.5, maxRadius: isOmega ? 20 : 18, active: false });
+      shockwaves.push({
+        mesh: swMesh,
+        radius: 0.5,
+        maxRadius: isOmega ? 22 : 19,
+        active: false,
+      });
     }
 
-    const hp = isOmega ? 520 : 300;
+    const hp = isBossRush
+      ? Math.round(280 * (1 + (bossNumber - 1) * 0.22))
+      : (isOmega ? 420 : 280) + Math.min(340, Math.floor(Math.max(0, levelId - 5) / 35) * 14);
+
+    const bossName = isBossRush
+      ? `Guardian #${bossNumber} · ${spec.title}`
+      : `${spec.title} · Stage ${levelId}`;
+
     this.boss = {
       group,
       bodyMesh,
@@ -2691,17 +3082,35 @@ export class WorldManager {
       leftHand,
       rightHand,
       shockwaves,
+      handSlamTimer: 0,
+      salvoCount: 0,
+      archetypeIndex,
+      coreColorHex: spec.coreHex,
+      shockwaveColorHex: spec.shockwaveHex,
       state: {
         active: true,
-        name: isOmega ? 'Omega Rift Titan — Zenith Lord' : 'Aether Titan — Sky Colossus',
+        name: bossName,
         maxHealth: hp,
         currentHealth: hp,
         phase: 1,
-        attackTimer: 0,
+        maxPhases: 3,
+        element: spec.element,
+        bossNumber,
+        attackPatternLabel: 'Phase 1 · Shockwave & Laser Lock',
+        attackTimer: 0.8,
         isStunned: false,
         stunTimer: 0,
       },
     };
+  }
+
+  public spawnNextBossRushGuardian(heroZ: number, bossNumber: number) {
+    this.ensureSafePlatformAt(heroZ + 8);
+    this.spawnBoss(0, 3, heroZ + 18, BOSS_RUSH_LEVEL_ID, bossNumber);
+    soundManager.playBossSpawn();
+    if (this.boss) {
+      this.spawnBossHitExplosion(this.boss.group.position, this.boss.coreColorHex, false);
+    }
   }
 
   public cycleEndlessAtmosphere(): void {
@@ -2830,20 +3239,20 @@ export class WorldManager {
       if (this.lightningFlashIntensity > 0.15) {
         this.dirLight.intensity = 2.4 + this.lightningFlashIntensity * 3.5;
       }
-      if (this.activeLevelConfig.id !== 99) {
+      if (this.activeLevelConfig.id !== ENDLESS_LEVEL_ID) {
         this.currentAtmosphereLabel = 'Thunderstorm · Rain';
         this.updateWeatherParticles(dt, heroZ, now, 'rain', 0xbae6fd, 0.24, 0.78);
       }
     } else if (this.dynamicWeather === 'Golden Hour') {
       this.currentWeatherType = 'embers';
-      if (this.activeLevelConfig.id !== 99) {
+      if (this.activeLevelConfig.id !== ENDLESS_LEVEL_ID) {
         this.currentAtmosphereLabel = 'Golden Hour · Embers';
         this.skyUniforms.uHorizonColor.value.lerp(_targetHorizonColor.setHex(0xfb923c), dt * 0.9);
         this.updateWeatherParticles(dt, heroZ, now, 'embers', 0xfde047, 0.3, 0.78);
       }
     } else {
       this.currentWeatherType = 'clear';
-      if (this.activeLevelConfig.id !== 99) {
+      if (this.activeLevelConfig.id !== ENDLESS_LEVEL_ID) {
         this.currentAtmosphereLabel = 'Clear Sky · Tailwind';
         this.updateWeatherParticles(dt, heroZ, now, 'clear', 0xffffff, 0.25, 0);
       }
@@ -2851,7 +3260,13 @@ export class WorldManager {
   }
 
   private updateAdventureDayCycle(dt: number, heroZ: number) {
-    if (!this.activeLevelConfig || this.activeLevelConfig.id === 99) return;
+    if (
+      !this.activeLevelConfig ||
+      this.activeLevelConfig.id === ENDLESS_LEVEL_ID ||
+      this.activeLevelConfig.id === BOSS_RUSH_LEVEL_ID
+    ) {
+      return;
+    }
 
     const progress = THREE.MathUtils.clamp(
       heroZ / Math.max(200, this.activeLevelConfig.trackLength),
@@ -2942,7 +3357,7 @@ export class WorldManager {
   }
 
   private updateEndlessAtmosphere(dt: number, heroZ: number, now: number) {
-    if (!this.activeLevelConfig || this.activeLevelConfig.id !== 99) {
+    if (!this.activeLevelConfig || this.activeLevelConfig.id !== ENDLESS_LEVEL_ID) {
       return;
     }
 
@@ -3072,23 +3487,29 @@ export class WorldManager {
       }
     }
 
-    // 2. Update active burst spark particles & shock rings
-    for (let i = this.activeParticles.length - 1; i >= 0; i--) {
-      const p = this.activeParticles[i];
-      p.life -= dt;
-      if (p.life <= 0) {
-        p.mesh.visible = false;
-        this.activeParticles.splice(i, 1);
-      } else {
-        p.mesh.position.addScaledVector(p.vel, dt);
-        p.vel.y -= p.gravity * dt;
-        p.mesh.rotation.x += p.spin.x * dt;
-        p.mesh.rotation.y += p.spin.y * dt;
-        p.mesh.rotation.z += p.spin.z * dt;
-        const alpha = p.life / p.maxLife;
-        p.mesh.scale.copy(p.scaleVec).multiplyScalar(alpha * 1.15);
-        (p.mesh.material as THREE.MeshBasicMaterial).opacity = alpha;
+    // 2. Update active burst spark particles (Single InstancedMesh update pass) & shock rings
+    if (this.activeParticles.length > 0) {
+      for (let i = this.activeParticles.length - 1; i >= 0; i--) {
+        const p = this.activeParticles[i];
+        p.life -= dt;
+        if (p.life <= 0) {
+          this.particleInstanced.setMatrixAt(p.index, _zeroMatrix);
+          this.activeParticles.splice(i, 1);
+        } else {
+          p.pos.addScaledVector(p.vel, dt);
+          p.vel.y -= p.gravity * dt;
+          p.rot.x += p.spin.x * dt;
+          p.rot.y += p.spin.y * dt;
+          p.rot.z += p.spin.z * dt;
+          const alpha = Math.max(0.05, p.life / p.maxLife);
+          _pDummy.position.copy(p.pos);
+          _pDummy.rotation.copy(p.rot);
+          _pDummy.scale.copy(p.scaleVec).multiplyScalar(alpha * 1.15);
+          _pDummy.updateMatrix();
+          this.particleInstanced.setMatrixAt(p.index, _pDummy.matrix);
+        }
       }
+      this.particleInstanced.instanceMatrix.needsUpdate = true;
     }
 
     for (let i = this.activeSparkRings.length - 1; i >= 0; i--) {
@@ -3147,49 +3568,130 @@ export class WorldManager {
       this.finishPortal.children[2].rotation.z -= dt * 2.0;
     }
 
-    // 6. Boss AI Logic
+    // 6. Multi-Phase Elemental Boss Pursuit AI & Dynamic Arena Hazards
     if (this.boss && this.boss.state.active) {
       const b = this.boss;
-      b.group.position.y = 7 + Math.sin(now * 1.8) * 0.8;
-      b.bodyMesh.rotation.y = Math.sin(now * 0.8) * 0.2;
+      const spec = getBossArchetype(b.archetypeIndex);
+
+      // Keep Boss hovering menacingly ahead of runner across Boss Rush / Campaign Boss Gauntlet
+      const targetBossZ = heroZ + 13.5;
+      b.group.position.z = THREE.MathUtils.damp(b.group.position.z, targetBossZ, 12, dt);
+      b.group.position.x = Math.sin(now * (0.9 + b.state.phase * 0.35)) * 2.3;
+      b.group.position.y = 6.2 + Math.sin(now * 2.1) * 0.65;
+      b.bodyMesh.rotation.y += dt * (0.55 + b.state.phase * 0.25);
+
+      // Update Boss Rush sky aura smoothly to match current Elemental Guardian
+      if (this.activeLevelConfig?.id === BOSS_RUSH_LEVEL_ID) {
+        const blend = Math.min(1, dt * 1.8);
+        this.skyUniforms.uTopColor.value.lerp(_targetSkyColor.setHex(spec.skyTopHex), blend);
+        this.skyUniforms.uHorizonColor.value.lerp(
+          _targetHorizonColor.setHex(spec.skyHorizonHex),
+          blend
+        );
+      }
+
+      // Evaluate Multi-Phase threshold transitions (Phase 1 -> Phase 2 -> Phase 3)
+      const hpRatio = b.state.currentHealth / Math.max(1, b.state.maxHealth);
+      const targetPhase = hpRatio <= 0.33 ? 3 : hpRatio <= 0.66 ? 2 : 1;
+      if (targetPhase > b.state.phase) {
+        b.state.phase = targetPhase;
+        b.state.isStunned = false;
+        b.state.attackTimer = 0.6;
+        soundManager.playBossPhaseShift(targetPhase);
+        this.spawnBossHitExplosion(b.group.position, b.coreColorHex, false);
+        const burstSw = b.shockwaves.find((s) => !s.active);
+        if (burstSw) {
+          burstSw.active = true;
+          burstSw.radius = 1;
+          burstSw.mesh.visible = true;
+          burstSw.mesh.position.set(b.group.position.x, 0.25, b.group.position.z - 2);
+        }
+      }
+
+      // Deterministic hand slam recovery timer (zero setTimeout usage)
+      if (b.handSlamTimer > 0) {
+        b.handSlamTimer -= dt;
+        if (b.handSlamTimer <= 0) {
+          b.leftHand.position.y = -1.0;
+          b.rightHand.position.y = -1.0;
+        }
+      }
 
       if (b.state.isStunned) {
         b.state.stunTimer -= dt;
-        (b.coreMesh.material as THREE.MeshBasicMaterial).color.set(0xfacc15);
+        b.state.attackPatternLabel = 'Core Exposed · 2.2x Crit!';
+        (b.coreMesh.material as THREE.MeshBasicMaterial).color.setHex(0xfde047);
+        b.coreMesh.scale.setScalar(1.25 + Math.sin(now * 16) * 0.15);
         if (b.state.stunTimer <= 0) {
           b.state.isStunned = false;
-          (b.coreMesh.material as THREE.MeshBasicMaterial).color.set(0x38bdf8);
+          b.coreMesh.scale.setScalar(1.0);
+          (b.coreMesh.material as THREE.MeshBasicMaterial).color.setHex(b.coreColorHex);
         }
       } else {
+        b.coreMesh.scale.setScalar(1.0);
+        b.state.attackPatternLabel =
+          b.state.phase === 3
+            ? 'Phase 3 · Overheat Finale'
+            : b.state.phase === 2
+            ? 'Phase 2 · Dual Hazard Barrage'
+            : 'Phase 1 · Shockwave & Laser Lock';
+
         b.state.attackTimer += dt;
-        const isOmegaBoss = b.state.maxHealth > 400;
-        const attackInterval = isOmegaBoss ? 3.1 : 3.8;
-        if (b.state.attackTimer > attackInterval) {
+        const attackInterval = b.state.phase === 3 ? 1.95 : b.state.phase === 2 ? 2.45 : 3.0;
+        if (b.state.attackTimer >= attackInterval) {
           b.state.attackTimer = 0;
-          b.leftHand.position.y = -4.5;
-          if (isOmegaBoss) {
-            b.rightHand.position.y = -4.5;
+          b.salvoCount += 1;
+          b.leftHand.position.y = -4.0;
+          if (b.state.phase >= 2) {
+            b.rightHand.position.y = -4.0;
           }
-          setTimeout(() => {
-            if (this.boss === b) {
-              b.leftHand.position.y = -1.0;
-              b.rightHand.position.y = -1.0;
-            }
-          }, 400);
+          b.handSlamTimer = 0.38;
+          soundManager.playBossAttack();
 
           const freeSw = b.shockwaves.find((s) => !s.active);
           if (freeSw) {
             freeSw.active = true;
             freeSw.radius = 1;
             freeSw.mesh.visible = true;
-            freeSw.mesh.position.set(b.group.position.x, 0.1, b.group.position.z - 2);
+            freeSw.mesh.position.set(b.group.position.x, 0.25, b.group.position.z - 2.5);
+          }
+
+          // Spawn Phase-Unique Arena Hazards safely 26m ahead with guaranteed open escape route
+          const lanes: (-2.6 | 0 | 2.6)[] = [-2.6, 0, 2.6];
+          const safeLane = lanes[(b.salvoCount + Math.floor(this.nextRand() * 3)) % lanes.length];
+          const dangerLanes = lanes.filter((l) => l !== safeLane);
+          const hazardZ = heroZ + 28;
+          this.spawnCounter++;
+
+          if (b.state.phase === 1) {
+            // Phase 1: Single targeted hazard + clear lane coins
+            if (b.salvoCount % 2 === 0) {
+              this.spawnLaserGrid(dangerLanes[0], 1.4, hazardZ);
+            } else {
+              this.spawnRotatingBlade(dangerLanes[0], 1.3, hazardZ);
+            }
+            this.spawnEnergyOrb(safeLane, 1.35, hazardZ);
+          } else if (b.state.phase === 2) {
+            // Phase 2: Dual-lane hazard barrage leaving 1 open speed lane
+            this.spawnLaserGrid(dangerLanes[0], 1.4, hazardZ);
+            this.spawnRotatingBlade(dangerLanes[1], 1.3, hazardZ + 1.5);
+            this.spawnCoinLine(safeLane, 1.0, hazardZ - 1, 3);
+          } else {
+            // Phase 3: Overheat gauntlet + periodic core overheat stun window!
+            this.spawnSpikedRoller(safeLane === 0 ? 1.8 : 0, 1.25, hazardZ);
+            this.spawnRotatingBlade(dangerLanes[0], 1.3, hazardZ + 4);
+            this.spawnEnergyOrb(safeLane, 1.35, hazardZ - 4);
+            if (b.salvoCount % 3 === 0) {
+              b.state.isStunned = true;
+              b.state.stunTimer = 2.4;
+            }
           }
         }
       }
 
       for (const sw of b.shockwaves) {
         if (sw.active) {
-          sw.radius += dt * 14;
+          sw.radius += dt * (13 + b.state.phase * 1.5);
           sw.mesh.scale.set(sw.radius, sw.radius, 1);
           const mat = sw.mesh.material as THREE.MeshBasicMaterial;
           mat.opacity = Math.max(0, 1 - sw.radius / sw.maxRadius);
@@ -3208,16 +3710,17 @@ export class WorldManager {
     this.collectibles.forEach((c) => this.disposeObject3D(c.mesh));
     this.tutorialGuides.forEach((g) => this.disposeObject3D(g));
     if (this.finishPortal) this.disposeObject3D(this.finishPortal);
-    if (this.boss) {
-      this.disposeObject3D(this.boss.group);
-      this.boss.shockwaves.forEach((sw) => this.disposeObject3D(sw.mesh));
-    }
+    this.disposeCurrentBoss();
 
-    this.particlePool.forEach((p) => {
-      (p.mesh.material as THREE.Material).dispose();
-    });
+    this.scene.remove(this.particleInstanced);
+    (this.particleInstanced.material as THREE.Material).dispose();
+    this.particleInstanced.dispose();
     this.sparkRingPool.forEach((r) => {
       (r.mesh.material as THREE.Material).dispose();
+    });
+    this.bladeWaves.forEach((w) => {
+      this.scene.remove(w.mesh);
+      (w.mesh.material as THREE.Material).dispose();
     });
 
     this.sharedGeometries.forEach((g) => g.dispose());

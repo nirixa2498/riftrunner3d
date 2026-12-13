@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Pause,
   Zap,
@@ -22,8 +22,13 @@ import {
   Moon,
   Snowflake,
   GraduationCap,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { PlayerStats, LevelConfig, BossState, GameState } from '../types/game';
+import { BOSS_RUSH_LEVEL_ID, ENDLESS_LEVEL_ID } from '../game/levels';
+import { soundManager } from '../game/audio';
+import { vibrationManager } from '../game/vibration';
 import { ComboMeter } from './ComboMeter';
 
 interface GameHUDProps {
@@ -36,9 +41,79 @@ interface GameHUDProps {
   showFPS: boolean;
   spatial8dAudio?: boolean;
   selectedHeroName?: string;
+  isMuted?: boolean;
+  onToggleMute?: () => void;
   onPause: () => void;
   onCycleAtmosphere?: () => void;
 }
+
+const RING_RADIUS = 14;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+const PowerUpRingBadge: React.FC<{
+  label: string;
+  timerText: string;
+  fraction: number;
+  strokeColorClass: string;
+  trackColorClass: string;
+  cardBorderClass: string;
+  icon: React.ReactNode;
+  pulseRing?: boolean;
+}> = ({
+  label,
+  timerText,
+  fraction,
+  strokeColorClass,
+  trackColorClass,
+  cardBorderClass,
+  icon,
+  pulseRing = false,
+}) => {
+  const clamped = Math.max(0, Math.min(1, fraction));
+  const dashOffset = RING_CIRCUMFERENCE * (1 - clamped);
+
+  return (
+    <div
+      className={`flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-xl border ${cardBorderClass} shadow-md`}
+    >
+      <div className="relative w-8 h-8 flex items-center justify-center shrink-0">
+        <svg className="w-8 h-8 -rotate-90" viewBox="0 0 36 36" aria-hidden="true">
+          <circle
+            cx="18"
+            cy="18"
+            r={RING_RADIUS}
+            fill="none"
+            strokeWidth="3"
+            className={trackColorClass}
+          />
+          <circle
+            cx="18"
+            cy="18"
+            r={RING_RADIUS}
+            fill="none"
+            strokeWidth="3"
+            strokeLinecap="round"
+            strokeDasharray={RING_CIRCUMFERENCE}
+            strokeDashoffset={dashOffset}
+            className={`${strokeColorClass} transition-[stroke-dashoffset] duration-100 ${
+              pulseRing ? 'animate-pulse' : ''
+            }`}
+          />
+        </svg>
+        <div className="absolute inset-0 flex items-center justify-center">{icon}</div>
+      </div>
+
+      <div className="flex flex-col leading-tight">
+        <span className="text-[10px] font-cyber font-bold uppercase tracking-wider text-white whitespace-nowrap">
+          {label}
+        </span>
+        <span className="text-[10px] font-cyber font-bold tabular-nums text-slate-200 whitespace-nowrap">
+          {timerText}
+        </span>
+      </div>
+    </div>
+  );
+};
 
 export const GameHUD: React.FC<GameHUDProps> = ({
   gameState,
@@ -49,22 +124,94 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   fps,
   showFPS,
   spatial8dAudio = true,
+  isMuted = false,
+  onToggleMute,
   onPause,
   onCycleAtmosphere,
 }) => {
   const hpPercent = Math.max(0, Math.min(100, (playerStats.currentHealth / playerStats.maxHealth) * 100));
   const energyPercent = Math.max(0, Math.min(100, (playerStats.currentEnergy / playerStats.maxEnergy) * 100));
-  const isEndless = levelConfig.id === 99;
+  const isEndless = levelConfig.id === ENDLESS_LEVEL_ID;
+  const isBossRush = levelConfig.id === BOSS_RUSH_LEVEL_ID;
   const isTutorial = levelConfig.id === 0;
-  const progressPercent = isEndless
-    ? Math.floor(((playerStats.distance % 500) / 500) * 100)
-    : Math.min(100, Math.floor((playerStats.distance / levelConfig.trackLength) * 100));
+  const progressPercent =
+    isEndless || isBossRush
+      ? Math.floor(((playerStats.distance % 500) / 500) * 100)
+      : Math.min(100, Math.floor((playerStats.distance / levelConfig.trackLength) * 100));
+
+  const [activeMilestone, setActiveMilestone] = useState<{
+    count: 10 | 25 | 50;
+    id: number;
+  } | null>(null);
+
+  const milestoneId = playerStats.lastComboMilestone?.id;
+  const milestoneCount = playerStats.lastComboMilestone?.count;
+
+  useEffect(() => {
+    if (!milestoneId || !milestoneCount || gameState !== 'running') return;
+    setActiveMilestone({ count: milestoneCount, id: milestoneId });
+    const timer = window.setTimeout(() => {
+      setActiveMilestone((prev) => (prev?.id === milestoneId ? null : prev));
+    }, 1450);
+    return () => window.clearTimeout(timer);
+  }, [milestoneId, milestoneCount, gameState]);
+
+  const [activeNearMiss, setActiveNearMiss] = useState<{
+    bonus: number;
+    id: number;
+  } | null>(null);
+
+  const nearMissId = playerStats.lastNearMiss?.id;
+  const nearMissBonus = playerStats.lastNearMiss?.bonus;
+
+  useEffect(() => {
+    if (!nearMissId || !nearMissBonus || gameState !== 'running') return;
+    setActiveNearMiss({ bonus: nearMissBonus, id: nearMissId });
+    const timer = window.setTimeout(() => {
+      setActiveNearMiss((prev) => (prev?.id === nearMissId ? null : prev));
+    }, 1150);
+    return () => window.clearTimeout(timer);
+  }, [nearMissId, nearMissBonus, gameState]);
 
   const showTierMilestone =
     gameState === 'running' &&
     !isTutorial &&
     playerStats.difficultyTier > 0 &&
     playerStats.distance % 500 < 35;
+
+  const [crystalFlashKey, setCrystalFlashKey] = useState<number>(0);
+  const [dashFlashKey, setDashFlashKey] = useState<number>(0);
+  const [hudPulseBtn, setHudPulseBtn] = useState<'atmo' | 'mute' | 'pause' | null>(null);
+
+  const crystalFlashAt = playerStats.crystalFlashAt || 0;
+  const dashFlashAt = playerStats.dashFlashAt || 0;
+
+  useEffect(() => {
+    if (!crystalFlashAt || gameState !== 'running') return;
+    setCrystalFlashKey(crystalFlashAt);
+    const timer = window.setTimeout(() => {
+      setCrystalFlashKey((prev) => (prev === crystalFlashAt ? 0 : prev));
+    }, 260);
+    return () => window.clearTimeout(timer);
+  }, [crystalFlashAt, gameState]);
+
+  useEffect(() => {
+    if (!dashFlashAt || gameState !== 'running') return;
+    setDashFlashKey(dashFlashAt);
+    const timer = window.setTimeout(() => {
+      setDashFlashKey((prev) => (prev === dashFlashAt ? 0 : prev));
+    }, 260);
+    return () => window.clearTimeout(timer);
+  }, [dashFlashAt, gameState]);
+
+  const triggerHudButtonFeedback = (kind: 'atmo' | 'mute' | 'pause') => {
+    setHudPulseBtn(kind);
+    window.setTimeout(() => {
+      setHudPulseBtn((prev) => (prev === kind ? null : prev));
+    }, 360);
+    vibrationManager.vibrateCoinPickup();
+    soundManager.playUiClick('tap');
+  };
 
   const streakBonusPct = Math.round(((playerStats.streakScoreMultiplier || 1) - 1) * 100);
   const orbMult = Math.max(2, playerStats.scoreMultiplierValue || 2);
@@ -76,7 +223,33 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         <div className="fixed inset-0 bg-cyan-100/20 pointer-events-none transition-opacity duration-75 z-10" />
       )}
 
-      {/* --- Non-Obstructive Top-Center Countdown Indicator --- */}
+      {/* Peripheral-only crystal pickup edge vignette flash */}
+      {crystalFlashKey > 0 && gameState === 'running' && (
+        <div
+          key={`crystal-${crystalFlashKey}`}
+          aria-hidden="true"
+          style={{
+            boxShadow:
+              'inset 0 0 65px rgba(56, 189, 248, 0.55), inset 0 0 110px rgba(232, 121, 249, 0.28)',
+          }}
+          className="fixed inset-0 pointer-events-none z-10 animate-flash-crystal"
+        />
+      )}
+
+      {/* Peripheral-only Rift Dash edge vignette surge */}
+      {dashFlashKey > 0 && gameState === 'running' && (
+        <div
+          key={`dash-${dashFlashKey}`}
+          aria-hidden="true"
+          style={{
+            boxShadow:
+              'inset 0 0 75px rgba(34, 211, 238, 0.65), inset 0 0 120px rgba(59, 130, 246, 0.3)',
+          }}
+          className="fixed inset-0 pointer-events-none z-10 animate-flash-dash"
+        />
+      )}
+
+      {/* --- Top-Edge Countdown Indicator (only before run starts) --- */}
       {gameState === 'countdown' && (
         <div className="absolute top-16 sm:top-20 left-1/2 -translate-x-1/2 flex flex-col items-center pointer-events-none z-30">
           <span
@@ -91,10 +264,10 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         </div>
       )}
 
-      {/* --- Interactive Tutorial Top Edge Prompt Card --- */}
+      {/* --- Interactive Tutorial Bottom-Edge Prompt Card (keeps 3D center runner unobstructed) --- */}
       {gameState === 'running' && isTutorial && playerStats.tutorialHint && (
-        <div className="absolute top-[max(4.4rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-30 pointer-events-none max-w-xs sm:max-w-md w-[88%]">
-          <div className="rounded-xl bg-slate-950/80 border border-cyan-400/75 px-3 py-1.5 shadow-[0_0_20px_rgba(56,189,248,0.3)] text-center">
+        <div className="fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-30 pointer-events-none max-w-xs sm:max-w-md w-[80%]">
+          <div className="rounded-xl bg-slate-950/85 border border-cyan-400/75 px-3 py-1.5 shadow-[0_0_20px_rgba(56,189,248,0.3)] text-center">
             <div className="flex items-center justify-center gap-1.5 text-[10px] font-cyber font-bold text-cyan-300 uppercase tracking-wider">
               <GraduationCap className="w-3 h-3 text-amber-300" />
               <span>
@@ -108,20 +281,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         </div>
       )}
 
-      {/* --- 500m Difficulty Tier Escalation Banner (slim top-edge pill) --- */}
-      {showTierMilestone && (
-        <div className="absolute top-[max(4.6rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-30 pointer-events-none">
-          <div className="flex items-center gap-1.5 px-3 py-0.5 rounded-xl bg-amber-950/90 border border-amber-400/70 text-amber-200 font-cyber font-bold text-[10px] tracking-wider uppercase shadow-[0_0_16px_rgba(245,158,11,0.4)]">
-            <Flame className="w-3 h-3 text-amber-400" />
-            <span>
-              {playerStats.difficultyTier * 500}m · Speed Tier +{playerStats.difficultyTier}
-            </span>
-          </div>
-        </div>
-      )}
-
       {/* --- Top Perimeter Bar --- */}
-      <div className="flex items-start justify-between gap-2 sm:gap-4 w-full">
+      <div className="flex items-start justify-between gap-2 sm:gap-4 w-full animate-hud-slide-in">
         {/* Left: Health, Energy, Combo Meter & Active Power-Ups */}
         <div className="flex flex-col items-start gap-2">
           <div className="pointer-events-auto flex items-center gap-2 sm:gap-3 bg-slate-950/85 border border-slate-800/90 rounded-2xl p-2 sm:p-2.5 shadow-xl backdrop-blur-none">
@@ -177,99 +338,103 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             comboMaxTime={playerStats.comboMaxTime}
           />
 
-          {/* Active Power-Up, 2x-5x Rift Orb Multiplier, Streak Bonus & Sky Fever Indicators */}
+          {/* Combo Milestone Surge Banner tucked into Top-Left Stack */}
+          {gameState === 'running' && activeMilestone && (
+            <div
+              key={activeMilestone.id}
+              className={`animate-milestone-pop px-3 py-1.5 rounded-xl border text-left shadow-xl ${
+                activeMilestone.count >= 50
+                  ? 'bg-gradient-to-r from-amber-500/95 via-fuchsia-600/95 to-rose-600/95 border-yellow-200 text-white shadow-[0_0_24px_rgba(250,204,21,0.75)]'
+                  : activeMilestone.count >= 25
+                  ? 'bg-gradient-to-r from-fuchsia-600/95 to-cyan-600/95 border-cyan-200 text-white shadow-[0_0_20px_rgba(217,70,239,0.65)]'
+                  : 'bg-gradient-to-r from-cyan-500/95 to-emerald-500/95 border-cyan-200 text-slate-950 shadow-[0_0_18px_rgba(34,211,238,0.6)]'
+              }`}
+            >
+              <div className="font-game font-black text-xs sm:text-sm tracking-wider uppercase leading-tight tabular-nums whitespace-nowrap">
+                {activeMilestone.count}X{' '}
+                {activeMilestone.count >= 50
+                  ? 'OMEGA GODLIKE!'
+                  : activeMilestone.count >= 25
+                  ? 'HYPERDRIVE!'
+                  : 'NEON SURGE!'}
+              </div>
+            </div>
+          )}
+
+          {/* Close-Call Near-Miss Adrenaline Toast */}
+          {gameState === 'running' && activeNearMiss && (
+            <div
+              key={activeNearMiss.id}
+              className="animate-milestone-pop px-2.5 py-1 rounded-xl border border-amber-300/80 bg-amber-950/90 text-amber-200 shadow-lg shadow-amber-500/25 flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Zap className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span className="font-game font-black text-[11px] tracking-wider uppercase tabular-nums">
+                CLOSE CALL +{activeNearMiss.bonus}
+              </span>
+            </div>
+          )}
+
+          {/* Active Power-Up, 2x-5x Rift Orb Multiplier, Shield & Sky Fever Circular Countdown Rings */}
           {(playerStats.hasShield ||
             playerStats.magnetTimer > 0 ||
             playerStats.scoreMultiplierTimer > 0 ||
             playerStats.feverTimer > 0 ||
             streakBonusPct > 0) && (
-            <div className="flex flex-wrap items-center gap-1.5 max-w-[240px] sm:max-w-[330px]">
+            <div className="flex flex-wrap items-center gap-1.5 max-w-[270px] sm:max-w-[380px]">
               {playerStats.scoreMultiplierTimer > 0 && (
-                <div className="flex flex-col gap-0.5 px-2.5 py-1 rounded-xl bg-gradient-to-r from-amber-950/95 to-yellow-950/90 border border-amber-400 text-amber-200 text-[10px] font-cyber font-bold uppercase shadow-[0_0_14px_rgba(251,191,36,0.45)] min-w-[108px]">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-1">
-                      <Sparkles className="w-3 h-3 text-amber-300" />
-                      {orbMult}X RIFT ORB
-                    </span>
-                    <span className="tabular-nums text-amber-300">
-                      {playerStats.scoreMultiplierTimer.toFixed(1)}s
-                    </span>
-                  </div>
-                  <div className="w-full h-1 rounded-full bg-slate-900 overflow-hidden">
-                    <div
-                      style={{
-                        width: `${Math.min(
-                          100,
-                          (playerStats.scoreMultiplierTimer /
-                            Math.max(1, playerStats.scoreMultiplierMaxTime)) *
-                            100
-                        )}%`,
-                      }}
-                      className="h-full bg-gradient-to-r from-amber-300 to-orange-400 rounded-full"
-                    />
-                  </div>
-                </div>
+                <PowerUpRingBadge
+                  label={`${orbMult}X ORB`}
+                  timerText={`${playerStats.scoreMultiplierTimer.toFixed(1)}s`}
+                  fraction={
+                    playerStats.scoreMultiplierTimer /
+                    Math.max(1, playerStats.scoreMultiplierMaxTime)
+                  }
+                  trackColorClass="stroke-amber-950/90"
+                  strokeColorClass="stroke-amber-400"
+                  cardBorderClass="bg-amber-950/92 border-amber-400/80 shadow-[0_0_14px_rgba(251,191,36,0.4)]"
+                  icon={<Sparkles className="w-3.5 h-3.5 text-amber-300" />}
+                />
               )}
 
               {playerStats.feverTimer > 0 && (
-                <div className="flex flex-col gap-0.5 px-2.5 py-1 rounded-xl bg-gradient-to-r from-rose-950/95 to-amber-950/95 border border-amber-400/80 text-amber-200 text-[10px] font-cyber font-bold uppercase shadow-[0_0_14px_rgba(251,191,36,0.45)] min-w-[104px]">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-1">
-                      <Flame className="w-3 h-3 text-amber-400" />
-                      FEVER 2X
-                    </span>
-                    <span className="tabular-nums text-amber-300">
-                      {playerStats.feverTimer.toFixed(1)}s
-                    </span>
-                  </div>
-                  <div className="w-full h-1 rounded-full bg-slate-900 overflow-hidden">
-                    <div
-                      style={{
-                        width: `${Math.min(
-                          100,
-                          (playerStats.feverTimer / Math.max(1, playerStats.feverMaxTime)) * 100
-                        )}%`,
-                      }}
-                      className="h-full bg-gradient-to-r from-amber-400 to-rose-400 rounded-full"
-                    />
-                  </div>
-                </div>
+                <PowerUpRingBadge
+                  label="FEVER 2X"
+                  timerText={`${playerStats.feverTimer.toFixed(1)}s`}
+                  fraction={playerStats.feverTimer / Math.max(1, playerStats.feverMaxTime)}
+                  trackColorClass="stroke-rose-950/90"
+                  strokeColorClass="stroke-rose-400"
+                  cardBorderClass="bg-rose-950/92 border-amber-400/80 shadow-[0_0_14px_rgba(244,63,94,0.4)]"
+                  icon={<Flame className="w-3.5 h-3.5 text-amber-300" />}
+                />
               )}
 
               {playerStats.hasShield && (
-                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-950/90 border border-emerald-400/60 text-emerald-200 text-[10px] font-cyber font-bold uppercase shadow-md">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Shield</span>
-                </div>
+                <PowerUpRingBadge
+                  label="SHIELD"
+                  timerText="ARMED"
+                  fraction={1}
+                  trackColorClass="stroke-emerald-950/90"
+                  strokeColorClass="stroke-emerald-400"
+                  cardBorderClass="bg-emerald-950/92 border-emerald-400/75 shadow-[0_0_14px_rgba(52,211,153,0.4)]"
+                  icon={<ShieldCheck className="w-3.5 h-3.5 text-emerald-300" />}
+                  pulseRing
+                />
               )}
 
               {playerStats.magnetTimer > 0 && (
-                <div className="flex flex-col gap-0.5 px-2.5 py-1 rounded-xl bg-fuchsia-950/90 border border-fuchsia-400/60 text-fuchsia-200 text-[10px] font-cyber font-bold uppercase shadow-md min-w-[92px]">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-1">
-                      <Magnet className="w-3 h-3 text-fuchsia-400" />
-                      Magnet
-                    </span>
-                    <span className="tabular-nums text-fuchsia-300">
-                      {playerStats.magnetTimer.toFixed(1)}s
-                    </span>
-                  </div>
-                  <div className="w-full h-1 rounded-full bg-slate-900 overflow-hidden">
-                    <div
-                      style={{
-                        width: `${Math.min(
-                          100,
-                          (playerStats.magnetTimer / Math.max(1, playerStats.magnetMaxTime)) * 100
-                        )}%`,
-                      }}
-                      className="h-full bg-fuchsia-400 rounded-full"
-                    />
-                  </div>
-                </div>
+                <PowerUpRingBadge
+                  label="MAGNET"
+                  timerText={`${playerStats.magnetTimer.toFixed(1)}s`}
+                  fraction={playerStats.magnetTimer / Math.max(1, playerStats.magnetMaxTime)}
+                  trackColorClass="stroke-fuchsia-950/90"
+                  strokeColorClass="stroke-fuchsia-400"
+                  cardBorderClass="bg-fuchsia-950/92 border-fuchsia-400/75 shadow-[0_0_14px_rgba(232,121,249,0.4)]"
+                  icon={<Magnet className="w-3.5 h-3.5 text-fuchsia-300" />}
+                />
               )}
 
               {streakBonusPct > 0 && (
-                <div className="flex items-center gap-1 px-2 py-1 rounded-xl bg-slate-950/90 border border-amber-500/50 text-amber-300 text-[10px] font-cyber font-bold uppercase">
+                <div className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-950/90 border border-amber-500/50 text-amber-300 text-[10px] font-cyber font-bold uppercase whitespace-nowrap">
                   <Flame className="w-3 h-3 text-amber-400" />
                   <span>+{streakBonusPct}% Streak</span>
                 </div>
@@ -278,33 +443,52 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           )}
         </div>
 
-        {/* Center: Boss Health Bar OR Compact Level Progress, Distance & Dynamic Weather */}
+        {/* Center: Multi-Phase Boss Health Bar OR Compact Level Progress, Distance & Dynamic Weather */}
         {bossState && bossState.active ? (
-          <div className="pointer-events-auto flex flex-col items-center bg-slate-950/90 border border-rose-500/60 rounded-2xl px-3.5 py-2 shadow-2xl max-w-[200px] sm:max-w-md w-full">
-            <div className="flex items-center justify-between w-full text-[11px] font-cyber font-bold text-rose-300">
+          <div className="pointer-events-auto flex flex-col items-center bg-slate-950/92 border-2 border-rose-500/70 rounded-2xl px-3.5 py-2 shadow-2xl max-w-[215px] sm:max-w-md w-full">
+            <div className="flex items-center justify-between w-full gap-2 text-[11px] font-cyber font-bold text-rose-300">
               <span className="flex items-center gap-1.5 truncate">
                 <Swords className="w-3.5 h-3.5 text-rose-400 shrink-0" />
                 {bossState.name}
               </span>
-              <span className="tabular-nums font-mono text-white">
+              <span className="tabular-nums font-mono text-white shrink-0">
                 {bossState.currentHealth}/{bossState.maxHealth}
               </span>
             </div>
             <div className="w-full h-2.5 bg-slate-900 rounded-full overflow-hidden border border-rose-900 mt-1">
               <div
                 style={{ width: `${Math.max(0, (bossState.currentHealth / bossState.maxHealth) * 100)}%` }}
-                className="h-full bg-gradient-to-r from-rose-600 via-red-500 to-amber-500 transition-all duration-150 rounded-full"
+                className={`h-full transition-all duration-150 rounded-full ${
+                  bossState.phase >= 3
+                    ? 'bg-gradient-to-r from-fuchsia-500 via-rose-500 to-amber-400'
+                    : bossState.phase === 2
+                    ? 'bg-gradient-to-r from-orange-500 via-red-500 to-amber-400'
+                    : 'bg-gradient-to-r from-rose-600 via-red-500 to-amber-500'
+                }`}
               />
             </div>
-            {bossState.isStunned && (
-              <span className="text-[9px] uppercase font-bold text-amber-300 mt-1">
-                Core Exposed · Strike Now!
+            <div className="flex items-center justify-between w-full gap-2 mt-1 text-[9px] sm:text-[10px] font-cyber font-bold uppercase tracking-wider">
+              <span
+                className={
+                  bossState.isStunned
+                    ? 'text-amber-300 animate-pulse'
+                    : bossState.phase >= 3
+                    ? 'text-fuchsia-300'
+                    : 'text-cyan-300'
+                }
+              >
+                {bossState.attackPatternLabel || `Phase ${bossState.phase}/${bossState.maxPhases || 3}`}
               </span>
-            )}
+              <span className="text-slate-300 tabular-nums shrink-0">
+                {isBossRush
+                  ? `Slain: ${playerStats.bossesDefeated || 0}`
+                  : `P${bossState.phase}/${bossState.maxPhases || 3}`}
+              </span>
+            </div>
           </div>
         ) : (
-          <div className="pointer-events-auto flex flex-col items-center bg-slate-950/85 border border-slate-800 rounded-2xl px-3 sm:px-4 py-1.5 shadow-xl min-w-[125px] sm:min-w-[220px]">
-            <div className="flex items-center justify-between w-full text-[10px] sm:text-[11px] font-cyber font-bold text-slate-300 mb-1 gap-2">
+          <div className="pointer-events-auto flex flex-col items-center bg-slate-950/85 border border-slate-800 rounded-2xl px-2.5 sm:px-4 py-1.5 shadow-xl min-w-[104px] max-w-[132px] sm:min-w-[220px] sm:max-w-xs">
+            <div className="flex items-center justify-between w-full text-[10px] sm:text-[11px] font-cyber font-bold text-slate-300 mb-1 gap-1.5 sm:gap-2">
               <span className="flex items-center gap-1 text-cyan-400 truncate max-w-[85px] sm:max-w-[145px]">
                 {isEndless ? (
                   <InfinityIcon className="w-3 h-3 shrink-0 text-purple-400" />
@@ -332,8 +516,13 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             {!isTutorial && (
               <button
                 type="button"
-                onClick={onCycleAtmosphere}
-                className="mt-1 flex items-center justify-center gap-1.5 w-full text-[10px] font-cyber font-bold text-slate-300 hover:text-white active:scale-95 transition"
+                onClick={() => {
+                  triggerHudButtonFeedback('atmo');
+                  onCycleAtmosphere?.();
+                }}
+                className={`relative mt-1 flex items-center justify-center gap-1.5 w-full text-[10px] font-cyber font-bold text-slate-300 hover:text-white active:scale-95 transition ${
+                  hudPulseBtn === 'atmo' ? 'animate-touch-press' : ''
+                }`}
                 title="Cycle Weather & Atmosphere"
               >
                 {playerStats.weatherType === 'rain' || playerStats.dynamicWeather === 'Thunderstorm' ? (
@@ -372,12 +561,55 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               </div>
             </div>
 
+            {onToggleMute && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHudButtonFeedback('mute');
+                  onToggleMute();
+                }}
+                aria-label={isMuted ? 'Unmute game audio' : 'Mute game audio'}
+                className={`relative pointer-events-auto h-10 px-2.5 sm:px-3 rounded-xl border active:scale-95 flex items-center justify-center gap-1.5 shadow-xl transition font-game font-bold text-xs uppercase tracking-wider whitespace-nowrap shrink-0 ${
+                  hudPulseBtn === 'mute' ? 'animate-touch-press' : ''
+                } ${
+                  isMuted
+                    ? 'bg-rose-950/90 border-rose-400/75 text-rose-200 hover:border-rose-300'
+                    : 'bg-slate-950/90 border-slate-600 text-cyan-200 hover:text-white hover:border-cyan-400'
+                }`}
+                title={isMuted ? 'Audio Muted (Tap to Unmute)' : 'Mute Audio & SFX'}
+              >
+                {hudPulseBtn === 'mute' && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-xl border-2 border-cyan-300 animate-touch-ripple"
+                  />
+                )}
+                {isMuted ? (
+                  <VolumeX className="w-4 h-4 text-rose-400 shrink-0" />
+                ) : (
+                  <Volume2 className="w-4 h-4 text-cyan-300 shrink-0" />
+                )}
+                <span className="hidden md:inline">{isMuted ? 'Muted' : 'Audio'}</span>
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={onPause}
-              className="pointer-events-auto h-10 px-2.5 sm:px-3.5 rounded-xl bg-slate-950/90 border border-slate-600 text-slate-100 hover:text-white hover:border-cyan-400 active:scale-95 flex items-center justify-center gap-1.5 shadow-xl transition font-game font-bold text-xs uppercase tracking-wider whitespace-nowrap shrink-0"
+              onClick={() => {
+                triggerHudButtonFeedback('pause');
+                onPause();
+              }}
+              className={`relative pointer-events-auto h-10 px-2.5 sm:px-3.5 rounded-xl bg-slate-950/90 border border-slate-600 text-slate-100 hover:text-white hover:border-cyan-400 active:scale-95 flex items-center justify-center gap-1.5 shadow-xl transition font-game font-bold text-xs uppercase tracking-wider whitespace-nowrap shrink-0 ${
+                hudPulseBtn === 'pause' ? 'animate-touch-press' : ''
+              }`}
               title="Pause Game (Esc)"
             >
+              {hudPulseBtn === 'pause' && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 rounded-xl border-2 border-cyan-300 animate-touch-ripple"
+                />
+              )}
               <Pause className="w-4 h-4 shrink-0" />
               <span className="hidden sm:inline">Pause</span>
             </button>
@@ -411,6 +643,15 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               </>
             )}
           </div>
+
+          {showTierMilestone && (
+            <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-amber-950/90 border border-amber-400/70 text-amber-200 font-cyber font-bold text-[10px] tracking-wider uppercase shadow-[0_0_14px_rgba(245,158,11,0.35)] whitespace-nowrap">
+              <Flame className="w-3 h-3 text-amber-400 shrink-0" />
+              <span>
+                {playerStats.difficultyTier * 500}m · Tier +{playerStats.difficultyTier}
+              </span>
+            </div>
+          )}
         </div>
       </div>
 

@@ -16,6 +16,7 @@ import {
   Trash2,
   Trophy,
   User,
+  Swords,
 } from 'lucide-react';
 import { LeaderboardEntry } from '../types/game';
 import {
@@ -156,20 +157,39 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
           </div>
         </div>
 
+        {/* Boss Rush Record Highlight */}
+        {(summary.bossRushBestScore > 0 || (saveData.bossRushBestCount || 0) > 0) && (
+          <div className="rounded-2xl border border-rose-500/40 bg-rose-950/20 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-cyber">
+            <span className="flex items-center gap-2 text-rose-300 font-bold uppercase tracking-wider">
+              <Swords className="w-4 h-4 text-rose-400" />
+              Boss Rush Arena Personal Best
+            </span>
+            <div className="flex items-center gap-4 tabular-nums">
+              <span className="text-slate-300">
+                Best Score: <strong className="text-amber-300">{summary.bossRushBestScore.toLocaleString()}</strong>
+              </span>
+              <span className="text-slate-300">
+                Guardians Slain: <strong className="text-rose-300">{saveData.bossRushBestCount || 0}</strong>
+              </span>
+            </div>
+          </div>
+        )}
+
         {/* Filter & Metric Controls */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-800 rounded-xl p-1">
+          <div className="flex flex-wrap items-center gap-1.5 bg-slate-900 border border-slate-800 rounded-xl p-1">
             {(
               [
                 { id: 'all', label: 'All Modes' },
                 { id: 'adventure', label: 'Adventure' },
                 { id: 'endless', label: 'Endless' },
+                { id: 'boss_rush', label: 'Boss Rush' },
               ] as const
             ).map((tab) => (
               <button
                 key={tab.id}
                 onClick={() => setModeFilter(tab.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-cyber font-bold transition ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-cyber font-bold transition whitespace-nowrap ${
                   modeFilter === tab.id
                     ? 'bg-cyan-500 text-slate-950'
                     : 'text-slate-300 hover:text-white'
@@ -255,7 +275,11 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                           {entry.playerName}
                         </span>
                         <span className="text-[11px] font-cyber text-cyan-300">
-                          {entry.mode === 'endless' ? 'Endless' : entry.levelName}
+                          {entry.mode === 'endless'
+                            ? 'Endless'
+                            : entry.mode === 'boss_rush'
+                            ? 'Boss Rush'
+                            : entry.levelName}
                         </span>
                       </div>
                       <div className="text-[11px] font-cyber text-slate-400 tabular-nums flex items-center gap-2.5">

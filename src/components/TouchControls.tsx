@@ -4,14 +4,23 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Zap, Sword } from 'lucide-react';
+import { Zap, Sword, ArrowUp } from 'lucide-react';
 import { InputState } from '../game/physics';
-import { PlayerStats } from '../types/game';
+import { vibrationManager } from '../game/vibration';
+import {
+  CustomHudLayout,
+  HudButtonsElevation,
+  HudButtonsPosition,
+  PlayerStats,
+} from '../types/game';
 
 interface TouchControlsProps {
   inputState: React.MutableRefObject<InputState>;
   playerStats: PlayerStats;
   sensitivity: number;
+  hudButtonsPosition?: HudButtonsPosition;
+  hudButtonsElevation?: HudButtonsElevation;
+  customHudLayout?: CustomHudLayout;
 }
 
 type SwipeDirection = 'left' | 'right' | 'up' | 'down';
@@ -36,37 +45,52 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   inputState,
   playerStats,
   sensitivity,
+  hudButtonsPosition = 'right',
+  hudButtonsElevation = 'standard',
+  customHudLayout,
 }) => {
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const gestureRef = useRef<ActiveGestureState | null>(null);
   const lastTapTimeRef = useRef<number>(0);
-  const feedbackTimerRef = useRef<number | null>(null);
 
   const sensitivityRef = useRef(sensitivity);
   sensitivityRef.current = sensitivity;
   const energyRef = useRef(playerStats.currentEnergy);
   energyRef.current = playerStats.currentEnergy;
 
-  const [swipeFeedback, setSwipeFeedback] = useState<{
-    dir: SwipeDirection | 'dash';
-    key: number;
-  } | null>(null);
   const [showControlTip, setShowControlTip] = useState<boolean>(true);
+  const [rippleIds, setRippleIds] = useState<{ slash: number; jump: number; dash: number }>({
+    slash: 0,
+    jump: 0,
+    dash: 0,
+  });
+  const rippleTimersRef = useRef<Record<'slash' | 'jump' | 'dash', number>>({
+    slash: 0,
+    jump: 0,
+    dash: 0,
+  });
 
-  useEffect(() => {
-    const tipTimer = window.setTimeout(() => setShowControlTip(false), 3200);
-    return () => window.clearTimeout(tipTimer);
+  const fireTouchFeedback = useCallback((key: 'slash' | 'jump' | 'dash') => {
+    const id = Date.now() + Math.random();
+    setRippleIds((prev) => ({ ...prev, [key]: id }));
+    if (rippleTimersRef.current[key]) {
+      window.clearTimeout(rippleTimersRef.current[key]);
+    }
+    rippleTimersRef.current[key] = window.setTimeout(() => {
+      setRippleIds((prev) => (prev[key] === id ? { ...prev, [key]: 0 } : prev));
+    }, 420);
+    vibrationManager.vibrateCoinPickup();
   }, []);
 
-  const showFeedback = useCallback((dir: SwipeDirection | 'dash') => {
-    if (feedbackTimerRef.current !== null) {
-      window.clearTimeout(feedbackTimerRef.current);
-    }
-    setSwipeFeedback({ dir, key: performance.now() });
-    feedbackTimerRef.current = window.setTimeout(() => {
-      setSwipeFeedback(null);
-      feedbackTimerRef.current = null;
-    }, 170);
+  useEffect(() => {
+    const timers = rippleTimersRef.current;
+    const tipTimer = window.setTimeout(() => setShowControlTip(false), 2600);
+    return () => {
+      window.clearTimeout(tipTimer);
+      window.clearTimeout(timers.slash);
+      window.clearTimeout(timers.jump);
+      window.clearTimeout(timers.dash);
+    };
   }, []);
 
   /**
@@ -101,9 +125,8 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       } else {
         inputState.current.slidePressed = true;
       }
-      showFeedback(dir);
     },
-    [inputState, showFeedback]
+    [inputState]
   );
 
   const evaluateDeltaMove = useCallback(
@@ -179,7 +202,6 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             lastTapTimeRef.current = 0;
             if (energyRef.current >= 30) {
               inputState.current.dashPressed = true;
-              showFeedback('dash');
             }
           } else {
             lastTapTimeRef.current = now;
@@ -190,7 +212,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       gestureRef.current = null;
       inputState.current.moveX = 0;
     },
-    [evaluateDeltaMove, getCalibratedThresholdPx, inputState, showFeedback]
+    [evaluateDeltaMove, getCalibratedThresholdPx, inputState]
   );
 
   // High-frequency native Pointer Events (with coalesced sample processing for 90Hz/120Hz screens)
@@ -320,27 +342,137 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
 
   useEffect(() => {
     return () => {
-      if (feedbackTimerRef.current !== null) {
-        window.clearTimeout(feedbackTimerRef.current);
-      }
       gestureRef.current = null;
       inputState.current.moveX = 0;
     };
   }, [inputState]);
 
+  const triggerJump = (e: React.PointerEvent<HTMLButtonElement>, active: boolean) => {
+    e.stopPropagation();
+    setShowControlTip(false);
+    inputState.current.jump = active;
+    if (active) {
+      inputState.current.jumpPressed = true;
+      fireTouchFeedback('jump');
+    }
+  };
+
   const triggerDash = (e: React.PointerEvent<HTMLButtonElement>, active: boolean) => {
     e.stopPropagation();
     inputState.current.dash = active;
-    if (active) inputState.current.dashPressed = true;
+    if (active) {
+      inputState.current.dashPressed = true;
+      fireTouchFeedback('dash');
+    }
   };
 
   const triggerAttack = (e: React.PointerEvent<HTMLButtonElement>, active: boolean) => {
     e.stopPropagation();
     inputState.current.attack = active;
-    if (active) inputState.current.attackPressed = true;
+    if (active) {
+      inputState.current.attackPressed = true;
+      fireTouchFeedback('slash');
+    }
   };
 
   const hasEnergyForDash = playerStats.currentEnergy >= 30;
+  const bottomOffsetClass =
+    hudButtonsElevation === 'raised'
+      ? 'bottom-[max(3.25rem,calc(env(safe-area-inset-bottom)+2.25rem))]'
+      : 'bottom-[max(1rem,env(safe-area-inset-bottom))]';
+
+  const renderSlashButton = () => (
+    <button
+      type="button"
+      onPointerDown={(e) => triggerAttack(e, true)}
+      onPointerUp={(e) => triggerAttack(e, false)}
+      onPointerCancel={(e) => triggerAttack(e, false)}
+      className={`relative overflow-visible w-16 h-16 rounded-2xl border-2 border-rose-400/75 bg-rose-950/85 active:scale-90 active:bg-rose-600 text-rose-100 flex flex-col items-center justify-center shadow-xl shadow-rose-950/60 transition-transform ${
+        rippleIds.slash ? 'animate-touch-press' : ''
+      } ${playerStats.isAttacking ? 'bg-rose-500 text-white ring-2 ring-rose-300' : ''}`}
+      title="Sword Slash (Tap / J)"
+    >
+      {rippleIds.slash > 0 && (
+        <span
+          key={rippleIds.slash}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 rounded-2xl border-2 border-rose-300 shadow-[0_0_16px_rgba(251,113,133,0.8)] animate-touch-ripple"
+        />
+      )}
+      <Sword className="w-5 h-5 sm:w-6 sm:h-6" />
+      <span className="text-[10px] font-game uppercase tracking-wider font-extrabold mt-0.5">
+        Slash
+      </span>
+    </button>
+  );
+
+  const renderJumpButton = () => (
+    <button
+      type="button"
+      onPointerDown={(e) => triggerJump(e, true)}
+      onPointerUp={(e) => triggerJump(e, false)}
+      onPointerCancel={(e) => triggerJump(e, false)}
+      aria-label="Quick Jump"
+      className={`relative overflow-visible w-16 h-16 sm:w-[70px] sm:h-16 rounded-2xl border-2 border-emerald-300/85 bg-gradient-to-b from-emerald-500/85 to-teal-900/95 active:scale-90 active:bg-emerald-400 text-white flex flex-col items-center justify-center shadow-xl shadow-emerald-500/35 transition-transform ${
+        rippleIds.jump ? 'animate-touch-press' : ''
+      }`}
+      title="Quick Jump / Double Jump (Tap / Space)"
+    >
+      {rippleIds.jump > 0 && (
+        <span
+          key={rippleIds.jump}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 rounded-2xl border-2 border-emerald-200 shadow-[0_0_18px_rgba(52,211,153,0.85)] animate-touch-ripple"
+        />
+      )}
+      <ArrowUp className="w-6 h-6 stroke-[2.75]" />
+      <span className="text-[10px] font-game uppercase font-extrabold tracking-wider mt-0.5">
+        Jump
+      </span>
+    </button>
+  );
+
+  const renderDashButton = () => (
+    <button
+      type="button"
+      onPointerDown={(e) => triggerDash(e, true)}
+      onPointerUp={(e) => triggerDash(e, false)}
+      onPointerCancel={(e) => triggerDash(e, false)}
+      disabled={!hasEnergyForDash}
+      className={`relative overflow-visible w-18 h-18 rounded-2xl border-2 flex flex-col items-center justify-center shadow-xl transition-all ${
+        hasEnergyForDash
+          ? 'border-cyan-300 bg-gradient-to-b from-cyan-500/85 to-blue-900/95 text-white active:scale-90 active:bg-cyan-400 shadow-cyan-500/40'
+          : 'border-slate-700 bg-slate-900/80 text-slate-500 opacity-65'
+      } ${rippleIds.dash ? 'animate-touch-press' : ''} ${
+        playerStats.isDashing ? 'ring-4 ring-cyan-300 bg-cyan-400 text-slate-950' : ''
+      }`}
+      title="Rift Dash (Double-Tap / Shift)"
+    >
+      {rippleIds.dash > 0 && hasEnergyForDash && (
+        <span
+          key={rippleIds.dash}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 rounded-2xl border-2 border-cyan-200 shadow-[0_0_20px_rgba(34,211,238,0.9)] animate-touch-ripple"
+        />
+      )}
+      <Zap className="w-6 h-6" />
+      <span className="text-[10px] font-game uppercase font-extrabold tracking-wider mt-0.5">
+        Dash
+      </span>
+      <span className="absolute -top-2 -right-1.5 text-[9px] bg-slate-950 border border-cyan-400 px-1.5 py-0.5 rounded-md font-mono font-bold text-cyan-300">
+        30E
+      </span>
+    </button>
+  );
+
+  const slashButton = renderSlashButton();
+
+  const jumpAndDashStack = (
+    <div className="flex flex-col items-center gap-2.5">
+      {renderJumpButton()}
+      {renderDashButton()}
+    </div>
+  );
 
   return (
     <div
@@ -348,9 +480,9 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       style={{ touchAction: 'none' }}
       className="fixed inset-0 z-20 pointer-events-auto select-none touch-none"
     >
-      {/* Brief auto-fading bottom-center quick controls legend */}
+      {/* Brief auto-fading bottom-edge keyboard legend on desktop only */}
       {showControlTip && (
-        <div className="pointer-events-none fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 hidden sm:flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-slate-950/80 border border-slate-700/80 text-[11px] font-cyber text-slate-200 shadow-lg whitespace-nowrap">
+        <div className="pointer-events-none fixed bottom-[max(0.65rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 hidden sm:flex items-center gap-2 px-3 py-1 rounded-xl bg-slate-950/75 border border-slate-700/75 text-[10px] font-cyber text-slate-300 shadow-lg whitespace-nowrap">
           <span>Swipe / A·D: Lane</span>
           <span className="text-slate-600">·</span>
           <span>Up / Space: Jump</span>
@@ -361,70 +493,75 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         </div>
       )}
 
-      {/* Brief subtle directional swipe feedback pulse (non-blocking) */}
-      {swipeFeedback && (
-        <div className="pointer-events-none fixed inset-0 flex items-center justify-center">
+      {/* Customizable Tactical Ability Pads (outer wrapper owns transform/position; inner button handles press scale) */}
+      {customHudLayout?.enabled ? (
+        <>
           <div
-            key={swipeFeedback.key}
-            className={`px-3.5 py-1 rounded-xl text-[11px] font-game font-bold uppercase tracking-widest border ${
-              swipeFeedback.dir === 'dash'
-                ? 'bg-cyan-950/85 border-cyan-300/80 text-cyan-200'
-                : 'bg-slate-950/80 border-cyan-400/60 text-cyan-200'
-            }`}
+            style={{
+              left: `${customHudLayout.slash.xPct}%`,
+              top: `${customHudLayout.slash.yPct}%`,
+              opacity: customHudLayout.opacity,
+              transform: `translate(-50%, -50%) scale(${customHudLayout.slash.scale})`,
+            }}
+            className="fixed z-30 pointer-events-auto"
           >
-            {swipeFeedback.dir === 'left'
-              ? 'Left Lane'
-              : swipeFeedback.dir === 'right'
-              ? 'Right Lane'
-              : swipeFeedback.dir === 'up'
-              ? 'Jump'
-              : swipeFeedback.dir === 'down'
-              ? 'Slide'
-              : 'Rift Dash'}
+            {renderSlashButton()}
           </div>
+
+          <div
+            style={{
+              left: `${customHudLayout.jump.xPct}%`,
+              top: `${customHudLayout.jump.yPct}%`,
+              opacity: customHudLayout.opacity,
+              transform: `translate(-50%, -50%) scale(${customHudLayout.jump.scale})`,
+            }}
+            className="fixed z-30 pointer-events-auto"
+          >
+            {renderJumpButton()}
+          </div>
+
+          <div
+            style={{
+              left: `${customHudLayout.dash.xPct}%`,
+              top: `${customHudLayout.dash.yPct}%`,
+              opacity: hasEnergyForDash
+                ? customHudLayout.opacity
+                : Math.min(0.65, customHudLayout.opacity),
+              transform: `translate(-50%, -50%) scale(${customHudLayout.dash.scale})`,
+            }}
+            className="fixed z-30 pointer-events-auto"
+          >
+            {renderDashButton()}
+          </div>
+        </>
+      ) : hudButtonsPosition === 'split' ? (
+        <>
+          <div
+            className={`fixed ${bottomOffsetClass} left-[max(1rem,env(safe-area-inset-left))] flex items-end z-30 pointer-events-auto`}
+          >
+            {slashButton}
+          </div>
+          <div
+            className={`fixed ${bottomOffsetClass} right-[max(1rem,env(safe-area-inset-right))] flex items-end z-30 pointer-events-auto`}
+          >
+            {jumpAndDashStack}
+          </div>
+        </>
+      ) : hudButtonsPosition === 'left' ? (
+        <div
+          className={`fixed ${bottomOffsetClass} left-[max(1rem,env(safe-area-inset-left))] flex items-end gap-2.5 sm:gap-3 z-30 pointer-events-auto`}
+        >
+          {jumpAndDashStack}
+          {slashButton}
+        </div>
+      ) : (
+        <div
+          className={`fixed ${bottomOffsetClass} right-[max(1rem,env(safe-area-inset-right))] flex items-end gap-2.5 sm:gap-3 z-30 pointer-events-auto`}
+        >
+          {slashButton}
+          {jumpAndDashStack}
         </div>
       )}
-
-      {/* Clean Bottom-Right Tactical Ability Pads (Slash & Rift Dash) */}
-      <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] flex items-end gap-3 z-30 pointer-events-auto">
-        <button
-          type="button"
-          onPointerDown={(e) => triggerAttack(e, true)}
-          onPointerUp={(e) => triggerAttack(e, false)}
-          onPointerCancel={(e) => triggerAttack(e, false)}
-          className={`w-16 h-16 rounded-2xl border-2 border-rose-400/75 bg-rose-950/85 active:scale-90 active:bg-rose-600 text-rose-100 flex flex-col items-center justify-center shadow-xl shadow-rose-950/60 transition-transform ${
-            playerStats.isAttacking ? 'bg-rose-500 text-white ring-2 ring-rose-300' : ''
-          }`}
-          title="Sword Slash (Tap / J)"
-        >
-          <Sword className="w-5 h-5 sm:w-6 sm:h-6" />
-          <span className="text-[10px] font-game uppercase tracking-wider font-extrabold mt-0.5">
-            Slash
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onPointerDown={(e) => triggerDash(e, true)}
-          onPointerUp={(e) => triggerDash(e, false)}
-          onPointerCancel={(e) => triggerDash(e, false)}
-          disabled={!hasEnergyForDash}
-          className={`w-18 h-18 rounded-2xl border-2 flex flex-col items-center justify-center relative shadow-xl transition-all ${
-            hasEnergyForDash
-              ? 'border-cyan-300 bg-gradient-to-b from-cyan-500/85 to-blue-900/95 text-white active:scale-90 active:bg-cyan-400 shadow-cyan-500/40'
-              : 'border-slate-700 bg-slate-900/80 text-slate-500 opacity-65'
-          } ${playerStats.isDashing ? 'ring-4 ring-cyan-300 bg-cyan-400 text-slate-950' : ''}`}
-          title="Rift Dash (Double-Tap / Shift)"
-        >
-          <Zap className="w-6 h-6" />
-          <span className="text-[10px] font-game uppercase font-extrabold tracking-wider mt-0.5">
-            Dash
-          </span>
-          <span className="absolute -top-2 -right-1.5 text-[9px] bg-slate-950 border border-cyan-400 px-1.5 py-0.5 rounded-md font-mono font-bold text-cyan-300">
-            30E
-          </span>
-        </button>
-      </div>
     </div>
   );
 };

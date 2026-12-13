@@ -64,6 +64,7 @@ export class PhysicsEngine {
   private invulnerableTimer: number = 0;
   private speedBoostTimer: number = 0;
   private dashCrackleAccumulator: number = 0;
+  private runTrailAccumulator: number = 0;
 
   // Reaction time telemetry for Adaptive Difficulty & Near-Miss tracking
   private reactionSamplesMs: number[] = [];
@@ -90,6 +91,7 @@ export class PhysicsEngine {
     this.invulnerableTimer = 0;
     this.speedBoostTimer = 0;
     this.dashCrackleAccumulator = 0;
+    this.runTrailAccumulator = 0;
     this.screenShakeUtil.reset();
     this.currentLane = 0;
     this.laneCooldownTimer = 0;
@@ -113,6 +115,7 @@ export class PhysicsEngine {
     this.slideTimer = 0;
     this.slideBufferTimer = 0;
     this.dashCrackleAccumulator = 0;
+    this.runTrailAccumulator = 0;
     this.nearMissIds.clear();
     this.screenShakeUtil.reset();
 
@@ -160,6 +163,7 @@ export class PhysicsEngine {
     world?: WorldManager,
     pos?: THREE.Vector3
   ) {
+    const prevCount = stats.comboCount;
     const prevBracket = Math.floor(stats.comboCount / 15);
     const prevMultiplier = stats.comboMultiplier;
     stats.comboCount += amount;
@@ -178,15 +182,70 @@ export class PhysicsEngine {
       soundManager.playComboEscalation(stats.comboMultiplier);
     }
 
+    // Explosive Combo Milestone Detection (10x / 25x / 50x)
+    let crossedMilestone: 10 | 25 | 50 | null = null;
+    if (prevCount < 50 && stats.comboCount >= 50) {
+      crossedMilestone = 50;
+    } else if (prevCount < 25 && stats.comboCount >= 25) {
+      crossedMilestone = 25;
+    } else if (prevCount < 10 && stats.comboCount >= 10) {
+      crossedMilestone = 10;
+    }
+
+    if (crossedMilestone) {
+      stats.lastComboMilestone = {
+        count: crossedMilestone,
+        id: Date.now() + Math.random(),
+      };
+      this.screenShakeUtil.triggerComboMilestone(crossedMilestone);
+      if (world && pos) {
+        world.spawnComboMilestoneBurst(pos, crossedMilestone);
+      }
+      soundManager.playComboEscalation(5.0);
+      vibrationManager.vibrateSkyFever();
+    }
+
     const newBracket = Math.floor(stats.comboCount / 15);
     if (newBracket > prevBracket && stats.comboCount >= 15) {
       stats.feverTimer = stats.feverMaxTime;
-      if (world && pos) {
+      if (world && pos && !crossedMilestone) {
         world.spawnCrystalSparks(pos);
       }
       soundManager.playCrystal();
       vibrationManager.vibrateSkyFever();
     }
+  }
+
+  private handleBossDefeat(
+    world: WorldManager,
+    stats: PlayerStats,
+    heroPos: THREE.Vector3,
+    activeScoreBoost: number,
+    isBossRush: boolean
+  ): boolean {
+    if (!world.boss) return false;
+    const defeatedBossNum = world.boss.state.bossNumber || 1;
+    world.spawnBossHitExplosion(world.boss.group.position, world.boss.coreColorHex, true);
+    soundManager.playBossDefeat();
+    vibrationManager.vibrateVictory();
+    this.screenShakeUtil.triggerImpact(0.85, 0.5);
+
+    stats.bossesDefeated = (stats.bossesDefeated || 0) + 1;
+    stats.score += Math.round(1500 * activeScoreBoost);
+    stats.crystals += 15;
+    stats.coins += 25;
+
+    if (isBossRush) {
+      stats.currentHealth = Math.min(stats.maxHealth, stats.currentHealth + 25);
+      stats.currentEnergy = Math.min(stats.maxEnergy, stats.currentEnergy + 50);
+      this.registerCombo(stats, 5, world, heroPos);
+      world.spawnNextBossRushGuardian(heroPos.z, defeatedBossNum + 1);
+      return false;
+    }
+
+    world.boss.state.active = false;
+    world.boss.group.visible = false;
+    return true;
   }
 
   private resetCombo(stats: PlayerStats) {
@@ -228,7 +287,8 @@ export class PhysicsEngine {
     energyRegenRate: number,
     swordDamageMultiplier: number,
     isTutorial: boolean = false,
-    jumpBoostMultiplier: number = 1.0
+    jumpBoostMultiplier: number = 1.0,
+    isBossRush: boolean = false
   ): { died: boolean; reachedGoal: boolean; bossDefeated: boolean } {
     let died = false;
     let reachedGoal = false;
@@ -309,6 +369,7 @@ export class PhysicsEngine {
       stats.currentEnergy -= 30;
       stats.isDashing = true;
       stats.dashesCount = (stats.dashesCount || 0) + 1;
+      stats.dashFlashAt = Math.round(nowMs);
       hero.animState = 'dash';
       this.screenShakeUtil.triggerDash(0.24);
       world.spawnTrailParticleBurst(pos, 'dash', true);
@@ -336,6 +397,12 @@ export class PhysicsEngine {
       if (this.dashCrackleAccumulator >= 0.055) {
         this.dashCrackleAccumulator = 0;
         world.spawnTrailParticleBurst(pos, 'speed', false);
+      }
+    } else {
+      this.runTrailAccumulator += dt;
+      if (this.runTrailAccumulator >= 0.055) {
+        this.runTrailAccumulator = 0;
+        world.spawnTrailParticleBurst(pos, 'run', false);
       }
     }
 
@@ -420,28 +487,70 @@ export class PhysicsEngine {
         }
       }
 
-      // Check Boss hit
+      // Check Boss melee hit & launch homing Rift Blade Wave projectile during boss battles
       if (world.boss && world.boss.state.active) {
+        world.launchBladeWave(pos, world.boss.coreColorHex, swordDamageMultiplier);
+
         const bossDist = world.boss.group.position.distanceTo(pos);
-        if (bossDist < 8.0) {
-          const baseDmg = world.boss.state.isStunned ? 80 : 35;
+        if (bossDist < 8.5) {
+          const baseDmg = world.boss.state.isStunned ? 84 : 38;
           const dmg = Math.round(baseDmg * swordDamageMultiplier);
           world.boss.state.currentHealth = Math.max(0, world.boss.state.currentHealth - dmg);
-          this.registerCombo(stats, 2);
+          this.registerCombo(stats, 2, world, pos);
+          world.spawnBossHitExplosion(world.boss.group.position, world.boss.coreColorHex, false);
           soundManager.playHit();
           vibrationManager.vibrateBossHit();
           this.screenShakeUtil.triggerBossHit();
 
           if (world.boss.state.currentHealth <= 0) {
-            world.boss.state.active = false;
-            world.boss.group.visible = false;
-            soundManager.playBossRoar();
-            vibrationManager.vibrateVictory();
-            this.screenShakeUtil.triggerImpact(0.85, 0.5);
-            bossDefeated = true;
-            stats.score += Math.round(1500 * activeScoreBoost);
+            if (this.handleBossDefeat(world, stats, pos, activeScoreBoost, isBossRush)) {
+              bossDefeated = true;
+            }
           }
         }
+      }
+    }
+
+    // 6b. Update Active Blade Wave Projectiles
+    for (const wave of world.bladeWaves) {
+      if (!wave.active) continue;
+      wave.life -= dt;
+      wave.pos.z += wave.speed * dt;
+      if (world.boss && world.boss.state.active) {
+        wave.pos.x = THREE.MathUtils.damp(wave.pos.x, world.boss.group.position.x, 8, dt);
+        wave.pos.y = THREE.MathUtils.damp(wave.pos.y, world.boss.group.position.y - 0.5, 8, dt);
+        wave.mesh.position.copy(wave.pos);
+
+        const hitDist = Math.hypot(
+          wave.pos.x - world.boss.group.position.x,
+          wave.pos.z - world.boss.group.position.z
+        );
+        if (hitDist < 3.8) {
+          wave.active = false;
+          wave.mesh.visible = false;
+          const baseDmg = world.boss.state.isStunned ? 78 : 34;
+          const dmg = Math.round(baseDmg * wave.damageMultiplier);
+          world.boss.state.currentHealth = Math.max(0, world.boss.state.currentHealth - dmg);
+          this.registerCombo(stats, 2, world, world.boss.group.position);
+          world.spawnBossHitExplosion(world.boss.group.position, world.boss.coreColorHex, false);
+          soundManager.playHit();
+          vibrationManager.vibrateBossHit();
+          this.screenShakeUtil.triggerBossHit();
+
+          if (world.boss.state.currentHealth <= 0) {
+            if (this.handleBossDefeat(world, stats, pos, activeScoreBoost, isBossRush)) {
+              bossDefeated = true;
+            }
+          }
+          continue;
+        }
+      } else {
+        wave.mesh.position.copy(wave.pos);
+      }
+
+      if (wave.life <= 0) {
+        wave.active = false;
+        wave.mesh.visible = false;
       }
     }
 
@@ -560,8 +669,8 @@ export class PhysicsEngine {
     const targetTiltZ = THREE.MathUtils.clamp(-dxToLane * 0.08, -0.22, 0.22);
     hero.group.rotation.z = THREE.MathUtils.damp(hero.group.rotation.z, targetTiltZ, 12, dt);
 
-    // Guaranteed floor safety in starting safe runway (or throughout Tutorial)
-    if (pos.z < 75 || isTutorial) {
+    // Guaranteed floor safety in starting safe runway, Tutorial, or Boss Rush pursuit deck
+    if (pos.z < 75 || isTutorial || isBossRush) {
       if (pos.y < 0.2) {
         pos.y = 0.2;
         this.velocity.y = 0;
@@ -595,7 +704,7 @@ export class PhysicsEngine {
       }
     }
 
-    if ((pos.z < 75 || isTutorial) && pos.y <= 0.22) {
+    if ((pos.z < 75 || isTutorial || isBossRush) && pos.y <= 0.22) {
       onPlatform = true;
     }
 
@@ -663,6 +772,7 @@ export class PhysicsEngine {
           vibrationManager.vibrateCoinPickup();
         } else if (item.type === 'crystal') {
           stats.crystals += 1;
+          stats.crystalFlashAt = Math.round(nowMs);
           this.registerCombo(stats, 2, world, itemPos);
           stats.score += Math.round(50 * stats.comboMultiplier * activeScoreBoost);
           world.spawnCrystalSparks(itemPos);
@@ -671,17 +781,17 @@ export class PhysicsEngine {
         } else if (item.type === 'energy') {
           stats.currentEnergy = Math.min(stats.maxEnergy, stats.currentEnergy + item.value);
           world.spawnPowerupSparks(itemPos, 'energy');
-          soundManager.playCoin();
+          soundManager.playEnergyOrb();
           vibrationManager.vibrateCoinPickup();
         } else if (item.type === 'powerup_magnet') {
           stats.magnetTimer = stats.magnetMaxTime;
           world.spawnPowerupSparks(itemPos, 'powerup_magnet');
-          soundManager.playCrystal();
+          soundManager.playPowerupMagnet();
           vibrationManager.vibrateMagnetPickup();
         } else if (item.type === 'powerup_shield') {
           stats.hasShield = true;
           world.spawnPowerupSparks(itemPos, 'powerup_shield');
-          soundManager.playCrystal();
+          soundManager.playPowerupShield();
           vibrationManager.vibrateShieldPickup();
         } else if (item.type === 'powerup_multiplier') {
           // 2x-5x Rift Orb Score Multiplier for 10 seconds
@@ -692,7 +802,7 @@ export class PhysicsEngine {
           stats.scoreMultiplierMaxTime = 10;
           stats.scoreMultiplierTimer = 10;
           world.spawnPowerupSparks(itemPos, 'powerup_multiplier');
-          soundManager.playCrystal();
+          soundManager.playPowerupMultiplier(chosenMult);
           vibrationManager.vibrateMultiplierPickup();
         }
       }
@@ -762,8 +872,14 @@ export class PhysicsEngine {
           Math.abs(obs.mesh.position.x - pos.x) <= 2.95
         ) {
           this.nearMissIds.add(obs.id);
-          stats.score += Math.round(35 * stats.comboMultiplier * activeScoreBoost);
+          const nearMissBonus = Math.round(35 * stats.comboMultiplier * activeScoreBoost);
+          stats.score += nearMissBonus;
+          stats.lastNearMiss = {
+            bonus: nearMissBonus,
+            id: Math.floor(performance.now() * 100) + this.nearMissIds.size,
+          };
           this.registerCombo(stats, 1, world, pos);
+          world.spawnCoinSparks(pos);
         }
       }
     }
