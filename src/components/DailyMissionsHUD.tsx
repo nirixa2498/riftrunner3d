@@ -83,8 +83,10 @@ export const DailyMissionsHUD: React.FC<DailyMissionsHUDProps> = ({
         : 'bottom-[max(0.85rem,env(safe-area-inset-bottom))] left-[max(0.75rem,env(safe-area-inset-left))]'
       : 'top-[max(5.2rem,env(safe-area-inset-top))] right-[max(0.75rem,env(safe-area-inset-right))]';
 
+  const [animKey, setAnimKey] = useState(0);
+
   return (
-    <div className={`fixed ${positionClass} z-30 pointer-events-auto select-none w-52 sm:w-60`}>
+    <div key={animKey} className={`fixed ${positionClass} z-30 pointer-events-auto select-none w-52 sm:w-60 animate-hud-slide-in`}>
       <div className="rounded-xl bg-slate-950/88 border border-slate-800/90 px-2.5 py-1.5 shadow-xl">
         {/* Compact Route Minimap Radar Strip */}
         <div className="mb-1.5 pb-1.5 border-b border-slate-800/75">
@@ -113,7 +115,10 @@ export const DailyMissionsHUD: React.FC<DailyMissionsHUDProps> = ({
 
         <button
           type="button"
-          onClick={() => setCollapsed((c) => !c)}
+          onClick={() => {
+            setCollapsed((c) => !c);
+            setAnimKey((k) => k + 1);
+          }}
           className="w-full flex items-center justify-between gap-2 text-[10px] font-cyber font-bold text-cyan-300 uppercase tracking-wider"
         >
           <span className="flex items-center gap-1.5 truncate">
@@ -134,7 +139,7 @@ export const DailyMissionsHUD: React.FC<DailyMissionsHUDProps> = ({
         </button>
 
         {!collapsed && topMissions.length > 0 && (
-          <div className="mt-1.5 flex flex-col gap-1">
+          <div className="mt-1.5 flex flex-col gap-1 animate-hud-slide-in">
             <div className="flex items-center justify-between gap-2 text-[9px] font-cyber text-slate-400 pb-1 border-b border-slate-800/80 tabular-nums">
               <span>Rotation: {dailyReset.formattedHm}</span>
               <span>Bounty: {weeklyReset.formattedDhm}</span>
