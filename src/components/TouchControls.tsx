@@ -41,7 +41,7 @@ interface ActiveGestureState {
   lockedDirection: SwipeDirection | null;
 }
 
-export const TouchControls: React.FC<TouchControlsProps> = ({
+export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
   inputState,
   playerStats,
   sensitivity,
@@ -387,7 +387,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       onPointerDown={(e) => triggerAttack(e, true)}
       onPointerUp={(e) => triggerAttack(e, false)}
       onPointerCancel={(e) => triggerAttack(e, false)}
-      className={`relative overflow-visible w-16 h-16 rounded-2xl border-2 border-rose-400/75 bg-rose-950/85 active:scale-90 active:bg-rose-600 text-rose-100 flex flex-col items-center justify-center shadow-xl shadow-rose-950/60 transition-transform ${
+      className={`relative overflow-visible w-15 h-15 sm:w-16 sm:h-16 [@media(max-height:460px)]:w-13 [@media(max-height:460px)]:h-13 rounded-2xl border-2 border-rose-400/75 bg-rose-950/85 active:scale-90 active:bg-rose-600 text-rose-100 flex flex-col items-center justify-center shadow-xl shadow-rose-950/60 transition-transform ${
         rippleIds.slash ? 'animate-touch-press' : ''
       } ${playerStats.isAttacking ? 'bg-rose-500 text-white ring-2 ring-rose-300' : ''}`}
       title="Sword Slash (Tap / J)"
@@ -399,8 +399,8 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           className="pointer-events-none absolute inset-0 rounded-2xl border-2 border-rose-300 shadow-[0_0_16px_rgba(251,113,133,0.8)] animate-touch-ripple"
         />
       )}
-      <Sword className="w-5 h-5 sm:w-6 sm:h-6" />
-      <span className="text-[10px] font-game uppercase tracking-wider font-extrabold mt-0.5">
+      <Sword className="w-5 h-5 sm:w-6 sm:h-6 [@media(max-height:460px)]:w-4 [@media(max-height:460px)]:h-4" />
+      <span className="text-[10px] [@media(max-height:460px)]:text-[9px] font-game uppercase tracking-wider font-extrabold mt-0.5">
         Slash
       </span>
     </button>
@@ -413,7 +413,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       onPointerUp={(e) => triggerJump(e, false)}
       onPointerCancel={(e) => triggerJump(e, false)}
       aria-label="Quick Jump"
-      className={`relative overflow-visible w-16 h-16 sm:w-[70px] sm:h-16 rounded-2xl border-2 border-emerald-300/85 bg-gradient-to-b from-emerald-500/85 to-teal-900/95 active:scale-90 active:bg-emerald-400 text-white flex flex-col items-center justify-center shadow-xl shadow-emerald-500/35 transition-transform ${
+      className={`relative overflow-visible w-15 h-15 sm:w-[70px] sm:h-16 [@media(max-height:460px)]:w-13 [@media(max-height:460px)]:h-13 rounded-2xl border-2 border-emerald-300/85 bg-gradient-to-b from-emerald-500/85 to-teal-900/95 active:scale-90 active:bg-emerald-400 text-white flex flex-col items-center justify-center shadow-xl shadow-emerald-500/35 transition-transform ${
         rippleIds.jump ? 'animate-touch-press' : ''
       }`}
       title="Quick Jump / Double Jump (Tap / Space)"
@@ -425,8 +425,8 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           className="pointer-events-none absolute inset-0 rounded-2xl border-2 border-emerald-200 shadow-[0_0_18px_rgba(52,211,153,0.85)] animate-touch-ripple"
         />
       )}
-      <ArrowUp className="w-6 h-6 stroke-[2.75]" />
-      <span className="text-[10px] font-game uppercase font-extrabold tracking-wider mt-0.5">
+      <ArrowUp className="w-6 h-6 [@media(max-height:460px)]:w-5 [@media(max-height:460px)]:h-5 stroke-[2.75]" />
+      <span className="text-[10px] [@media(max-height:460px)]:text-[9px] font-game uppercase font-extrabold tracking-wider mt-0.5">
         Jump
       </span>
     </button>
@@ -439,7 +439,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       onPointerUp={(e) => triggerDash(e, false)}
       onPointerCancel={(e) => triggerDash(e, false)}
       disabled={!hasEnergyForDash}
-      className={`relative overflow-visible w-18 h-18 rounded-2xl border-2 flex flex-col items-center justify-center shadow-xl transition-all ${
+      className={`relative overflow-visible w-16 h-16 sm:w-18 sm:h-18 [@media(max-height:460px)]:w-14 [@media(max-height:460px)]:h-14 rounded-2xl border-2 flex flex-col items-center justify-center shadow-xl transition-all ${
         hasEnergyForDash
           ? 'border-cyan-300 bg-gradient-to-b from-cyan-500/85 to-blue-900/95 text-white active:scale-90 active:bg-cyan-400 shadow-cyan-500/40'
           : 'border-slate-700 bg-slate-900/80 text-slate-500 opacity-65'
@@ -455,8 +455,8 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           className="pointer-events-none absolute inset-0 rounded-2xl border-2 border-cyan-200 shadow-[0_0_20px_rgba(34,211,238,0.9)] animate-touch-ripple"
         />
       )}
-      <Zap className="w-6 h-6" />
-      <span className="text-[10px] font-game uppercase font-extrabold tracking-wider mt-0.5">
+      <Zap className="w-6 h-6 [@media(max-height:460px)]:w-5 [@media(max-height:460px)]:h-5" />
+      <span className="text-[10px] [@media(max-height:460px)]:text-[9px] font-game uppercase font-extrabold tracking-wider mt-0.5">
         Dash
       </span>
       <span className="absolute -top-2 -right-1.5 text-[9px] bg-slate-950 border border-cyan-400 px-1.5 py-0.5 rounded-md font-mono font-bold text-cyan-300">
@@ -468,7 +468,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   const slashButton = renderSlashButton();
 
   const jumpAndDashStack = (
-    <div className="flex flex-col items-center gap-2.5">
+    <div className="flex flex-col items-center gap-2.5 [@media(max-height:460px)]:gap-1.5">
       {renderJumpButton()}
       {renderDashButton()}
     </div>
@@ -564,4 +564,6 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       )}
     </div>
   );
-};
+});
+
+TouchControls.displayName = 'TouchControls';

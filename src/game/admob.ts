@@ -229,6 +229,27 @@ class AdMobManager {
     return false;
   }
 
+  triggerMenuTransitionInterstitial(): boolean {
+    const now = Date.now();
+    if (this.lastInterstitialAtMs > 0 && now - this.lastInterstitialAtMs < 60_000) {
+      return false;
+    }
+    const bridge = this.getBridge();
+    if (bridge?.showInterstitial) {
+      try {
+        const shown = bridge.showInterstitial();
+        if (shown) {
+          this.lastInterstitialAtMs = now;
+          this.endedRunsSinceLastInterstitial = 0;
+          return true;
+        }
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
+
   showRewardedAd(rewardType: RewardedAdPlacement): boolean {
     const bridge = this.getBridge();
     if (!bridge?.showRewarded) return false;

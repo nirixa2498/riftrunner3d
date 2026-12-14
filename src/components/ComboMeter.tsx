@@ -120,7 +120,7 @@ export const ComboMeter: React.FC<ComboMeterProps> = ({
       )}
 
       <div
-        className={`relative pointer-events-none flex flex-col gap-1.5 bg-slate-950/92 border-2 ${tierStyles.border} rounded-2xl px-3 py-2 w-40 sm:w-48 backdrop-blur-none ${tierStyles.glow} ${
+        className={`relative pointer-events-none flex flex-col gap-1 bg-slate-950/92 border-2 ${tierStyles.border} rounded-xl sm:rounded-2xl px-2.5 py-1.5 sm:px-3 sm:py-2 w-32 sm:w-44 backdrop-blur-none ${tierStyles.glow} ${
           isHyperCombo
             ? 'animate-combo-neon-hyper ring-1 ring-amber-300/85'
             : isSurge15
@@ -130,18 +130,18 @@ export const ComboMeter: React.FC<ComboMeterProps> = ({
             : ''
         } transition-colors`}
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
+        <div className="flex items-center justify-between gap-1.5">
+          <div className="flex items-center gap-1">
             <Flame
-              className={`w-4 h-4 ${tierStyles.accentText} ${
+              className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${tierStyles.accentText} ${
                 isSurge15 ? 'animate-streak-flame' : isHighCombo ? 'animate-pulse' : ''
               }`}
             />
             <div className="flex flex-col leading-none">
-              <span className="font-game font-black text-sm text-white tabular-nums">
+              <span className="font-game font-black text-xs sm:text-sm text-white tabular-nums">
                 {comboCount}{' '}
                 <span
-                  className={`text-[10px] font-cyber ${
+                  className={`text-[9px] sm:text-[10px] font-cyber ${
                     isSurge15 ? 'text-fuchsia-300' : 'text-slate-300'
                   }`}
                 >
@@ -160,7 +160,7 @@ export const ComboMeter: React.FC<ComboMeterProps> = ({
           </div>
 
           <span
-            className={`px-2 py-0.5 rounded-lg bg-gradient-to-r ${tierStyles.badgeBg} font-game font-black text-xs tabular-nums shadow whitespace-nowrap ${
+            className={`px-1.5 sm:px-2 py-0.5 rounded-md sm:rounded-lg bg-gradient-to-r ${tierStyles.badgeBg} font-game font-black text-[10px] sm:text-xs tabular-nums shadow whitespace-nowrap ${
               isSurge15
                 ? 'animate-combo-multiplier-15x ring-2 ring-amber-200/90'
                 : isHighCombo
@@ -173,7 +173,7 @@ export const ComboMeter: React.FC<ComboMeterProps> = ({
         </div>
 
         {/* Decaying Time Bar */}
-        <div className="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+        <div className="w-full h-1 sm:h-1.5 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
           <div
             style={{ width: `${timePercent}%` }}
             className={`h-full rounded-full transition-[width] duration-75 ${

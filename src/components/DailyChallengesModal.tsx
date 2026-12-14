@@ -12,6 +12,7 @@ import {
   Clock,
   Coins,
   Crown,
+  Filter,
   Flag,
   Flame,
   Gem,
@@ -23,6 +24,8 @@ import {
   Shield,
   Sparkles,
   Trophy,
+  X,
+  Zap,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { DailyChallenge, DailyChallengesState, WeeklyBounty } from '../types/game';
@@ -32,6 +35,7 @@ import {
   DAILY_LOGIN_REWARDS,
   DAILY_MILESTONE_CHEST_T1,
   DAILY_MILESTONE_CHEST_T2,
+  DAILY_QUEST_STREAK_TIERS,
   LOGIN_STREAK_MILESTONES,
   STREAK_SCORE_TIERS,
   createDailyCheckpointForDate,
@@ -44,6 +48,7 @@ import {
   getStreakScoreMultiplier,
   getTimeUntilNextDailyReset,
   getTimeUntilNextWeeklyReset,
+  getWeeklyStreakMultiplier,
   hasCurrencyDailyQuestReroll,
   hasFreeDailyQuestRerollToken,
   isWithinDailyCheckpointWindow,
@@ -78,6 +83,7 @@ interface DailyChallengesModalProps {
   onClaimDailyCheckpoint: () => void;
   onClaimChallengeReward: (challengeId: string) => void;
   onClaimDailyQuestMilestone: (tier: 1 | 2) => void;
+  onClaimQuestStreakTier?: (daysTier: 3 | 7) => void;
   onClaimAchievementTier: (achievementId: string, tierNumber: number) => void;
   onClaimWeeklyBounty: (bountyId: string) => void;
   onClaimStreakMilestone?: (days: number) => void;
@@ -130,10 +136,67 @@ function buildMonthCalendarCells(loginDates: string[] = []): Array<{
   return cells;
 }
 
+const CLAIM_SPARK_CLASSES = [
+  'claim-spark-0 bg-amber-300 rotate-45',
+  'claim-spark-1 bg-cyan-300 rounded-full',
+  'claim-spark-2 bg-emerald-300 rotate-45',
+  'claim-spark-3 bg-amber-400 rounded-full',
+  'claim-spark-4 bg-cyan-400 rotate-45',
+  'claim-spark-5 bg-fuchsia-300 rounded-full',
+  'claim-spark-6 bg-emerald-400 rotate-45',
+  'claim-spark-7 bg-amber-200 rounded-full',
+  'claim-spark-8 bg-yellow-300 rotate-45',
+  'claim-spark-9 bg-sky-300 rounded-full',
+  'claim-spark-10 bg-orange-300 rotate-45',
+  'claim-spark-11 bg-pink-300 rounded-full',
+];
+
+const ClaimBurstOverlay: React.FC<{
+  active: boolean;
+  roundedClass?: string;
+  anchor?: 'center' | 'right';
+  ringColorClass?: string;
+}> = ({
+  active,
+  roundedClass = 'rounded-2xl',
+  anchor = 'right',
+  ringColorClass = 'border-amber-300/95',
+}) => {
+  if (!active) return null;
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-visible z-30">
+      <span
+        className={`animate-claim-halo absolute inset-0 ${roundedClass} bg-gradient-to-r from-amber-400/25 via-cyan-400/25 to-emerald-400/25`}
+      />
+      <span
+        className={`animate-claim-ripple absolute inset-0 ${roundedClass} border-2 ${ringColorClass} shadow-[0_0_28px_rgba(250,204,21,0.75)]`}
+      />
+      <span
+        className={`animate-claim-ripple-delayed absolute inset-0 ${roundedClass} border-2 border-cyan-300/90 shadow-[0_0_24px_rgba(34,211,238,0.65)]`}
+      />
+      <div
+        className={
+          anchor === 'center'
+            ? 'absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2'
+            : 'absolute right-12 top-1/2 -translate-y-1/2'
+        }
+      >
+        {CLAIM_SPARK_CLASSES.map((sparkClass, idx) => (
+          <span
+            key={idx}
+            className={`animate-claim-burst ${sparkClass} absolute w-2.5 h-2.5 shadow-[0_0_10px_currentColor]`}
+          />
+        ))}
+      </div>
+    </div>
+  );
+};
+
 const MissionCard: React.FC<{
   challenge: DailyChallenge;
   accent: 'cyan' | 'fuchsia';
   onClaim: (id: string) => void;
+  isBursting?: boolean;
   canReroll?: boolean;
   onReroll?: (id: string) => void;
   canCurrencyReroll?: boolean;
@@ -144,6 +207,7 @@ const MissionCard: React.FC<{
   challenge: ch,
   accent,
   onClaim,
+  isBursting = false,
   canReroll = false,
   onReroll,
   canCurrencyReroll = false,
@@ -156,10 +220,10 @@ const MissionCard: React.FC<{
 
   const progressGradient =
     ch.claimed || isReady
-      ? 'bg-gradient-to-r from-emerald-500 to-amber-400'
+      ? 'bg-gradient-to-r from-emerald-500 via-cyan-300 to-amber-400 shadow-[0_0_12px_rgba(16,185,129,0.6)]'
       : accent === 'fuchsia'
-      ? 'bg-gradient-to-r from-fuchsia-500 to-cyan-400'
-      : 'bg-gradient-to-r from-cyan-500 to-sky-400';
+      ? 'bg-gradient-to-r from-fuchsia-500 to-cyan-400 shadow-[0_0_10px_rgba(217,70,239,0.5)]'
+      : 'bg-gradient-to-r from-cyan-500 to-sky-400 shadow-[0_0_10px_rgba(34,211,238,0.5)]';
 
   const modeLabel = ch.singleRun ? 'Single Run' : 'Cumulative';
   const metricLabel =
@@ -184,14 +248,18 @@ const MissionCard: React.FC<{
 
   return (
     <div
-      className={`rounded-2xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition ${
-        ch.claimed
-          ? 'bg-slate-950/60 border-emerald-800/50 opacity-80'
+      className={`relative rounded-2xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition overflow-visible ${
+        isBursting
+          ? 'bg-gradient-to-r from-emerald-950/90 via-cyan-950/75 to-amber-950/80 border-amber-300 shadow-[0_0_28px_rgba(250,204,21,0.5)]'
+          : ch.claimed
+          ? 'bg-slate-950/60 border-emerald-800/50 opacity-85'
           : isReady
-          ? 'bg-slate-900 border-amber-400/70 shadow-lg shadow-amber-950/30'
+          ? 'bg-slate-900 border-amber-400/75 shadow-lg shadow-amber-950/35'
           : 'bg-slate-900/75 border-slate-800'
       }`}
     >
+      <ClaimBurstOverlay active={isBursting} roundedClass="rounded-2xl" anchor="right" />
+
       <div className="flex-1 space-y-2">
         <div className="flex items-center justify-between gap-3">
           <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
@@ -211,23 +279,27 @@ const MissionCard: React.FC<{
 
         <p className="text-xs text-slate-400 font-cyber">{ch.description}</p>
 
-        <div className="w-full h-2.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+        <div className="w-full h-2.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800 relative">
           <div
             style={{ width: `${pct}%` }}
-            className={`h-full rounded-full transition-all duration-300 ${progressGradient}`}
-          />
+            className={`relative h-full rounded-full transition-all duration-300 overflow-hidden ${progressGradient}`}
+          >
+            {pct > 0 && (
+              <span className="animate-quest-shimmer absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-white/45 to-transparent" />
+            )}
+          </div>
         </div>
       </div>
 
       {/* Reward & Claim Action */}
       <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0 min-w-[165px]">
-        <div className="flex flex-wrap items-center justify-end gap-2.5 text-xs font-cyber font-bold tabular-nums">
-          <span className="flex items-center gap-1 text-amber-300">
-            <Coins className="w-3.5 h-3.5" />
+        <div className="flex flex-wrap items-center justify-end gap-2 text-xs font-cyber font-bold tabular-nums">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-950/60 border border-amber-500/40 text-amber-300">
+            <Coins className="w-3.5 h-3.5 text-amber-300 drop-shadow-[0_0_5px_rgba(251,191,36,0.75)]" />
             +{ch.rewardCoins}
           </span>
-          <span className="flex items-center gap-1 text-cyan-300">
-            <Gem className="w-3.5 h-3.5" />
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-cyan-950/70 border border-cyan-400/50 text-cyan-200 shadow-[0_0_10px_rgba(34,211,238,0.22)]">
+            <Gem className="w-3.5 h-3.5 text-cyan-300 drop-shadow-[0_0_6px_rgba(34,211,238,0.95)]" />
             +{ch.rewardCrystals}
           </span>
           {boosterMeta && (
@@ -312,21 +384,30 @@ const MissionCard: React.FC<{
 const WeeklyBountyCard: React.FC<{
   bounty: WeeklyBounty;
   armorAlreadyOwned: boolean;
+  isBursting?: boolean;
   onClaim: (id: string) => void;
-}> = ({ bounty, armorAlreadyOwned, onClaim }) => {
+}> = ({ bounty, armorAlreadyOwned, isBursting = false, onClaim }) => {
   const pct = Math.min(100, Math.floor((bounty.progress / bounty.target) * 100));
   const isReady = bounty.progress >= bounty.target && !bounty.claimed;
 
   return (
     <div
-      className={`rounded-2xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition ${
-        bounty.claimed
+      className={`relative rounded-2xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition overflow-visible ${
+        isBursting
+          ? 'bg-gradient-to-r from-purple-950/95 via-amber-950/75 to-emerald-950/85 border-amber-300 shadow-[0_0_30px_rgba(250,204,21,0.5)]'
+          : bounty.claimed
           ? 'bg-slate-950/60 border-emerald-700/50'
           : isReady
           ? 'bg-gradient-to-r from-purple-950/90 to-slate-900 border-amber-400 shadow-lg shadow-amber-950/30'
           : 'bg-slate-900/80 border-purple-800/50'
       }`}
     >
+      <ClaimBurstOverlay
+        active={isBursting}
+        roundedClass="rounded-2xl"
+        anchor="right"
+        ringColorClass="border-fuchsia-300/95"
+      />
       <div className="flex-1 space-y-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -372,7 +453,10 @@ const WeeklyBountyCard: React.FC<{
         ) : isReady ? (
           <button
             type="button"
-            onClick={() => onClaim(bounty.id)}
+            onClick={() => {
+              soundManager.playUiClick('claim');
+              onClaim(bounty.id);
+            }}
             className="px-4 py-2 rounded-xl bg-gradient-to-r from-pink-500 via-amber-400 to-orange-500 text-slate-950 font-game font-black text-xs uppercase tracking-wider hover:brightness-110 active:scale-95 transition whitespace-nowrap"
           >
             Claim Exclusive Skin
@@ -396,6 +480,7 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
   onClaimDailyCheckpoint,
   onClaimChallengeReward,
   onClaimDailyQuestMilestone,
+  onClaimQuestStreakTier,
   onClaimAchievementTier,
   onClaimWeeklyBounty,
   onClaimStreakMilestone,
@@ -413,7 +498,13 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
   const supplyBoosterMeta =
     PRE_RUN_BOOSTERS.find((b) => b.id === supplyStatus.boosterId) || PRE_RUN_BOOSTERS[0];
   const [activeTab, setActiveTab] = useState<'quests' | 'achievements' | 'streak' | 'archive'>('quests');
-  const [archiveFilter, setArchiveFilter] = useState<'all' | 'daily' | 'mini' | 'weekly'>('all');
+  const [taskFilter, setTaskFilter] = useState<'all' | 'active' | 'claimable' | 'completed'>('all');
+  const [burstMap, setBurstMap] = useState<Record<string, number>>({});
+  const [showStreakCalendarPopup, setShowStreakCalendarPopup] = useState(false);
+  const [selectedCalendarDay, setSelectedCalendarDay] = useState<number>(
+    () => ((Math.max(1, dailyState.loginStreak) - 1) % DAILY_LOGIN_REWARDS.length) + 1
+  );
+  const [archiveFilter, setArchiveFilter] = useState<'all' | 'quests' | 'achievements' | 'daily' | 'weekly'>('all');
   const [nowTick, setNowTick] = useState(() => Date.now());
 
   useEffect(() => {
@@ -421,15 +512,48 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
     return () => window.clearInterval(id);
   }, []);
 
+  const triggerClaimBurst = (id: string) => {
+    const token = Date.now() + Math.random();
+    setBurstMap((prev) => ({ ...prev, [id]: token }));
+    fireStreakConfetti();
+    window.setTimeout(() => {
+      setBurstMap((prev) => {
+        if (prev[id] !== token) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    }, 820);
+  };
+
   const nowDate = new Date(nowTick);
   const dailyCountdown = getTimeUntilNextDailyReset(nowDate);
   const weeklyCountdown = getTimeUntilNextWeeklyReset(nowDate);
   const claimedStreakMilestones = new Set(dailyState.claimedStreakMilestones || []);
 
   const todayLoginReward = getRewardForLoginStreak(dailyState.loginStreak);
-  const currentDayInCycle = ((Math.max(1, dailyState.loginStreak) - 1) % 7) + 1;
+  const currentDayInCycle =
+    ((Math.max(1, dailyState.loginStreak) - 1) % DAILY_LOGIN_REWARDS.length) + 1;
   const miniMissions = dailyState.miniMissions || [];
   const weeklyBounties = dailyState.weeklyBounties || [];
+  const weeklyStreakInfo = getWeeklyStreakMultiplier(dailyState.weeklyCompletionStreak || 0);
+  const dailyQuestStreakDays = dailyState.dailyQuestStreak || 0;
+  const claimedDailyQuestStreakTiers = dailyState.claimedDailyQuestStreakTiers || [];
+  const matchesTaskFilter = (ch: DailyChallenge) => {
+    if (taskFilter === 'active') return ch.progress < ch.target && !ch.claimed;
+    if (taskFilter === 'claimable') return ch.progress >= ch.target && !ch.claimed;
+    if (taskFilter === 'completed') return ch.claimed;
+    return true;
+  };
+  const filteredDailyChallenges = dailyState.challenges.filter(matchesTaskFilter);
+  const filteredMiniMissions = miniMissions.filter(matchesTaskFilter);
+  const allQuestsList = [...dailyState.challenges, ...miniMissions];
+  const taskFilterCounts = {
+    all: allQuestsList.length,
+    active: allQuestsList.filter((c) => c.progress < c.target && !c.claimed).length,
+    claimable: allQuestsList.filter((c) => c.progress >= c.target && !c.claimed).length,
+    completed: allQuestsList.filter((c) => c.claimed).length,
+  };
   const missionHistory = dailyState.missionHistory || [];
   const unclaimedHistoryCount = missionHistory.filter((h) => !h.claimed).length;
   const totalHistoryCoins = missionHistory
@@ -440,8 +564,10 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
     .reduce((sum, h) => sum + h.rewardCrystals, 0);
   const uniqueArchiveDays = new Set(missionHistory.map((h) => h.dateKey)).size;
   const filteredHistory =
-    archiveFilter === 'all'
+    archiveFilter === 'all' || archiveFilter === 'quests'
       ? missionHistory
+      : archiveFilter === 'achievements'
+      ? []
       : missionHistory.filter((h) => h.source === archiveFilter);
 
   const activeStreakMult = getStreakScoreMultiplier(dailyState.loginStreak);
@@ -493,12 +619,49 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
   }
   const totalTiersPossible = ACHIEVEMENT_DEFINITIONS.length * 4;
 
+  const historicalAchievements = ACHIEVEMENT_DEFINITIONS.flatMap((def) => {
+    const prog = achievementProgressList.find((a) => a.id === def.id);
+    if (!prog || !prog.claimedTiers || prog.claimedTiers.length === 0) return [];
+    return def.tiers
+      .filter((tier) => prog.claimedTiers.includes(tier.tier))
+      .map((tier) => ({
+        id: `${def.id}_tier_${tier.tier}`,
+        achievementId: def.id,
+        title: def.title,
+        rankLabel: tier.rankLabel,
+        tierNumber: tier.tier,
+        description: def.description,
+        target: tier.target,
+        metric: def.metric,
+        rewardCoins: tier.rewardCoins,
+        rewardCrystals: tier.rewardCrystals,
+        rewardSpins: tier.rewardSpins,
+        rewardTrailName: tier.rewardTrailName,
+        rewardHeroName: tier.rewardHeroName,
+        isMaxTier: tier.tier === def.tiers.length,
+      }));
+  });
+
+  const historicalAchievementsCoins = historicalAchievements.reduce(
+    (sum, a) => sum + (a.rewardCoins || 0),
+    0
+  );
+  const historicalAchievementsCrystals = historicalAchievements.reduce(
+    (sum, a) => sum + (a.rewardCrystals || 0),
+    0
+  );
+
+  const questStreakClaimableCount = DAILY_QUEST_STREAK_TIERS.filter(
+    (t) => dailyQuestStreakDays >= t.days && !claimedDailyQuestStreakTiers.includes(t.days)
+  ).length;
+
   const questsClaimableCount =
     dailyState.challenges.filter((c) => c.progress >= c.target && !c.claimed).length +
     miniMissions.filter((m) => m.progress >= m.target && !m.claimed).length +
     (checkpointReadyToClaim ? 1 : 0) +
     (t1Ready ? 1 : 0) +
-    (t2Ready ? 1 : 0);
+    (t2Ready ? 1 : 0) +
+    questStreakClaimableCount;
 
   const unclaimedMilestonesCount = LOGIN_STREAK_MILESTONES.filter(
     (ms) => dailyState.loginStreak >= ms.days && !claimedStreakMilestones.has(ms.days)
@@ -695,7 +858,18 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {/* Chest 1: 2/4 */}
-                <div className="rounded-xl border border-slate-700 bg-slate-950/75 p-3.5 flex items-center justify-between gap-3">
+                <div
+                  className={`relative rounded-xl border p-3.5 flex items-center justify-between gap-3 transition overflow-visible ${
+                    burstMap['chest_t1']
+                      ? 'border-amber-300 bg-emerald-950/75 shadow-[0_0_24px_rgba(250,204,21,0.5)]'
+                      : 'border-slate-700 bg-slate-950/75'
+                  }`}
+                >
+                  <ClaimBurstOverlay
+                    active={Boolean(burstMap['chest_t1'])}
+                    roundedClass="rounded-xl"
+                    anchor="right"
+                  />
                   <div>
                     <div className="font-game font-bold text-sm text-white">
                       Silver Quest Chest (2/4)
@@ -713,7 +887,11 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                   ) : t1Ready ? (
                     <button
                       type="button"
-                      onClick={() => onClaimDailyQuestMilestone(1)}
+                      onClick={() => {
+                        soundManager.playUiClick('claim');
+                        triggerClaimBurst('chest_t1');
+                        onClaimDailyQuestMilestone(1);
+                      }}
                       className="px-3.5 py-2 rounded-xl bg-amber-400 text-slate-950 font-game font-black text-xs uppercase whitespace-nowrap hover:brightness-110 active:scale-95 transition"
                     >
                       Open Chest
@@ -726,7 +904,19 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                 </div>
 
                 {/* Chest 2: 4/4 Epic */}
-                <div className="rounded-xl border border-amber-500/45 bg-slate-950/75 p-3.5 flex items-center justify-between gap-3">
+                <div
+                  className={`relative rounded-xl border p-3.5 flex items-center justify-between gap-3 transition overflow-visible ${
+                    burstMap['chest_t2']
+                      ? 'border-amber-300 bg-amber-950/80 shadow-[0_0_28px_rgba(250,204,21,0.6)]'
+                      : 'border-amber-500/45 bg-slate-950/75'
+                  }`}
+                >
+                  <ClaimBurstOverlay
+                    active={Boolean(burstMap['chest_t2'])}
+                    roundedClass="rounded-xl"
+                    anchor="right"
+                    ringColorClass="border-cyan-300"
+                  />
                   <div>
                     <div className="font-game font-bold text-sm text-amber-200">
                       Epic Rift Chest (4/4)
@@ -745,7 +935,11 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                   ) : t2Ready ? (
                     <button
                       type="button"
-                      onClick={() => onClaimDailyQuestMilestone(2)}
+                      onClick={() => {
+                        soundManager.playUiClick('claim');
+                        triggerClaimBurst('chest_t2');
+                        onClaimDailyQuestMilestone(2);
+                      }}
                       className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-game font-black text-xs uppercase whitespace-nowrap hover:brightness-110 active:scale-95 transition"
                     >
                       Open Epic Chest
@@ -759,16 +953,136 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
               </div>
             </div>
 
+            {/* 3-Day & 7-Day Consecutive Full Daily Quest Streak Milestone Chests */}
+            <div className="rounded-2xl border border-cyan-500/50 bg-gradient-to-r from-cyan-950/45 via-slate-900 to-purple-950/45 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-game font-bold text-lg text-cyan-300 flex items-center gap-2">
+                    <Flame className="w-5 h-5 text-amber-400" />
+                    Consecutive Daily Quest Streak Chests
+                  </h3>
+                  <p className="text-xs font-cyber text-slate-300 mt-0.5">
+                    Finish all 4 daily quests on consecutive days to unlock the 3-Day Mastery Tier &amp; 7-Day Grand Bonus Chest.
+                  </p>
+                </div>
+                <span className="px-3 py-1.5 rounded-xl bg-slate-950/90 border border-cyan-400/50 text-xs font-game font-black text-amber-300 tabular-nums">
+                  {dailyQuestStreakDays} Consecutive {dailyQuestStreakDays === 1 ? 'Day' : 'Days'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {DAILY_QUEST_STREAK_TIERS.map((tier) => {
+                  const pct = Math.min(100, Math.round((dailyQuestStreakDays / tier.days) * 100));
+                  const isClaimed = claimedDailyQuestStreakTiers.includes(tier.days);
+                  const isReady = dailyQuestStreakDays >= tier.days && !isClaimed;
+                  const cardBurstKey = `quest_streak_${tier.days}`;
+                  const boosterMeta = PRE_RUN_BOOSTERS.find((b) => b.id === tier.rewardBoosterId);
+
+                  return (
+                    <div
+                      key={tier.days}
+                      className={`relative rounded-xl border p-4 space-y-3 transition overflow-visible ${
+                        burstMap[cardBurstKey]
+                          ? 'border-amber-300 bg-emerald-950/80 shadow-[0_0_26px_rgba(34,211,238,0.55)]'
+                          : isClaimed
+                          ? 'border-emerald-700/60 bg-slate-950/75'
+                          : isReady
+                          ? 'border-amber-400 bg-gradient-to-br from-amber-950/65 to-slate-950 shadow-lg shadow-amber-950/35'
+                          : 'border-slate-800 bg-slate-950/80'
+                      }`}
+                    >
+                      <ClaimBurstOverlay
+                        active={Boolean(burstMap[cardBurstKey])}
+                        roundedClass="rounded-xl"
+                        anchor="right"
+                      />
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-game font-bold text-sm text-white flex items-center gap-1.5">
+                            <Crown className={`w-4 h-4 ${tier.days === 7 ? 'text-amber-300' : 'text-cyan-300'}`} />
+                            {tier.title}
+                          </div>
+                          <p className="text-[11px] font-cyber text-slate-400 mt-0.5">{tier.subtitle}</p>
+                        </div>
+                        <span className="text-xs font-cyber font-bold text-cyan-300 tabular-nums shrink-0">
+                          {Math.min(dailyQuestStreakDays, tier.days)}/{tier.days}d
+                        </span>
+                      </div>
+
+                      <div className="w-full h-2 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+                        <div
+                          style={{ width: `${pct}%` }}
+                          className={`relative h-full rounded-full transition-all duration-300 overflow-hidden ${
+                            isReady || isClaimed
+                              ? 'bg-gradient-to-r from-emerald-400 to-amber-300'
+                              : 'bg-gradient-to-r from-cyan-500 to-purple-500'
+                          }`}
+                        >
+                          {pct > 0 && (
+                            <span className="animate-quest-shimmer absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-white/40 to-transparent" />
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-cyber font-bold tabular-nums">
+                          <span className="text-amber-300">+{tier.rewardCoins}c</span>
+                          <span className="text-cyan-300 flex items-center gap-0.5">
+                            <Gem className="w-3 h-3 text-cyan-300 drop-shadow-[0_0_5px_rgba(34,211,238,0.9)]" />
+                            +{tier.rewardCrystals}g
+                          </span>
+                          <span className="text-purple-300">+{tier.rewardSpins} Spin</span>
+                          {boosterMeta && (
+                            <span className="text-emerald-300">+1 {boosterMeta.label}</span>
+                          )}
+                        </div>
+
+                        {isClaimed ? (
+                          <span className="inline-flex items-center gap-1 text-xs font-cyber font-bold text-emerald-400">
+                            <CheckCircle2 className="w-4 h-4" />
+                            Claimed
+                          </span>
+                        ) : isReady && onClaimQuestStreakTier ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              soundManager.playUiClick('claim');
+                              triggerClaimBurst(cardBurstKey);
+                              onClaimQuestStreakTier(tier.days);
+                            }}
+                            className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-game font-black text-xs uppercase hover:brightness-110 active:scale-95 transition whitespace-nowrap"
+                          >
+                            {tier.days === 7 ? 'Open 7d Chest' : 'Claim 3d Tier'}
+                          </button>
+                        ) : (
+                          <span className="text-[11px] font-cyber text-slate-500 tabular-nums">
+                            {pct}% Ready
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Daily Checkpoint: 1000m Single-Session Currency Chest */}
             <div
-              className={`rounded-2xl border p-5 space-y-3.5 transition ${
-                checkpoint.claimed
+              className={`relative rounded-2xl border p-5 space-y-3.5 transition overflow-visible ${
+                burstMap['daily_checkpoint']
+                  ? 'border-amber-300 bg-emerald-950/75 shadow-[0_0_28px_rgba(250,204,21,0.55)]'
+                  : checkpoint.claimed
                   ? 'border-emerald-700/50 bg-slate-900/65'
                   : checkpointReadyToClaim
                   ? 'border-amber-400 bg-gradient-to-r from-amber-950/75 via-slate-900 to-cyan-950/60 shadow-lg shadow-amber-950/40'
                   : 'border-cyan-500/45 bg-slate-900/80'
               }`}
             >
+              <ClaimBurstOverlay
+                active={Boolean(burstMap['daily_checkpoint'])}
+                roundedClass="rounded-2xl"
+                anchor="right"
+              />
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <div className="flex flex-wrap items-center gap-2.5">
@@ -812,7 +1126,11 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                   ) : checkpointReadyToClaim ? (
                     <button
                       type="button"
-                      onClick={onClaimDailyCheckpoint}
+                      onClick={() => {
+                        soundManager.playUiClick('claim');
+                        triggerClaimBurst('daily_checkpoint');
+                        onClaimDailyCheckpoint();
+                      }}
                       className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-game font-black text-xs uppercase tracking-wider flex items-center gap-1.5 hover:brightness-110 active:scale-95 transition shadow-lg shadow-amber-500/25 whitespace-nowrap"
                     >
                       <Gift className="w-4 h-4" />
@@ -850,7 +1168,19 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
             {/* Daily Instant Crystal & Free Booster Drops */}
             {onClaimInstantSupply && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="rounded-2xl border border-cyan-500/45 bg-gradient-to-r from-cyan-950/60 to-slate-900 p-4 flex items-center justify-between gap-3">
+                <div
+                  className={`relative rounded-2xl border p-4 flex items-center justify-between gap-3 transition overflow-visible ${
+                    burstMap['supply_crystals']
+                      ? 'border-cyan-300 bg-cyan-950/85 shadow-[0_0_26px_rgba(34,211,238,0.55)]'
+                      : 'border-cyan-500/45 bg-gradient-to-r from-cyan-950/60 to-slate-900'
+                  }`}
+                >
+                  <ClaimBurstOverlay
+                    active={Boolean(burstMap['supply_crystals'])}
+                    roundedClass="rounded-2xl"
+                    anchor="right"
+                    ringColorClass="border-cyan-300"
+                  />
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-xl bg-cyan-500/20 border border-cyan-400/50 flex items-center justify-center text-cyan-300 shrink-0">
                       <Gem className="w-5 h-5" />
@@ -869,6 +1199,7 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                       type="button"
                       onClick={() => {
                         soundManager.playUiClick('claim');
+                        triggerClaimBurst('supply_crystals');
                         onClaimInstantSupply('crystals');
                       }}
                       className="px-3.5 py-2 rounded-xl bg-cyan-400 text-slate-950 font-game font-black text-xs uppercase hover:brightness-110 active:scale-95 transition whitespace-nowrap shrink-0"
@@ -883,7 +1214,19 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                   )}
                 </div>
 
-                <div className="rounded-2xl border border-emerald-500/45 bg-gradient-to-r from-emerald-950/60 to-slate-900 p-4 flex items-center justify-between gap-3">
+                <div
+                  className={`relative rounded-2xl border p-4 flex items-center justify-between gap-3 transition overflow-visible ${
+                    burstMap['supply_booster']
+                      ? 'border-emerald-300 bg-emerald-950/85 shadow-[0_0_26px_rgba(52,211,153,0.55)]'
+                      : 'border-emerald-500/45 bg-gradient-to-r from-emerald-950/60 to-slate-900'
+                  }`}
+                >
+                  <ClaimBurstOverlay
+                    active={Boolean(burstMap['supply_booster'])}
+                    roundedClass="rounded-2xl"
+                    anchor="right"
+                    ringColorClass="border-emerald-300"
+                  />
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center text-emerald-300 shrink-0">
                       <Shield className="w-5 h-5" />
@@ -902,6 +1245,7 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                       type="button"
                       onClick={() => {
                         soundManager.playUiClick('claim');
+                        triggerClaimBurst('supply_booster');
                         onClaimInstantSupply('booster');
                       }}
                       className="px-3.5 py-2 rounded-xl bg-emerald-400 text-slate-950 font-game font-black text-xs uppercase hover:brightness-110 active:scale-95 transition whitespace-nowrap shrink-0"
@@ -917,6 +1261,43 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                 </div>
               </div>
             )}
+
+            {/* Task Status Filter Toggle Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-slate-900/75 px-4 py-2.5">
+              <div className="flex items-center gap-2 text-xs font-cyber font-bold text-slate-300">
+                <Filter className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Filter Quests &amp; Missions:</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'active', label: 'Active' },
+                    { id: 'claimable', label: 'Claimable' },
+                    { id: 'completed', label: 'Completed' },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => {
+                      soundManager.playUiClick('tap');
+                      setTaskFilter(f.id);
+                    }}
+                    className={`px-3 py-1 rounded-xl font-cyber font-bold text-xs transition flex items-center gap-1.5 whitespace-nowrap ${
+                      taskFilter === f.id
+                        ? f.id === 'claimable'
+                          ? 'bg-amber-400 text-slate-950 shadow-sm shadow-amber-400/30'
+                          : 'bg-cyan-400 text-slate-950 shadow-sm shadow-cyan-400/30'
+                        : 'bg-slate-950 text-slate-300 hover:text-white border border-slate-800'
+                    }`}
+                  >
+                    <span>{f.label}</span>
+                    <span className="text-[10px] opacity-80 tabular-nums">({taskFilterCounts[f.id]})</span>
+                  </button>
+                ))}
+              </div>
+            </div>
 
             {/* Today's Real-Time Trackable Daily Challenges */}
             <div className="space-y-3">
@@ -969,24 +1350,34 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-3">
-                {dailyState.challenges.map((ch) => (
-                  <MissionCard
-                    key={ch.id}
-                    challenge={ch}
-                    accent="cyan"
-                    onClaim={onClaimChallengeReward}
-                    canReroll={freeRerollAvailable && Boolean(onRerollDailyQuest)}
-                    onReroll={onRerollDailyQuest}
-                    canCurrencyReroll={
-                      currencyRerollAvailable && Boolean(onRerollDailyQuestWithCurrency)
-                    }
-                    coins={coins}
-                    crystals={crystals}
-                    onCurrencyReroll={onRerollDailyQuestWithCurrency}
-                  />
-                ))}
-              </div>
+              {filteredDailyChallenges.length === 0 ? (
+                <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5 text-center text-xs font-cyber text-slate-400">
+                  No daily quests match the <strong className="text-cyan-300">{taskFilter}</strong> filter.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-3">
+                  {filteredDailyChallenges.map((ch) => (
+                    <MissionCard
+                      key={ch.id}
+                      challenge={ch}
+                      accent="cyan"
+                      isBursting={Boolean(burstMap[ch.id])}
+                      onClaim={(id) => {
+                        triggerClaimBurst(id);
+                        onClaimChallengeReward(id);
+                      }}
+                      canReroll={freeRerollAvailable && Boolean(onRerollDailyQuest)}
+                      onReroll={onRerollDailyQuest}
+                      canCurrencyReroll={
+                        currencyRerollAvailable && Boolean(onRerollDailyQuestWithCurrency)
+                      }
+                      coins={coins}
+                      crystals={crystals}
+                      onCurrencyReroll={onRerollDailyQuestWithCurrency}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Procedural Mini-Missions */}
@@ -1011,16 +1402,26 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 gap-3">
-                {miniMissions.map((mm) => (
-                  <MissionCard
-                    key={mm.id}
-                    challenge={mm}
-                    accent="fuchsia"
-                    onClaim={onClaimChallengeReward}
-                  />
-                ))}
-              </div>
+              {filteredMiniMissions.length === 0 ? (
+                <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5 text-center text-xs font-cyber text-slate-400">
+                  No mini-missions match the <strong className="text-fuchsia-300">{taskFilter}</strong> filter.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-3">
+                  {filteredMiniMissions.map((mm) => (
+                    <MissionCard
+                      key={mm.id}
+                      challenge={mm}
+                      accent="fuchsia"
+                      isBursting={Boolean(burstMap[mm.id])}
+                      onClaim={(id) => {
+                        triggerClaimBurst(id);
+                        onClaimChallengeReward(id);
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
           </>
         )}
@@ -1065,17 +1466,25 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                 const allClaimed = prog.claimedTiers.length >= def.tiers.length;
                 const pct = Math.min(100, Math.floor((prog.progress / activeTier.target) * 100));
 
+                const achBurstKey = `ach_${def.id}`;
                 return (
                   <div
                     key={def.id}
-                    className={`rounded-2xl border p-5 space-y-3.5 transition ${
-                      allClaimed
+                    className={`relative rounded-2xl border p-5 space-y-3.5 transition overflow-visible ${
+                      burstMap[achBurstKey]
+                        ? 'border-amber-300 bg-gradient-to-r from-amber-950/85 via-emerald-950/75 to-cyan-950/80 shadow-[0_0_28px_rgba(250,204,21,0.5)]'
+                        : allClaimed
                         ? 'border-emerald-700/60 bg-slate-950/70'
                         : nextClaimableTier
                         ? 'border-amber-400 bg-gradient-to-r from-amber-950/60 via-slate-900 to-slate-900 shadow-lg shadow-amber-950/30'
                         : 'border-slate-800 bg-slate-900/75'
                     }`}
                   >
+                    <ClaimBurstOverlay
+                      active={Boolean(burstMap[achBurstKey])}
+                      roundedClass="rounded-2xl"
+                      anchor="right"
+                    />
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
@@ -1169,7 +1578,11 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                       ) : nextClaimableTier ? (
                         <button
                           type="button"
-                          onClick={() => onClaimAchievementTier(def.id, nextClaimableTier.tier)}
+                          onClick={() => {
+                            soundManager.playUiClick('claim');
+                            triggerClaimBurst(`ach_${def.id}`);
+                            onClaimAchievementTier(def.id, nextClaimableTier.tier);
+                          }}
                           className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-game font-black text-xs uppercase tracking-wider hover:brightness-110 active:scale-95 transition whitespace-nowrap"
                         >
                           Claim {nextClaimableTier.rankLabel} Reward
@@ -1190,40 +1603,67 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
         {/* TAB 3: STREAK, WEEKLY BOUNTIES & COMPLETED MISSION HISTORY */}
         {activeTab === 'streak' && (
           <>
-            {/* 7-Day Login Calendar & Permanent Streak Score Multiplier Tracker */}
-            <div className="rounded-2xl border border-amber-500/40 bg-slate-900/80 p-5 space-y-4">
+            {/* 14-Day Login Calendar & Permanent Streak Score Multiplier Tracker */}
+            <div
+              className={`relative rounded-2xl border p-5 space-y-4 overflow-visible transition ${
+                burstMap['daily_login_bonus']
+                  ? 'border-amber-300 bg-amber-950/55 shadow-[0_0_30px_rgba(250,204,21,0.5)]'
+                  : 'border-amber-500/40 bg-slate-900/80'
+              }`}
+            >
+              <ClaimBurstOverlay
+                active={Boolean(burstMap['daily_login_bonus'])}
+                roundedClass="rounded-2xl"
+                anchor="right"
+              />
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <div className="flex flex-wrap items-center gap-2.5 text-amber-300 font-game font-bold text-lg">
                     <Calendar className="w-5 h-5 text-amber-400" />
                     <span>
-                      7-Day Login Calendar · Streak: {dailyState.loginStreak}{' '}
+                      14-Day Login Calendar · Streak: {dailyState.loginStreak}{' '}
                       {dailyState.loginStreak === 1 ? 'Day' : 'Days'}
                     </span>
                   </div>
                   <p className="text-xs text-slate-400 font-cyber mt-1">
-                    Log in consecutively to earn escalating coin &amp; crystal rewards plus permanent Score Multipliers.
+                    Log in consecutively to earn escalating coin, crystal, booster &amp; spin rewards plus permanent Score Multipliers.
                   </p>
                 </div>
 
-                {dailyState.dailyBonusClaimed ? (
-                  <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 font-cyber font-bold text-xs shrink-0">
-                    <CheckCircle2 className="w-4 h-4" />
-                    Today&apos;s Bonus Claimed
-                  </div>
-                ) : (
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => {
-                      fireStreakConfetti();
-                      onClaimDailyBonus();
+                      soundManager.playUiClick('tap');
+                      setSelectedCalendarDay(currentDayInCycle);
+                      setShowStreakCalendarPopup(true);
                     }}
-                    className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-game font-black text-xs uppercase tracking-wider flex items-center gap-2 hover:brightness-110 active:scale-95 transition shrink-0 shadow-lg shadow-amber-500/25 whitespace-nowrap"
+                    className="px-3.5 py-2.5 rounded-xl bg-slate-950 border border-cyan-500/60 hover:border-cyan-300 text-cyan-200 hover:text-white font-game font-bold text-xs uppercase tracking-wider flex items-center gap-1.5 transition whitespace-nowrap"
                   >
-                    <Gift className="w-4 h-4" />
-                    Claim +{todayLoginReward.coins}c &amp; +{todayLoginReward.crystals}g
+                    <Calendar className="w-4 h-4 text-cyan-300" />
+                    14-Day Calendar Pop-Up
                   </button>
-                )}
+
+                  {dailyState.dailyBonusClaimed ? (
+                    <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 font-cyber font-bold text-xs shrink-0">
+                      <CheckCircle2 className="w-4 h-4" />
+                      Today&apos;s Bonus Claimed
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundManager.playUiClick('claim');
+                        triggerClaimBurst('daily_login_bonus');
+                        onClaimDailyBonus();
+                      }}
+                      className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-game font-black text-xs uppercase tracking-wider flex items-center gap-2 hover:brightness-110 active:scale-95 transition shrink-0 shadow-lg shadow-amber-500/25 whitespace-nowrap"
+                    >
+                      <Gift className="w-4 h-4" />
+                      Claim +{todayLoginReward.coins}c &amp; +{todayLoginReward.crystals}g
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="grid grid-cols-7 gap-1.5 sm:gap-2 pt-1">
@@ -1233,9 +1673,14 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                   const isClaimedToday = isToday && dailyState.dailyBonusClaimed;
 
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={tier.day}
-                      className={`rounded-xl p-2 border text-center flex flex-col items-center justify-between gap-1 ${
+                      onClick={() => {
+                        setSelectedCalendarDay(tier.day);
+                        setShowStreakCalendarPopup(true);
+                      }}
+                      className={`rounded-xl p-2 border text-center flex flex-col items-center justify-between gap-0.5 transition hover:border-cyan-400 ${
                         isToday
                           ? 'bg-amber-950/60 border-amber-400 text-amber-200 ring-1 ring-amber-400/50'
                           : isPast
@@ -1243,17 +1688,23 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                           : 'bg-slate-950/80 border-slate-800 text-slate-400'
                       }`}
                     >
-                      <span className="text-[10px] font-cyber font-bold">Day {tier.day}</span>
+                      <span className="text-[10px] font-cyber font-bold">D{tier.day}</span>
                       <div className="text-[10px] sm:text-xs font-game font-bold tabular-nums text-amber-300">
                         {tier.coins}c
                       </div>
                       <div className="text-[10px] font-cyber tabular-nums text-cyan-300">
                         {tier.crystals}g
                       </div>
+                      {tier.spins && (
+                        <span className="text-[9px] font-cyber text-purple-300">+{tier.spins} Spin</span>
+                      )}
+                      {tier.boosterId && (
+                        <span className="text-[9px] font-cyber text-emerald-300">+{tier.boosterId}</span>
+                      )}
                       <span className="text-[9px] font-cyber">
                         {isPast || isClaimedToday ? 'Claimed' : isToday ? 'Ready' : 'Locked'}
                       </span>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -1301,17 +1752,25 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                   {LOGIN_STREAK_MILESTONES.map((ms) => {
                     const reached = dailyState.loginStreak >= ms.days;
                     const claimed = claimedStreakMilestones.has(ms.days);
+                    const msBurstKey = `streak_ms_${ms.days}`;
                     return (
                       <div
                         key={ms.days}
-                        className={`rounded-xl border p-2.5 flex flex-col justify-between gap-2 ${
-                          claimed
+                        className={`relative rounded-xl border p-2.5 flex flex-col justify-between gap-2 overflow-visible transition ${
+                          burstMap[msBurstKey]
+                            ? 'bg-emerald-950/75 border-amber-300 shadow-[0_0_24px_rgba(250,204,21,0.5)]'
+                            : claimed
                             ? 'bg-emerald-950/35 border-emerald-700/50'
                             : reached
                             ? 'bg-amber-950/55 border-amber-400/80'
                             : 'bg-slate-950/75 border-slate-800'
                         }`}
                       >
+                        <ClaimBurstOverlay
+                          active={Boolean(burstMap[msBurstKey])}
+                          roundedClass="rounded-xl"
+                          anchor="center"
+                        />
                         <div>
                           <div className="flex items-center justify-between text-[10px] font-cyber font-bold">
                             <span className="text-amber-300 tabular-nums">Day {ms.days}</span>
@@ -1335,7 +1794,8 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                           <button
                             type="button"
                             onClick={() => {
-                              fireStreakConfetti();
+                              soundManager.playUiClick('claim');
+                              triggerClaimBurst(msBurstKey);
                               onClaimStreakMilestone(ms.days);
                             }}
                             className="w-full py-1.5 rounded-lg bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 font-game font-black text-[10px] uppercase tracking-wider hover:brightness-110 active:scale-95 transition whitespace-nowrap"
@@ -1505,13 +1965,62 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                 </span>
               </div>
 
+              {/* Visual Bonus Multiplier Indicator for Consecutive Weekly Completions */}
+              <div className="rounded-2xl border border-purple-500/50 bg-gradient-to-r from-purple-950/75 via-slate-900 to-pink-950/55 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-md shadow-purple-950/30">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-amber-400/30 to-purple-500/35 border border-amber-400/75 flex items-center justify-center shrink-0">
+                    <Zap className="w-5 h-5 text-amber-300" />
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-game font-black text-sm sm:text-base text-amber-200 tabular-nums">
+                        {weeklyStreakInfo.multiplier.toFixed(2)}x Weekly Bounty Multiplier
+                      </span>
+                      <span className="px-2 py-0.5 rounded-lg bg-amber-400 text-slate-950 font-game font-black text-[10px] uppercase tabular-nums">
+                        {weeklyStreakInfo.streak}w Streak
+                      </span>
+                    </div>
+                    <p className="text-[11px] font-cyber text-slate-300 mt-0.5">
+                      {weeklyStreakInfo.label} · Coin &amp; Crystal bounty payouts scale automatically each consecutive week!
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  {[
+                    { w: 1, label: '1w: 1.25x' },
+                    { w: 2, label: '2w: 1.50x' },
+                    { w: 3, label: '3w: 1.75x' },
+                    { w: 4, label: '4w+: 2.00x' },
+                  ].map((step) => {
+                    const active = weeklyStreakInfo.streak >= step.w;
+                    return (
+                      <span
+                        key={step.w}
+                        className={`px-2 py-1 rounded-lg border text-[10px] font-cyber font-bold tabular-nums ${
+                          active
+                            ? 'bg-amber-400/20 border-amber-400 text-amber-200'
+                            : 'bg-slate-950/80 border-slate-800 text-slate-500'
+                        }`}
+                      >
+                        {step.label}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 gap-3">
                 {weeklyBounties.map((wb) => (
                   <WeeklyBountyCard
                     key={wb.id}
                     bounty={wb}
                     armorAlreadyOwned={unlockedArmors.includes(wb.rewardArmorId)}
-                    onClaim={onClaimWeeklyBounty}
+                    isBursting={Boolean(burstMap[`weekly_${wb.id}`])}
+                    onClaim={(id) => {
+                      triggerClaimBurst(`weekly_${id}`);
+                      onClaimWeeklyBounty(id);
+                    }}
                   />
                 ))}
               </div>
@@ -1533,10 +2042,10 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
               </div>
               <div className="rounded-2xl border border-cyan-500/35 bg-slate-900/80 p-3.5">
                 <div className="text-[10px] font-cyber uppercase tracking-wider text-slate-400">
-                  Active Days Logged
+                  Historical Achievements
                 </div>
                 <div className="font-game font-black text-2xl text-cyan-300 tabular-nums mt-0.5">
-                  {uniqueArchiveDays}
+                  {historicalAchievements.length}
                 </div>
               </div>
               <div className="rounded-2xl border border-amber-500/35 bg-slate-900/80 p-3.5">
@@ -1544,7 +2053,7 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                   Archive Coins Claimed
                 </div>
                 <div className="font-game font-black text-2xl text-amber-300 tabular-nums mt-0.5">
-                  {totalHistoryCoins.toLocaleString()}
+                  {(totalHistoryCoins + historicalAchievementsCoins).toLocaleString()}
                 </div>
               </div>
               <div className="rounded-2xl border border-purple-500/35 bg-slate-900/80 p-3.5">
@@ -1552,7 +2061,7 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                   Crystals Claimed
                 </div>
                 <div className="font-game font-black text-2xl text-purple-300 tabular-nums mt-0.5">
-                  {totalHistoryCrystals.toLocaleString()}
+                  {(totalHistoryCrystals + historicalAchievementsCrystals).toLocaleString()}
                 </div>
               </div>
             </div>
@@ -1562,19 +2071,20 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
               <div>
                 <h3 className="font-game font-bold text-lg text-emerald-300 flex items-center gap-2">
                   <History className="w-5 h-5 text-emerald-400" />
-                  Completed Quest Archive
+                  Quest &amp; Achievement Archive
                 </h3>
                 <p className="text-xs font-cyber text-slate-400">
-                  Chronological log of completed daily quests, mini-missions, and bounties.
+                  Chronological records of completed daily missions, weekly bounties, and unlocked historical achievements.
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
                 {(
                   [
-                    { id: 'all', label: 'All' },
+                    { id: 'all', label: 'All Records' },
+                    { id: 'quests', label: 'Quests' },
+                    { id: 'achievements', label: 'Achievements' },
                     { id: 'daily', label: 'Daily' },
-                    { id: 'mini', label: 'Mini' },
                     { id: 'weekly', label: 'Weekly' },
                   ] as const
                 ).map((item) => (
@@ -1584,7 +2094,7 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                     onClick={() => setArchiveFilter(item.id)}
                     className={`px-3 py-1.5 rounded-lg font-cyber font-bold text-xs uppercase tracking-wider transition whitespace-nowrap ${
                       archiveFilter === item.id
-                        ? 'bg-emerald-400 text-slate-950'
+                        ? 'bg-emerald-400 text-slate-950 font-black shadow-md shadow-emerald-400/20'
                         : 'bg-slate-900 text-slate-300 hover:text-white border border-slate-800'
                     }`}
                   >
@@ -1594,96 +2104,357 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
               </div>
             </div>
 
-            {filteredHistory.length === 0 ? (
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-6 text-center text-xs font-cyber text-slate-400">
-                {missionHistory.length === 0
-                  ? 'Complete any daily, mini, or weekly mission to record it in your quest archive.'
-                  : 'No completed missions match this category filter yet.'}
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {filteredHistory.map((entry) => {
-                  const sourceLabel =
-                    entry.source === 'weekly'
-                      ? 'Weekly Bounty'
-                      : entry.source === 'mini'
-                      ? 'Mini-Mission'
-                      : 'Daily Mission';
-                  const canClaimPast = !entry.claimed && entry.progress >= entry.target;
+            {/* Section 1: Historical Achievements Records */}
+            {(archiveFilter === 'achievements' || archiveFilter === 'all') && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                  <h4 className="font-game font-bold text-sm sm:text-base text-amber-300 flex items-center gap-2">
+                    <Trophy className="w-4 h-4 text-amber-400" />
+                    Historical Achievements Chronicle ({historicalAchievements.length})
+                  </h4>
+                  <span className="text-[11px] font-cyber text-slate-400">
+                    {totalTiersClaimed} / {totalTiersPossible} Tiers Mastered
+                  </span>
+                </div>
 
-                  return (
-                    <div
-                      key={entry.id}
-                      className={`rounded-2xl border p-4 flex flex-col justify-between gap-3 ${
-                        canClaimPast
-                          ? 'bg-slate-900 border-amber-400/75 shadow-lg shadow-amber-950/25'
-                          : 'bg-slate-900/60 border-emerald-800/45'
-                      }`}
-                    >
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] font-cyber text-slate-400 tabular-nums">
-                            {entry.dateKey} · {sourceLabel}
-                          </span>
-                          <span
-                            className={`text-[11px] font-cyber font-bold tabular-nums ${
-                              canClaimPast ? 'text-amber-300' : 'text-emerald-400'
-                            }`}
-                          >
-                            {entry.progress.toLocaleString()} / {entry.target.toLocaleString()}
-                          </span>
+                {historicalAchievements.length === 0 ? (
+                  <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-6 text-center text-xs font-cyber text-slate-400">
+                    No achievement tiers claimed yet. Complete distance, combo, coin, and acrobatics achievements in the Achievements tab to permanently record historical trophies here!
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {historicalAchievements.map((ach) => (
+                      <div
+                        key={ach.id}
+                        className="rounded-2xl border border-amber-500/40 bg-slate-900/75 p-4 flex flex-col justify-between gap-3 shadow-md shadow-amber-950/20"
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="px-2 py-0.5 rounded-lg bg-amber-400/20 border border-amber-400/50 text-[10px] font-cyber font-bold text-amber-300 uppercase">
+                              {ach.rankLabel} Tier {ach.tierNumber}
+                            </span>
+                            <span className="text-[11px] font-cyber font-bold text-cyan-300 tabular-nums">
+                              Target: {ach.target.toLocaleString()}
+                            </span>
+                          </div>
+
+                          <h5 className="font-game font-bold text-sm text-white flex items-center gap-1.5">
+                            <Award className="w-4 h-4 text-amber-400 shrink-0" />
+                            {ach.title}
+                          </h5>
+                          <p className="text-xs font-cyber text-slate-400">{ach.description}</p>
                         </div>
 
-                        <h4 className="font-game font-bold text-sm text-white">{entry.title}</h4>
-                        <p className="text-xs font-cyber text-slate-400">{entry.description}</p>
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/70">
+                          <div className="flex flex-wrap items-center gap-2.5 text-xs font-cyber font-bold tabular-nums">
+                            {ach.rewardCoins > 0 && (
+                              <span className="flex items-center gap-1 text-amber-300">
+                                <Coins className="w-3.5 h-3.5" />
+                                +{ach.rewardCoins}
+                              </span>
+                            )}
+                            {ach.rewardCrystals > 0 && (
+                              <span className="flex items-center gap-1 text-cyan-300">
+                                <Gem className="w-3.5 h-3.5" />
+                                +{ach.rewardCrystals}
+                              </span>
+                            )}
+                            {ach.rewardSpins && ach.rewardSpins > 0 && (
+                              <span className="flex items-center gap-1 text-purple-300">
+                                <Sparkles className="w-3.5 h-3.5" />
+                                +{ach.rewardSpins} Spin
+                              </span>
+                            )}
+                            {ach.rewardTrailName && (
+                              <span className="text-[10px] text-fuchsia-300 truncate max-w-[130px]">
+                                ★ {ach.rewardTrailName}
+                              </span>
+                            )}
+                            {ach.rewardHeroName && (
+                              <span className="text-[10px] text-emerald-300 truncate max-w-[130px]">
+                                ★ {ach.rewardHeroName}
+                              </span>
+                            )}
+                          </div>
 
-                        <div className="w-full h-1.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
-                          <div
-                            style={{ width: '100%' }}
-                            className={`h-full rounded-full ${
-                              canClaimPast
-                                ? 'bg-gradient-to-r from-amber-400 to-orange-400'
-                                : 'bg-gradient-to-r from-emerald-500 to-cyan-400'
-                            }`}
-                          />
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/70">
-                        <div className="flex items-center gap-3 text-xs font-cyber font-bold tabular-nums">
-                          <span className="flex items-center gap-1 text-amber-300">
-                            <Coins className="w-3.5 h-3.5" />
-                            +{entry.rewardCoins}
-                          </span>
-                          <span className="flex items-center gap-1 text-cyan-300">
-                            <Gem className="w-3.5 h-3.5" />
-                            +{entry.rewardCrystals}
-                          </span>
-                        </div>
-
-                        {canClaimPast ? (
-                          <button
-                            type="button"
-                            onClick={() => onClaimChallengeReward(entry.id)}
-                            className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-game font-black text-[11px] uppercase tracking-wider hover:brightness-110 active:scale-95 transition whitespace-nowrap"
-                          >
-                            Claim Past Reward
-                          </button>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-cyber font-bold text-emerald-400">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-cyber font-bold text-amber-400 shrink-0">
                             <CheckCircle2 className="w-3.5 h-3.5" />
-                            Reward Claimed
+                            Archived
                           </span>
-                        )}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Section 2: Completed Quests & Bounties */}
+            {archiveFilter !== 'achievements' && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                  <h4 className="font-game font-bold text-sm sm:text-base text-emerald-300 flex items-center gap-2">
+                    <History className="w-4 h-4 text-emerald-400" />
+                    Completed Quest Log ({filteredHistory.length})
+                  </h4>
+                  <span className="text-[11px] font-cyber text-slate-400">
+                    {uniqueArchiveDays} Active Days Recorded
+                  </span>
+                </div>
+
+                {filteredHistory.length === 0 ? (
+                  <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-6 text-center text-xs font-cyber text-slate-400">
+                    {missionHistory.length === 0
+                      ? 'Complete any daily, mini, or weekly mission to record it in your quest archive.'
+                      : 'No completed missions match this category filter yet.'}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {filteredHistory.map((entry) => {
+                      const sourceLabel =
+                        entry.source === 'weekly'
+                          ? 'Weekly Bounty'
+                          : entry.source === 'mini'
+                          ? 'Mini-Mission'
+                          : 'Daily Mission';
+                      const canClaimPast = !entry.claimed && entry.progress >= entry.target;
+
+                      const archBurstKey = `archive_${entry.id}`;
+                      return (
+                        <div
+                          key={entry.id}
+                          className={`relative rounded-2xl border p-4 flex flex-col justify-between gap-3 overflow-visible transition ${
+                            burstMap[archBurstKey]
+                              ? 'bg-emerald-950/80 border-amber-300 shadow-[0_0_24px_rgba(250,204,21,0.5)]'
+                              : canClaimPast
+                              ? 'bg-slate-900 border-amber-400/75 shadow-lg shadow-amber-950/25'
+                              : 'bg-slate-900/60 border-emerald-800/45'
+                          }`}
+                        >
+                          <ClaimBurstOverlay
+                            active={Boolean(burstMap[archBurstKey])}
+                            roundedClass="rounded-2xl"
+                            anchor="right"
+                          />
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-cyber text-slate-400 tabular-nums">
+                                {entry.dateKey} · {sourceLabel}
+                              </span>
+                              <span
+                                className={`text-[11px] font-cyber font-bold tabular-nums ${
+                                  canClaimPast ? 'text-amber-300' : 'text-emerald-400'
+                                }`}
+                              >
+                                {entry.progress.toLocaleString()} / {entry.target.toLocaleString()}
+                              </span>
+                            </div>
+
+                            <h5 className="font-game font-bold text-sm text-white">{entry.title}</h5>
+                            <p className="text-xs font-cyber text-slate-400">{entry.description}</p>
+
+                            <div className="w-full h-1.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+                              <div
+                                style={{ width: '100%' }}
+                                className={`h-full rounded-full ${
+                                  canClaimPast
+                                    ? 'bg-gradient-to-r from-amber-400 to-orange-400'
+                                    : 'bg-gradient-to-r from-emerald-500 to-cyan-400'
+                                }`}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/70">
+                            <div className="flex items-center gap-3 text-xs font-cyber font-bold tabular-nums">
+                              <span className="flex items-center gap-1 text-amber-300">
+                                <Coins className="w-3.5 h-3.5" />
+                                +{entry.rewardCoins}
+                              </span>
+                              <span className="flex items-center gap-1 text-cyan-300">
+                                <Gem className="w-3.5 h-3.5" />
+                                +{entry.rewardCrystals}
+                              </span>
+                            </div>
+
+                            {canClaimPast ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  soundManager.playUiClick('claim');
+                                  triggerClaimBurst(archBurstKey);
+                                  onClaimChallengeReward(entry.id);
+                                }}
+                                className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-game font-black text-[11px] uppercase tracking-wider hover:brightness-110 active:scale-95 transition whitespace-nowrap"
+                              >
+                                Claim Past Reward
+                              </button>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-cyber font-bold text-emerald-400">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Reward Claimed
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
           </div>
         )}
       </div>
+
+      {/* Interactive 14-Day Login Streak Visual Calendar Pop-Up */}
+      {showStreakCalendarPopup && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="14-Day Login Streak Reward Calendar"
+          className="fixed inset-0 z-50 bg-slate-950/88 flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto rounded-3xl border border-amber-400/65 bg-slate-900 p-5 sm:p-6 space-y-4 shadow-[0_0_50px_rgba(251,191,36,0.22)]">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-800">
+              <div>
+                <div className="flex items-center gap-2 text-amber-300 font-game font-black text-lg sm:text-xl uppercase tracking-wider">
+                  <Calendar className="w-5 h-5 text-amber-400 shrink-0" />
+                  14-Day Login Streak Calendar
+                </div>
+                <p className="text-xs font-cyber text-slate-300 mt-0.5 tabular-nums">
+                  Current Streak: <strong className="text-amber-300">{dailyState.loginStreak} Days</strong> · Resets in {dailyCountdown.formattedHms}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowStreakCalendarPopup(false)}
+                aria-label="Close 14-day calendar"
+                className="p-2 rounded-xl bg-slate-950 border border-slate-700 hover:border-cyan-400 text-slate-300 hover:text-white transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-7 gap-2">
+              {DAILY_LOGIN_REWARDS.map((tier) => {
+                const isPast = tier.day < currentDayInCycle;
+                const isToday = tier.day === currentDayInCycle;
+                const isClaimed = isPast || (isToday && dailyState.dailyBonusClaimed);
+                const isSelected = selectedCalendarDay === tier.day;
+
+                return (
+                  <button
+                    key={tier.day}
+                    type="button"
+                    onClick={() => setSelectedCalendarDay(tier.day)}
+                    className={`rounded-2xl border p-2.5 flex flex-col items-center justify-between gap-1 text-center transition ${
+                      isSelected
+                        ? 'ring-2 ring-cyan-400 border-cyan-300 bg-cyan-950/70'
+                        : isToday
+                        ? 'border-amber-400 bg-amber-950/60'
+                        : isClaimed
+                        ? 'border-emerald-600/60 bg-emerald-950/35'
+                        : 'border-slate-800 bg-slate-950/85 hover:border-slate-600'
+                    }`}
+                  >
+                    <span className="text-[10px] font-cyber font-bold uppercase text-slate-300">
+                      Day {tier.day}
+                    </span>
+                    <div className="text-xs font-game font-black text-amber-300 tabular-nums">
+                      +{tier.coins}c
+                    </div>
+                    <div className="text-[11px] font-cyber font-bold text-cyan-300 tabular-nums flex items-center gap-0.5">
+                      <Gem className="w-3 h-3 text-cyan-300 drop-shadow-[0_0_5px_rgba(34,211,238,0.85)]" />
+                      {tier.crystals}
+                    </div>
+                    {tier.spins ? (
+                      <span className="text-[9px] font-cyber font-bold text-purple-300">
+                        +{tier.spins} Spin
+                      </span>
+                    ) : tier.boosterId ? (
+                      <span className="text-[9px] font-cyber font-bold text-emerald-300 capitalize">
+                        +{tier.boosterId}
+                      </span>
+                    ) : (
+                      <span className="text-[9px] font-cyber text-slate-500">
+                        {isClaimed ? 'Claimed' : isToday ? 'Today!' : 'Upcoming'}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {(() => {
+              const inspected =
+                DAILY_LOGIN_REWARDS.find((d) => d.day === selectedCalendarDay) || todayLoginReward;
+              const isTodayInspected = inspected.day === currentDayInCycle;
+              const isClaimedInspected =
+                inspected.day < currentDayInCycle || (isTodayInspected && dailyState.dailyBonusClaimed);
+              const boosterMeta = inspected.boosterId
+                ? PRE_RUN_BOOSTERS.find((b) => b.id === inspected.boosterId)
+                : undefined;
+
+              return (
+                <div
+                  className={`relative rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 overflow-visible transition ${
+                    burstMap['calendar_popup_bonus']
+                      ? 'border-amber-300 bg-emerald-950/75 shadow-[0_0_26px_rgba(250,204,21,0.55)]'
+                      : 'border-slate-800 bg-slate-950/90'
+                  }`}
+                >
+                  <ClaimBurstOverlay
+                    active={Boolean(burstMap['calendar_popup_bonus'])}
+                    roundedClass="rounded-2xl"
+                    anchor="right"
+                  />
+                  <div className="space-y-1">
+                    <div className="font-game font-bold text-base text-white flex items-center gap-2">
+                      <Gift className="w-4 h-4 text-amber-400" />
+                      {inspected.label}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3 text-xs font-cyber font-bold tabular-nums">
+                      <span className="text-amber-300">+{inspected.coins} Coins</span>
+                      <span className="text-cyan-300">+{inspected.crystals} Crystals</span>
+                      {inspected.spins && (
+                        <span className="text-purple-300">+{inspected.spins} Lucky Spin(s)</span>
+                      )}
+                      {boosterMeta && (
+                        <span className="text-emerald-300">+1 {boosterMeta.label} Booster</span>
+                      )}
+                    </div>
+                  </div>
+
+                  {isClaimedInspected ? (
+                    <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-950/75 border border-emerald-500/45 text-xs font-cyber font-bold text-emerald-300 shrink-0">
+                      <CheckCircle2 className="w-4 h-4" />
+                      Reward Collected
+                    </span>
+                  ) : isTodayInspected ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundManager.playUiClick('claim');
+                        triggerClaimBurst('calendar_popup_bonus');
+                        onClaimDailyBonus();
+                      }}
+                      className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-game font-black text-xs uppercase tracking-wider hover:brightness-110 active:scale-95 transition shrink-0"
+                    >
+                      Claim Today&apos;s Reward
+                    </button>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs font-cyber text-slate-400 shrink-0 tabular-nums">
+                      <Lock className="w-3.5 h-3.5" />
+                      Unlocks in {Math.max(1, inspected.day - currentDayInCycle)} Day(s)
+                    </span>
+                  )}
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

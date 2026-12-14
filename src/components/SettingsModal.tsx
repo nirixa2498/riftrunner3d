@@ -19,6 +19,10 @@ import {
   AudioWaveform,
   Play,
   Move,
+  Sparkles,
+  Zap,
+  Flame,
+  Bell,
 } from 'lucide-react';
 import {
   AudioEqualizerPreset,
@@ -26,6 +30,7 @@ import {
   UserSettings,
   GraphicQuality,
   HapticIntensity,
+  ParticleLodLevel,
   ScreenShakeIntensity,
   HudButtonsPosition,
   HudButtonsElevation,
@@ -33,44 +38,68 @@ import {
 } from '../types/game';
 import { vibrationManager } from '../game/vibration';
 import { soundManager } from '../game/audio';
-import { DEFAULT_AUDIO_EQUALIZER, DEFAULT_CUSTOM_HUD_LAYOUT } from '../game/storage';
+import {
+  DEFAULT_AUDIO_EQUALIZER,
+  DEFAULT_CUSTOM_HUD_LAYOUT,
+  DEFAULT_REMINDER_SETTINGS,
+} from '../game/storage';
 
 interface SettingsModalProps {
   settings: UserSettings;
   onUpdateSettings: (updater: (prev: UserSettings) => UserSettings) => void;
   onOpenHudEditor?: () => void;
+  onTriggerTestReminder?: () => void;
   onBack: () => void;
 }
 
 const EQ_PRESETS: Array<{
   id: Exclude<AudioEqualizerPreset, 'custom'>;
   label: string;
+  badge: string;
   description: string;
   values: Omit<AudioEqualizerSettings, 'preset'>;
 }> = [
   {
-    id: 'balanced',
-    label: 'Balanced',
-    description: 'Flat studio reference curve with subtle spatial air',
-    values: { bassDb: 0, lowMidDb: 0, highMidDb: 0, trebleDb: 0, reverbDepth: 0.25 },
-  },
-  {
     id: 'bass_boost',
     label: 'Bass Boost',
-    description: 'Heavy sub-bass punch for dashes, slams & boss roars',
-    values: { bassDb: 7.5, lowMidDb: 2.5, highMidDb: -1, trebleDb: 1, reverbDepth: 0.3 },
+    badge: 'Heavy Punch',
+    description: 'Deep sub-bass rumble & punch for dashes, ground slams and boss roars',
+    values: { bassDb: 8.0, lowMidDb: 3.0, highMidDb: -1.0, trebleDb: 1.0, reverbDepth: 0.35 },
   },
   {
-    id: 'crystal_treble',
-    label: 'Crystal Treble',
-    description: 'Sparkling crystal chimes and crisp atmospheric highs',
-    values: { bassDb: -1.5, lowMidDb: 0, highMidDb: 4, trebleDb: 7, reverbDepth: 0.45 },
+    id: 'crystal_highs',
+    label: 'Crystal Highs',
+    badge: 'Ultra Crisp',
+    description: 'Sparkling crystal chimes, crisp atmosphere & ultra-clear high-frequency detail',
+    values: { bassDb: -1.5, lowMidDb: 0.5, highMidDb: 5.0, trebleDb: 8.0, reverbDepth: 0.5 },
+  },
+  {
+    id: 'immersive_8d',
+    label: 'Immersive 8D',
+    badge: '360° Spatial',
+    description: '360° binaural surround space with rich stereo depth and arena reverb tail',
+    values: { bassDb: 4.5, lowMidDb: 1.5, highMidDb: 4.0, trebleDb: 6.0, reverbDepth: 0.75 },
+  },
+  {
+    id: 'balanced',
+    label: 'Balanced',
+    badge: 'Studio Flat',
+    description: 'Flat studio reference curve with subtle spatial air and transparent tones',
+    values: { bassDb: 0, lowMidDb: 0, highMidDb: 0, trebleDb: 0, reverbDepth: 0.25 },
   },
   {
     id: 'arcade_punch',
     label: 'Arcade Punch',
-    description: 'V-shaped synth energy with wide sky arena reverb',
+    badge: 'High Energy',
+    description: 'V-shaped synth energy with wide sky arena echo and punchy rhythm',
     values: { bassDb: 5.5, lowMidDb: -2, highMidDb: 3.5, trebleDb: 5, reverbDepth: 0.55 },
+  },
+  {
+    id: 'crystal_treble',
+    label: 'Crystal Treble',
+    badge: 'Bright',
+    description: 'Sparkling high-end chimes and crisp atmospheric harmonics',
+    values: { bassDb: -1.5, lowMidDb: 0, highMidDb: 4, trebleDb: 7, reverbDepth: 0.45 },
   },
 ];
 
@@ -86,22 +115,37 @@ const EQ_BANDS: Array<{
 ];
 
 const HAPTIC_LEVELS: HapticIntensity[] = ['low', 'medium', 'high'];
-const SHAKE_LEVELS: { id: ScreenShakeIntensity; label: string }[] = [
+const SHAKE_SLIDER_LEVELS: { id: Extract<ScreenShakeIntensity, 'off' | 'low' | 'cinematic'>; label: string }[] = [
   { id: 'off', label: 'Off' },
   { id: 'low', label: 'Low' },
-  { id: 'medium', label: 'Medium' },
-  { id: 'high', label: 'High' },
+  { id: 'cinematic', label: 'Cinematic' },
+];
+const PARTICLE_LOD_OPTIONS: { id: ParticleLodLevel; label: string; hint: string }[] = [
+  { id: 'auto', label: 'Auto', hint: 'Adaptive FPS' },
+  { id: 'low', label: 'Low', hint: '40% Density' },
+  { id: 'medium', label: 'Medium', hint: '70% Density' },
+  { id: 'high', label: 'High', hint: '100% Ultra' },
 ];
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings,
   onUpdateSettings,
   onOpenHudEditor,
+  onTriggerTestReminder,
   onBack,
 }) => {
   const [activeTab, setActiveTab] = useState<'general' | 'equalizer'>('general');
+  const [reminderStatusNote, setReminderStatusNote] = useState<string>('');
   const vibrationSupported = vibrationManager.isSupported();
   const eq = settings.audioEqualizer || DEFAULT_AUDIO_EQUALIZER;
+  const reminders = settings.reminders || DEFAULT_REMINDER_SETTINGS;
+  const shakeSliderIndex =
+    settings.screenShakeIntensity === 'off'
+      ? 0
+      : settings.screenShakeIntensity === 'cinematic' || settings.screenShakeIntensity === 'high'
+      ? 2
+      : 1;
+  const shakeDisplayLabel = SHAKE_SLIDER_LEVELS[shakeSliderIndex].label;
 
   const handleToggleVibration = () => {
     const nextValue = !settings.vibrationEnabled;
@@ -130,7 +174,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     onUpdateSettings((prev) => ({
       ...prev,
       audioEqualizer: nextEq,
+      spatial8dAudio: presetItem.id === 'immersive_8d' ? true : prev.spatial8dAudio,
     }));
+    if (!settings.isMuted) {
+      soundManager.playEqualizerPreview();
+    }
   };
 
   const handleEqBandChange = (
@@ -270,25 +318,63 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </div>
 
-              {/* Preset Switcher */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {EQ_PRESETS.map((preset) => {
-                  const isActive = eq.preset === preset.id;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => handleApplyEqPreset(preset)}
-                      className={`py-2.5 px-3 rounded-xl font-cyber font-bold text-xs border transition whitespace-nowrap ${
-                        isActive
-                          ? 'border-cyan-400 bg-cyan-950/75 text-white ring-1 ring-cyan-400'
-                          : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      {preset.label}
-                    </button>
-                  );
-                })}
+              {/* Quick-Toggle Preset Cards */}
+              <div className="space-y-2">
+                <div className="text-xs font-cyber font-bold uppercase tracking-wider text-slate-300 flex items-center justify-between">
+                  <span>Quick-Toggle Equalizer Presets</span>
+                  <span className="text-cyan-400 text-[11px]">Instant One-Tap Switch</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {EQ_PRESETS.filter((p) => p.id !== 'crystal_treble').map((preset) => {
+                    const isActive =
+                      eq.preset === preset.id ||
+                      (preset.id === 'crystal_highs' && eq.preset === 'crystal_treble');
+                    const IconComp =
+                      preset.id === 'bass_boost'
+                        ? Zap
+                        : preset.id === 'crystal_highs'
+                        ? Sparkles
+                        : preset.id === 'immersive_8d'
+                        ? Headphones
+                        : preset.id === 'arcade_punch'
+                        ? Flame
+                        : Sliders;
+
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => handleApplyEqPreset(preset)}
+                        className={`p-3 rounded-2xl border text-left transition flex flex-col justify-between gap-1.5 ${
+                          isActive
+                            ? 'border-cyan-400 bg-gradient-to-br from-cyan-950/80 to-slate-900 text-white ring-1 ring-cyan-400 shadow-lg shadow-cyan-500/20'
+                            : 'border-slate-800 bg-slate-950/80 text-slate-300 hover:text-white hover:border-slate-700'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between w-full">
+                          <span className="flex items-center gap-1.5 font-game font-bold text-xs sm:text-sm">
+                            <IconComp
+                              className={`w-4 h-4 ${isActive ? 'text-cyan-300' : 'text-slate-400'}`}
+                            />
+                            {preset.label}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-cyber font-bold uppercase tracking-wide ${
+                              isActive
+                                ? 'bg-cyan-400 text-slate-950'
+                                : 'bg-slate-900 text-slate-400 border border-slate-800'
+                            }`}
+                          >
+                            {preset.badge}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-cyber text-slate-400 leading-tight">
+                          {preset.description}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="text-[11px] font-cyber text-slate-400">
@@ -392,31 +478,71 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         {activeTab === 'general' && (
           <>
-            {/* Graphics Quality */}
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-          <div className="flex items-center gap-2 mb-3 text-cyan-400 font-cyber font-bold text-sm">
-            <Monitor className="w-4 h-4" />
-            3D Graphics Rendering Quality
-          </div>
-          <div className="grid grid-cols-3 gap-3">
-            {(['low', 'medium', 'high'] as GraphicQuality[]).map((q) => (
-              <button
-                key={q}
-                onClick={() => onUpdateSettings((prev) => ({ ...prev, graphicsQuality: q }))}
-                className={`py-2.5 rounded-xl font-game font-bold text-xs uppercase tracking-wider border transition ${
-                  settings.graphicsQuality === q
-                    ? 'border-cyan-400 bg-cyan-950/60 text-white ring-1 ring-cyan-400'
-                    : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-white'
-                }`}
-              >
-                {q} Quality
-              </button>
-            ))}
-          </div>
-          <p className="text-[11px] text-slate-500 font-cyber mt-2">
-            Low: Disables dynamic shadows &amp; bloom. High: Full PCF soft shadows, Rift Dash Bloom, and 2x pixel ratio.
-          </p>
-        </div>
+            {/* Graphics Quality & Dynamic Particle LOD */}
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
+              <div>
+                <div className="flex items-center gap-2 mb-3 text-cyan-400 font-cyber font-bold text-sm">
+                  <Monitor className="w-4 h-4" />
+                  3D Graphics Rendering Quality
+                </div>
+                <div className="grid grid-cols-3 gap-3">
+                  {(['low', 'medium', 'high'] as GraphicQuality[]).map((q) => (
+                    <button
+                      key={q}
+                      onClick={() => onUpdateSettings((prev) => ({ ...prev, graphicsQuality: q }))}
+                      className={`py-2.5 rounded-xl font-game font-bold text-xs uppercase tracking-wider border transition ${
+                        settings.graphicsQuality === q
+                          ? 'border-cyan-400 bg-cyan-950/60 text-white ring-1 ring-cyan-400'
+                          : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {q} Quality
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] text-slate-400 font-cyber mt-2">
+                  Low: Disables dynamic shadows &amp; bloom. High: Full PCF soft shadows, Rift Dash Bloom, and crisp 2x pixel ratio.
+                </p>
+              </div>
+
+              {/* Dynamic Particle Level-of-Detail (LOD) Scaler */}
+              <div className="pt-3 border-t border-slate-800/70 space-y-2.5">
+                <div className="flex items-center justify-between text-xs font-cyber">
+                  <span className="flex items-center gap-2 text-cyan-400 font-bold">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Dynamic Particle LOD Scaler
+                  </span>
+                  <span className="text-amber-300 font-bold uppercase">
+                    {settings.particleLod || 'auto'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {PARTICLE_LOD_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() =>
+                        onUpdateSettings((prev) => ({
+                          ...prev,
+                          particleLod: opt.id,
+                        }))
+                      }
+                      className={`py-2 px-2 rounded-xl border text-center transition ${
+                        (settings.particleLod || 'auto') === opt.id
+                          ? 'border-cyan-400 bg-cyan-950/75 text-white ring-1 ring-cyan-400'
+                          : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <div className="font-game font-bold text-xs uppercase">{opt.label}</div>
+                      <div className="text-[10px] font-cyber opacity-80">{opt.hint}</div>
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] text-slate-400 font-cyber">
+                  Dynamically scales meteor showers, solar storm plasma, weather &amp; trail particles to hold 60fps on mobile devices.
+                </p>
+              </div>
+            </div>
 
         {/* Audio Controls */}
         <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
@@ -506,6 +632,87 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 }`}
               />
             </button>
+          </div>
+
+          {/* Quick-Toggle Audio Equalizer Presets */}
+          <div className="pt-3 border-t border-slate-800/70 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-2 text-cyan-400 font-cyber font-bold text-xs uppercase tracking-wider">
+                <Sliders className="w-3.5 h-3.5" />
+                Quick Audio Presets &amp; Dropdown
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveTab('equalizer')}
+                className="text-[11px] font-cyber font-bold text-cyan-400 hover:text-cyan-300 underline"
+              >
+                Advanced Equalizer &amp; Sliders →
+              </button>
+            </div>
+
+            {/* Quick-Switch Dropdown */}
+            <div>
+              <label className="block text-[11px] font-cyber text-slate-400 mb-1">
+                Select Audio Profile Preset:
+              </label>
+              <select
+                value={eq.preset}
+                onChange={(e) => {
+                  const presetId = e.target.value as AudioEqualizerPreset;
+                  const found = EQ_PRESETS.find((p) => p.id === presetId);
+                  if (found) {
+                    handleApplyEqPreset(found);
+                  }
+                }}
+                className="w-full bg-slate-950 border border-slate-700 hover:border-cyan-400 text-white rounded-xl px-3 py-2 text-xs font-cyber font-bold focus:outline-none focus:ring-1 focus:ring-cyan-400 cursor-pointer"
+              >
+                <option value="arcade_punch">Arcade Punch (High Energy V-Shape)</option>
+                <option value="bass_boost">Spatial Bass (Deep Sub-Bass Rumble)</option>
+                <option value="crystal_highs">Cinematic Rift (Ultra Crisp Sparkling Chimes)</option>
+                <option value="immersive_8d">Immersive 8D (360° Surround Reverb)</option>
+                <option value="balanced">Balanced (Studio Flat)</option>
+                <option value="custom">Custom Tuned</option>
+              </select>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { id: 'arcade_punch', label: 'Arcade Punch', icon: Flame, sub: 'High Energy' },
+                { id: 'bass_boost', label: 'Spatial Bass', icon: Zap, sub: 'Deep Sub-Bass' },
+                { id: 'crystal_highs', label: 'Cinematic Rift', icon: Sparkles, sub: 'Ultra Crisp' },
+              ].map((item) => {
+                const isSelected = eq.preset === item.id;
+                const IconComp = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      const p = EQ_PRESETS.find((x) => x.id === item.id);
+                      if (p) handleApplyEqPreset(p);
+                    }}
+                    className={`py-2 px-2.5 rounded-xl border flex flex-col items-start gap-1 transition text-left ${
+                      isSelected
+                        ? 'border-cyan-400 bg-cyan-950/80 text-white shadow-md shadow-cyan-500/20 ring-1 ring-cyan-400'
+                        : 'border-slate-800 bg-slate-950 text-slate-300 hover:text-white hover:border-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 w-full justify-between">
+                      <span className="flex items-center gap-1 font-game font-bold text-xs">
+                        <IconComp
+                          className={`w-3.5 h-3.5 ${isSelected ? 'text-cyan-300' : 'text-slate-400'}`}
+                        />
+                        {item.label}
+                      </span>
+                      {isSelected && (
+                        <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
+                      )}
+                    </div>
+                    <span className="text-[10px] font-cyber text-slate-400">{item.sub}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
@@ -602,20 +809,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
 
-          {/* Screen-Shake Intensity (Off / Low / Medium / High) */}
+          {/* Camera Shake Intensity Slider (Off / Low / Cinematic) */}
           <div className="space-y-2.5 pt-2 border-t border-slate-800/70">
             <div className="flex items-center justify-between text-xs font-cyber">
               <span className="flex items-center gap-2 text-cyan-400 font-bold">
                 <Activity className="w-3.5 h-3.5" />
-                Screen-Shake Intensity
+                Camera Shake Intensity
               </span>
               <span className="text-amber-300 font-bold uppercase">
-                {settings.screenShakeIntensity || 'medium'}
+                {shakeDisplayLabel}
               </span>
             </div>
 
-            <div className="grid grid-cols-4 gap-2">
-              {SHAKE_LEVELS.map((lvl) => (
+            <input
+              type="range"
+              aria-label="Camera Shake Intensity"
+              min="0"
+              max="2"
+              step="1"
+              value={shakeSliderIndex}
+              onChange={(e) => {
+                const selected = SHAKE_SLIDER_LEVELS[Number(e.target.value)] || SHAKE_SLIDER_LEVELS[1];
+                onUpdateSettings((prev) => ({
+                  ...prev,
+                  screenShakeIntensity: selected.id,
+                }));
+              }}
+              className="w-full accent-cyan-400 h-1.5 bg-slate-950 rounded-lg cursor-pointer"
+            />
+
+            <div className="grid grid-cols-3 gap-2">
+              {SHAKE_SLIDER_LEVELS.map((lvl) => (
                 <button
                   key={lvl.id}
                   type="button"
@@ -626,7 +850,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     }))
                   }
                   className={`py-1.5 rounded-xl font-cyber font-bold text-[11px] uppercase border transition whitespace-nowrap ${
-                    (settings.screenShakeIntensity || 'medium') === lvl.id
+                    shakeDisplayLabel === lvl.label
                       ? 'border-cyan-400 bg-cyan-950/70 text-cyan-200'
                       : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-white'
                   }`}
@@ -636,7 +860,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               ))}
             </div>
             <p className="text-[11px] text-slate-400 font-cyber">
-              Scales camera tremor during impacts, Rift Dashes, boss attacks, and 10x/25x/50x combo surges.
+              Scales camera tremor during obstacle impacts, supersonic Rift Dashes, boss roars, and combo surges.
             </p>
           </div>
 
@@ -687,6 +911,142 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   settings.showFPS ? 'translate-x-7' : 'translate-x-1'
                 }`}
               />
+            </button>
+          </div>
+        </div>
+
+        {/* Daily Quest & Login Streak Reset Reminder Scheduling */}
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <span className="flex items-center gap-2 text-cyan-400 font-cyber font-bold text-sm">
+                <Bell className="w-4 h-4" />
+                Quest &amp; Streak Reset Reminders
+              </span>
+              <p className="text-[11px] text-slate-400 font-cyber mt-0.5">
+                Schedule local &amp; push alerts before your daily missions or login streak expires at midnight.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={reminders.enabled}
+              onClick={async () => {
+                const nextEnabled = !reminders.enabled;
+                if (
+                  nextEnabled &&
+                  typeof Notification !== 'undefined' &&
+                  Notification.permission === 'default'
+                ) {
+                  try {
+                    const res = await Notification.requestPermission();
+                    setReminderStatusNote(
+                      res === 'granted'
+                        ? 'System push alerts granted!'
+                        : 'Using in-app alert banners.'
+                    );
+                  } catch {
+                    setReminderStatusNote('Using in-app alert banners.');
+                  }
+                } else {
+                  setReminderStatusNote(
+                    nextEnabled ? 'Local reminder schedule active.' : 'Reminders paused.'
+                  );
+                }
+                onUpdateSettings((prev) => ({
+                  ...prev,
+                  reminders: {
+                    ...(prev.reminders || DEFAULT_REMINDER_SETTINGS),
+                    enabled: nextEnabled,
+                  },
+                }));
+              }}
+              className={`relative w-12 h-6 rounded-full transition-colors border shrink-0 ${
+                reminders.enabled
+                  ? 'bg-cyan-500 border-cyan-300'
+                  : 'bg-slate-800 border-slate-700'
+              }`}
+            >
+              <span
+                className={`block w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                  reminders.enabled ? 'translate-x-7' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div
+            className={`grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-800/70 transition-opacity ${
+              reminders.enabled ? 'opacity-100' : 'opacity-50'
+            }`}
+          >
+            <div>
+              <label className="block text-[11px] font-cyber font-bold text-slate-300 mb-1">
+                Daily Reminder Time
+              </label>
+              <select
+                value={reminders.reminderHour}
+                onChange={(e) =>
+                  onUpdateSettings((prev) => ({
+                    ...prev,
+                    reminders: {
+                      ...(prev.reminders || DEFAULT_REMINDER_SETTINGS),
+                      reminderHour: Number(e.target.value),
+                    },
+                  }))
+                }
+                className="w-full bg-slate-950 border border-slate-700 hover:border-cyan-400 text-white rounded-xl px-3 py-2 text-xs font-cyber font-bold cursor-pointer"
+              >
+                <option value={18}>18:00 Local Time (Evening Check)</option>
+                <option value={20}>20:00 Local Time (Prime Window)</option>
+                <option value={22}>22:00 Local Time (Last Call)</option>
+                <option value={23}>23:00 Local Time (Final Hour)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-cyber font-bold text-slate-300 mb-1">
+                Streak Expiry Warning Lead
+              </label>
+              <select
+                value={reminders.leadHoursBeforeReset}
+                onChange={(e) =>
+                  onUpdateSettings((prev) => ({
+                    ...prev,
+                    reminders: {
+                      ...(prev.reminders || DEFAULT_REMINDER_SETTINGS),
+                      leadHoursBeforeReset: Number(e.target.value),
+                    },
+                  }))
+                }
+                className="w-full bg-slate-950 border border-slate-700 hover:border-cyan-400 text-white rounded-xl px-3 py-2 text-xs font-cyber font-bold cursor-pointer"
+              >
+                <option value={2}>2 Hours Before Midnight Reset</option>
+                <option value={4}>4 Hours Before Midnight Reset</option>
+                <option value={6}>6 Hours Before Midnight Reset</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <span className="text-[11px] font-cyber text-slate-400">
+              {reminderStatusNote ||
+                (reminders.enabled
+                  ? `Scheduled daily at ${String(reminders.reminderHour).padStart(2, '0')}:00 (${reminders.leadHoursBeforeReset}h reset lead).`
+                  : 'Turn on to protect consecutive login & quest streaks.')}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                soundManager.playUiClick('tap');
+                if (onTriggerTestReminder) {
+                  onTriggerTestReminder();
+                }
+                setReminderStatusNote('Test reminder triggered!');
+              }}
+              className="px-3 py-1.5 rounded-xl bg-slate-950 border border-cyan-500/55 hover:border-cyan-300 text-cyan-300 hover:text-white text-xs font-cyber font-bold transition whitespace-nowrap"
+            >
+              Send Test Alert
             </button>
           </div>
         </div>

@@ -34,6 +34,7 @@ import {
   ShieldCheck,
   Magnet,
   Zap,
+  BrainCircuit,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { DailyChallengesState, GameMode, GameState, PreRunBoosterId } from '../types/game';
@@ -154,7 +155,7 @@ const UnclaimedRewardButton: React.FC<{
   );
 };
 
-export const MainMenu: React.FC<MainMenuProps> = ({
+export const MainMenu: React.FC<MainMenuProps> = React.memo(({
   onStartGame,
   onStartWithHeadstart,
   onWatchFreeCoinsAd,
@@ -308,21 +309,21 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   }, [dailyState, dailyBonusClaimed, dailyStreak]);
 
   return (
-    <div className="absolute inset-0 z-30 flex flex-col justify-between px-3.5 py-3 sm:px-7 sm:py-5 pointer-events-auto select-none overflow-y-auto bg-gradient-to-r from-slate-950/92 via-slate-950/55 to-transparent">
+    <div className="absolute inset-0 z-30 flex flex-col justify-between pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:px-6 sm:py-4 pointer-events-auto select-none overflow-y-auto bg-gradient-to-b from-slate-950/70 via-transparent to-slate-950/85">
       {/* Glowing Milestone / Streak Reward Unlock Toast */}
       {unlockBanner && (
         <div
           key={unlockBanner.id}
-          className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl border-2 border-amber-300 bg-gradient-to-r from-slate-950/95 via-amber-950/95 to-emerald-950/95 animate-milestone-unlock-banner flex items-center gap-2.5 shadow-2xl"
+          className="pointer-events-none fixed top-[max(0.5rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-2xl border-2 border-amber-300 bg-gradient-to-r from-slate-950/95 via-amber-950/95 to-emerald-950/95 animate-milestone-unlock-banner flex items-center gap-2.5 shadow-2xl"
         >
-          <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-amber-300 to-orange-400 text-slate-950 flex items-center justify-center shrink-0 shadow-[0_0_16px_rgba(251,191,36,0.9)]">
-            <Award className="w-5 h-5" />
+          <div className="w-7 h-7 rounded-xl bg-gradient-to-br from-amber-300 to-orange-400 text-slate-950 flex items-center justify-center shrink-0 shadow-[0_0_16px_rgba(251,191,36,0.9)]">
+            <Award className="w-4 h-4" />
           </div>
           <div className="min-w-0 text-left">
-            <div className="text-[10px] font-cyber font-bold uppercase tracking-widest text-amber-300">
+            <div className="text-[9px] font-cyber font-bold uppercase tracking-widest text-amber-300">
               Milestone Unlocked
             </div>
-            <div className="text-xs sm:text-sm font-game font-black text-white truncate">
+            <div className="text-xs font-game font-black text-white truncate">
               {unlockBanner.title}
             </div>
             <div className="text-[10px] font-cyber font-semibold text-emerald-300 tabular-nums">
@@ -332,142 +333,149 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         </div>
       )}
 
-      {/* Top Bar: Currencies, Reward Drops & Quick Utilities */}
-      <div className="flex flex-wrap items-center justify-between gap-2 w-full shrink-0">
-        {/* Currencies + Bonus Reward Buttons */}
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-          <div className="flex items-center gap-3 bg-slate-950/90 border border-slate-700/80 rounded-xl px-3 py-1.5 shadow-lg">
-            <div className="flex items-center gap-1.5 text-amber-300 font-cyber font-bold text-xs sm:text-sm whitespace-nowrap">
-              <Coins className="w-4 h-4 text-amber-400 shrink-0" />
-              <span className="tabular-nums text-white">{coins}</span>
-              <span className="text-[10px] text-amber-400/90 font-semibold hidden sm:inline">
-                Coins
-              </span>
+      {/* Top Perimeter Header + Upper-Left Compact Brand Lockup */}
+      <div className="flex flex-col gap-1 w-full shrink-0">
+        <div className="flex items-center justify-between gap-1.5 sm:gap-2 w-full overflow-x-auto">
+          {/* Currencies + Streak + Bonus Drops */}
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <div className="flex items-center gap-2 sm:gap-2.5 bg-slate-950/90 border border-slate-700/80 rounded-xl px-2.5 py-1 shadow-lg">
+              <div className="flex items-center gap-1 text-amber-300 font-cyber font-bold text-xs whitespace-nowrap">
+                <Coins className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span className="tabular-nums text-white">{coins}</span>
+              </div>
+              <div className="h-3 w-[1px] bg-slate-700" />
+              <div className="flex items-center gap-1 text-cyan-300 font-cyber font-bold text-xs whitespace-nowrap">
+                <Gem className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                <span className="tabular-nums text-white">{crystals}</span>
+              </div>
             </div>
-            <div className="h-3.5 w-[1px] bg-slate-700" />
-            <div className="flex items-center gap-1.5 text-cyan-300 font-cyber font-bold text-xs sm:text-sm whitespace-nowrap">
-              <Gem className="w-4 h-4 text-cyan-400 shrink-0" />
-              <span className="tabular-nums text-white">{crystals}</span>
-              <span className="text-[10px] text-cyan-400/90 font-semibold hidden sm:inline">
-                Crystals
+
+            {/* Login Streak Badge */}
+            <button
+              type="button"
+              onClick={() => onNavigate('daily_challenges')}
+              className="relative flex items-center gap-1.5 px-2.5 py-1 min-h-[32px] rounded-xl bg-amber-950/90 border border-amber-400/85 text-amber-100 font-cyber font-bold text-[11px] shadow-md hover:border-amber-300 hover:brightness-110 active:scale-95 transition whitespace-nowrap shrink-0 animate-streak-aura"
+              title="Daily Login Streak & Milestones"
+            >
+              <span className="relative inline-flex items-center justify-center w-4 h-4 rounded-full bg-gradient-to-br from-amber-500/35 to-orange-600/35 border border-amber-300/80 shrink-0">
+                <Flame className="w-3 h-3 text-amber-300 fill-amber-400 animate-streak-flame" />
               </span>
-            </div>
+              <span className="tabular-nums">{dailyStreak}d</span>
+              {dailyClaimableCount > 0 && (
+                <span className="px-1 py-0.5 rounded bg-amber-400 text-slate-950 font-game font-black text-[9px] leading-none tabular-nums">
+                  +{dailyClaimableCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={onWatchFreeCoinsAd}
+              className="flex items-center gap-1 px-2 py-1 min-h-[32px] rounded-xl bg-emerald-950/85 border border-emerald-400/65 text-emerald-100 hover:border-emerald-300 active:scale-95 font-cyber font-bold text-[11px] shadow-md transition whitespace-nowrap shrink-0"
+              title="Claim +120 Free Coins"
+            >
+              <Coins className="w-3 h-3 text-amber-300 shrink-0" />
+              <span>+120c</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onWatchFreeCrystalsAd}
+              className="flex items-center gap-1 px-2 py-1 min-h-[32px] rounded-xl bg-cyan-950/85 border border-cyan-400/65 text-cyan-100 hover:border-cyan-300 active:scale-95 font-cyber font-bold text-[11px] shadow-md transition whitespace-nowrap shrink-0"
+              title="Claim +15 Free Crystals"
+            >
+              <Gem className="w-3 h-3 text-cyan-300 shrink-0" />
+              <span>+15g</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onWatchMysteryCrateAd}
+              className="flex items-center gap-1 px-2 py-1 min-h-[32px] rounded-xl bg-gradient-to-r from-purple-950/90 to-amber-950/90 border border-amber-400/70 text-amber-100 hover:border-amber-300 active:scale-95 font-cyber font-bold text-[11px] shadow-md transition whitespace-nowrap shrink-0"
+              title="Open Sky Mystery Crate (+250 Coins, +25 Crystals, +1 Spin)"
+            >
+              <Gift className="w-3 h-3 text-amber-300 shrink-0" />
+              <span className="hidden sm:inline">Crate</span>
+            </button>
           </div>
 
-          {/* Login Streak Badge with Glowing Particle Flame & Dynamic Particle Aura */}
-          <button
-            type="button"
-            onClick={() => onNavigate('daily_challenges')}
-            className="relative flex items-center gap-2 px-3 py-1.5 min-h-[36px] rounded-xl bg-amber-950/90 border border-amber-400/85 text-amber-100 font-cyber font-bold text-xs shadow-md hover:border-amber-300 hover:brightness-110 active:scale-95 transition whitespace-nowrap shrink-0 animate-streak-aura"
-            title="Daily Login Streak & Milestones"
-          >
-            <span className="relative inline-flex items-center justify-center w-5 h-5 rounded-full bg-gradient-to-br from-amber-500/35 to-orange-600/35 border border-amber-300/80 shrink-0">
-              <Flame className="w-3.5 h-3.5 text-amber-300 fill-amber-400 animate-streak-flame" />
-              <span className="animate-streak-ember-0 absolute -top-0.5 left-0.5 w-1 h-1 rounded-full bg-amber-300" />
-              <span className="animate-streak-ember-1 absolute -top-0.5 right-0.5 w-1 h-1 rounded-full bg-orange-400" />
-              <span className="animate-streak-ember-2 absolute top-0 left-2 w-1 h-1 rounded-full bg-yellow-200" />
-            </span>
+          {/* Right Quick Utilities */}
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate('lucky_spin')}
+              className="flex items-center gap-1 px-2.5 py-1 min-h-[32px] rounded-xl bg-purple-950/90 border border-purple-400/65 text-[11px] font-cyber font-bold text-purple-100 hover:border-purple-300 active:scale-95 transition shadow-md whitespace-nowrap shrink-0"
+              title="Lucky Sky Wheel"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span className="hidden sm:inline">Wheel</span>
+              {spinAvailableCount > 0 && (
+                <span className="px-1 py-0.5 rounded bg-amber-400 text-slate-950 font-game font-black text-[9px] leading-none tabular-nums">
+                  {spinAvailableCount}
+                </span>
+              )}
+            </button>
 
-            <span className="tabular-nums">
-              {dailyStreak} {dailyStreak === 1 ? 'Day' : 'Days'} Streak
-            </span>
+            <button
+              type="button"
+              onClick={() => onNavigate('milestones')}
+              className="flex items-center gap-1 px-2 py-1 min-h-[32px] rounded-xl bg-slate-950/85 border border-slate-700 text-[11px] font-cyber font-semibold text-slate-200 hover:text-white hover:border-cyan-400 active:scale-95 transition whitespace-nowrap shrink-0"
+              title="Roadmap & Milestones"
+            >
+              <Compass className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+              <span className="hidden md:inline">Roadmap</span>
+            </button>
 
-            {dailyClaimableCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-game font-black text-[10px] leading-none tabular-nums">
-                +{dailyClaimableCount}
-              </span>
-            )}
-          </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('analytics')}
+              className="flex items-center gap-1 px-2 py-1 min-h-[32px] rounded-xl bg-slate-950/85 border border-slate-700 text-[11px] font-cyber font-semibold text-slate-200 hover:text-white hover:border-cyan-400 active:scale-95 transition whitespace-nowrap shrink-0"
+              title="Performance & Stats"
+            >
+              <BarChart2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span className="hidden md:inline">Stats</span>
+            </button>
 
-          {/* Clear Bonus Drops */}
-          <button
-            type="button"
-            onClick={onWatchFreeCoinsAd}
-            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[36px] rounded-xl bg-emerald-950/85 border border-emerald-400/65 text-emerald-100 hover:border-emerald-300 hover:brightness-110 active:scale-95 font-cyber font-bold text-xs shadow-md transition whitespace-nowrap shrink-0"
-            title="Claim +120 Free Coins"
-          >
-            <Coins className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-            <span>+120 Coins</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onWatchFreeCrystalsAd}
-            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[36px] rounded-xl bg-cyan-950/85 border border-cyan-400/65 text-cyan-100 hover:border-cyan-300 hover:brightness-110 active:scale-95 font-cyber font-bold text-xs shadow-md transition whitespace-nowrap shrink-0"
-            title="Claim +15 Free Crystals"
-          >
-            <Gem className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
-            <span>+15 Crystals</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onWatchMysteryCrateAd}
-            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[36px] rounded-xl bg-gradient-to-r from-purple-950/90 to-amber-950/90 border border-amber-400/70 text-amber-100 hover:border-amber-300 hover:brightness-110 active:scale-95 font-cyber font-bold text-xs shadow-md transition whitespace-nowrap shrink-0"
-            title="Open Sky Mystery Crate (+250 Coins, +25 Crystals, +1 Spin)"
-          >
-            <Gift className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-            <span>Mystery Crate</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('settings')}
+              className="flex items-center gap-1 px-2 py-1 min-h-[32px] rounded-xl bg-slate-950/85 border border-slate-700 text-[11px] font-cyber font-semibold text-slate-200 hover:text-white hover:border-cyan-400 active:scale-95 transition whitespace-nowrap shrink-0"
+              title="Game Settings"
+            >
+              <Settings className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden lg:inline">Settings</span>
+            </button>
+          </div>
         </div>
 
-        {/* Right Quick Utilities */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => onNavigate('lucky_spin')}
-            className="flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl bg-purple-950/90 border border-purple-400/65 text-xs font-cyber font-bold text-purple-100 hover:border-purple-300 hover:text-white active:scale-95 transition shadow-md whitespace-nowrap shrink-0"
-            title="Lucky Sky Wheel"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-            <span>Wheel</span>
-            {spinAvailableCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-game font-black text-[10px] leading-none tabular-nums">
-                {spinAvailableCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('milestones')}
-            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[36px] rounded-xl bg-slate-950/85 border border-slate-700 text-xs font-cyber font-semibold text-slate-200 hover:text-white hover:border-cyan-400 active:scale-95 transition whitespace-nowrap shrink-0"
-            title="Roadmap & Milestones"
-          >
-            <Compass className="w-4 h-4 text-cyan-400 shrink-0" />
-            <span className="hidden md:inline">Roadmap</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('analytics')}
-            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[36px] rounded-xl bg-slate-950/85 border border-slate-700 text-xs font-cyber font-semibold text-slate-200 hover:text-white hover:border-cyan-400 active:scale-95 transition whitespace-nowrap shrink-0"
-            title="Performance & Stats"
-          >
-            <BarChart2 className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span className="hidden md:inline">Stats</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('settings')}
-            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[36px] rounded-xl bg-slate-950/85 border border-slate-700 text-xs font-cyber font-semibold text-slate-200 hover:text-white hover:border-cyan-400 active:scale-95 transition whitespace-nowrap shrink-0"
-            title="Game Settings"
-          >
-            <Settings className="w-4 h-4 shrink-0" />
-            <span className="hidden lg:inline">Settings</span>
-          </button>
+        {/* Compact Top-Left Brand Header (Leaves Center 3D Hero Completely Unobstructed) */}
+        <div className="flex flex-col items-start max-w-xs sm:max-w-md pointer-events-none [@media(max-height:500px)]:hidden">
+          <div className="flex items-baseline gap-2 flex-wrap">
+            <h1 className="font-game font-extrabold text-base sm:text-3xl tracking-wider uppercase leading-none bg-gradient-to-r from-white via-cyan-100 to-sky-400 bg-clip-text text-transparent drop-shadow-[0_2px_10px_rgba(2,132,199,0.55)]">
+              RIFT RUNNER 3D
+            </h1>
+            <span className="text-[10px] font-cyber font-bold tracking-[0.16em] uppercase text-cyan-300">
+              Pro Max
+            </span>
+          </div>
+          <div className="hidden sm:block mt-0.5 text-[11px] font-cyber text-slate-300/95 tracking-wide truncate max-w-full [@media(max-height:600px)]:hidden">
+            <strong className="text-amber-300">{selectedHeroName}</strong> ·{' '}
+            <strong className="text-cyan-300">{selectedTrailName}</strong> · 8D{' '}
+            <strong className={spatial8dAudio ? 'text-emerald-300' : 'text-slate-400'}>
+              {spatial8dAudio ? 'On' : 'Off'}
+            </strong>
+          </div>
         </div>
       </div>
 
       {/* Dedicated Floating Side Tab & Quick-View Daily Quests Drawer (Right Edge) */}
-      <div className="fixed right-0 top-1/2 -translate-y-1/2 z-40 flex items-center pointer-events-none">
+      <div className="fixed right-0 top-[38%] sm:top-1/2 -translate-y-1/2 z-40 flex items-center pointer-events-none">
         {!isSideTabOpen ? (
           <button
             type="button"
             onClick={() => setIsSideTabOpen(true)}
             aria-label="Open Quick Daily Quests Panel"
-            className={`pointer-events-auto flex flex-col items-center gap-1.5 py-3 px-2 rounded-l-2xl bg-slate-950/94 border border-r-0 shadow-2xl transition hover:pr-3 active:scale-95 ${
+            className={`pointer-events-auto flex flex-col items-center gap-1 py-2 sm:py-3 px-1.5 sm:px-2 rounded-l-2xl bg-slate-950/94 border border-r-0 shadow-2xl transition hover:pr-3 active:scale-95 ${
               dailyClaimableCount > 0 || passiveInfo.pendingCoins > 0
                 ? 'border-amber-400/85 animate-menu-border-pulse'
                 : 'border-cyan-500/60'
@@ -485,7 +493,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             )}
           </button>
         ) : (
-          <div className="pointer-events-auto w-72 sm:w-80 max-h-[78dvh] mr-2 rounded-2xl bg-slate-950/96 border border-cyan-500/60 shadow-2xl flex flex-col overflow-hidden">
+          <div className="pointer-events-auto w-72 sm:w-80 max-h-[78dvh] [@media(max-height:460px)]:max-h-[72dvh] mr-2 rounded-2xl bg-slate-950/96 border border-cyan-500/60 shadow-2xl flex flex-col overflow-hidden">
             {/* Side Drawer Header */}
             <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800 bg-slate-900/90">
               <div className="flex items-center gap-2 min-w-0">
@@ -756,175 +764,250 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         )}
       </div>
 
-      {/* Bottom-Left Hero Lockup, Expandable Quests & Action Dock (keeps center/right 3D warrior open & visible) */}
-      <div className="flex flex-col items-start max-w-lg mt-auto pt-2 [@media(max-height:460px)]:pt-1">
-        {/* Expandable Daily Quests, Passive Vault, Streak Milestones & Rewards Summary HUD Card */}
-        <div
-          className={`w-full max-w-md mb-2 [@media(max-height:460px)]:mb-1.5 rounded-2xl bg-slate-950/92 border transition ${
-            justUnlockedMilestoneDays !== null
-              ? 'border-amber-300 animate-milestone-unlock-glow'
-              : questSummary.totalReady > 0 || dailyClaimableCount > 0 || passiveInfo.pendingCoins > 0
-              ? 'border-amber-400/75 animate-menu-border-pulse'
-              : 'border-cyan-500/45'
-          } shadow-xl overflow-visible`}
-        >
-          {/* Compact Summary Header Row */}
-          <div className="flex items-center justify-between gap-2 px-2.5 py-2 [@media(max-height:460px)]:py-1.5">
-            <button
-              type="button"
-              onClick={() => setIsQuestWidgetExpanded((prev) => !prev)}
-              aria-expanded={isQuestWidgetExpanded}
-              className="flex items-center gap-2 text-left min-w-0 flex-1 group"
-            >
-              {/* Glowing Flame Streak Number Badge inside Rewards Summary Card */}
-              <div className="relative w-8 h-8 rounded-xl bg-gradient-to-br from-amber-500/30 to-orange-600/30 border border-amber-400/80 flex items-center justify-center shrink-0 animate-streak-aura">
-                <Flame className="w-4 h-4 text-amber-300 fill-amber-400 animate-streak-flame" />
-                <span className="animate-streak-ember-0 absolute -top-0.5 left-1 w-1 h-1 rounded-full bg-amber-300" />
-                <span className="animate-streak-ember-1 absolute -top-0.5 right-1 w-1 h-1 rounded-full bg-orange-400" />
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-game font-extrabold text-xs tracking-wider uppercase text-white group-hover:text-cyan-200 transition truncate">
-                    Quests, Vault &amp; Streak
-                  </span>
-                  {dailyClaimableCount > 0 && (
-                    <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-game font-black text-[9px] leading-none uppercase tabular-nums shrink-0">
-                      {dailyClaimableCount} Ready
+      {/* Open Center Stage Spacer — keeps 3D Hero completely clear & visible */}
+      <div className="flex-1 min-h-[155px] [@media(max-height:500px)]:min-h-[60px] [@media(max-height:400px)]:min-h-[38px] pointer-events-none" />
+
+      {/* Bottom Perimeter Action Dock (Left: Play & Modes | Right: Compact Quests Widget + Spotlight) */}
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-1.5 sm:gap-2 w-full mt-auto shrink-0">
+        {/* Bottom-Left: Boosters + Primary Play + Navigation */}
+        <div className="flex flex-col items-start w-full sm:w-auto sm:max-w-xl order-1 min-w-0">
+          {/* Pre-Run Tactical Loadout Boosters */}
+          {onToggleBooster && (
+            <div className="flex flex-nowrap sm:flex-wrap items-center gap-1 sm:gap-1.5 mb-1 max-w-full overflow-x-auto [@media(max-height:420px)]:hidden">
+              <span className="text-[10px] font-cyber font-bold uppercase tracking-wider text-amber-300 mr-0.5 whitespace-nowrap hidden sm:inline">
+                Boosts:
+              </span>
+              {PRE_RUN_BOOSTERS.map((booster) => {
+                const isArmed = armedBoosters.includes(booster.id);
+                const spentWithoutThis = PRE_RUN_BOOSTERS.filter(
+                  (b) => b.id !== booster.id && armedBoosters.includes(b.id)
+                ).reduce((s, b) => s + b.costCoins, 0);
+                const canAfford = coins - spentWithoutThis >= booster.costCoins;
+
+                return (
+                  <button
+                    key={booster.id}
+                    type="button"
+                    disabled={!isArmed && !canAfford}
+                    onClick={() => onToggleBooster(booster.id)}
+                    title={`${booster.label} (${booster.shortDesc}) · ${booster.costCoins} Coins`}
+                    className={`px-2 py-1 min-h-[26px] sm:min-h-[28px] rounded-xl border text-[10px] font-cyber font-bold flex items-center gap-1 transition whitespace-nowrap shrink-0 ${
+                      isArmed
+                        ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200 shadow-sm shadow-emerald-500/30 ring-1 ring-emerald-400/60'
+                        : canAfford
+                        ? 'bg-slate-950/90 border-slate-700 hover:border-amber-400 text-slate-200 hover:text-white'
+                        : 'bg-slate-950/60 border-slate-800 text-slate-500 opacity-60 cursor-not-allowed'
+                    }`}
+                  >
+                    {booster.id === 'shield' ? (
+                      <ShieldCheck className="w-3 h-3 text-emerald-300 shrink-0" />
+                    ) : booster.id === 'magnet' ? (
+                      <Magnet className="w-3 h-3 text-fuchsia-300 shrink-0" />
+                    ) : (
+                      <Zap className="w-3 h-3 text-amber-300 shrink-0" />
+                    )}
+                    <span>{booster.label}</span>
+                    <span className="tabular-nums text-amber-300">
+                      {isArmed ? 'ON' : `${booster.costCoins}c`}
                     </span>
-                  )}
-                </div>
-                <div className="text-[10px] font-cyber text-slate-300 truncate tabular-nums">
-                  {questSummary.completedDailyCount}/{questSummary.dailyQuests.length} Quests ·{' '}
-                  <span className="text-amber-300">+{passiveInfo.pendingCoins}c Vault</span> · Reset{' '}
-                  {dailyCountdown.formattedHm}
-                </div>
-              </div>
-            </button>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              {/* Pulsing Neon + Particle Burst Instant Quick-Claim Action */}
-              {!dailyBonusClaimed && onClaimDailyBonus ? (
-                <UnclaimedRewardButton
-                  onClick={handleClaimDailyWithConfetti}
-                  label="Claim Streak"
-                  variant="amber"
-                />
-              ) : questSummary.readyDailyQuests[0] && onClaimChallengeReward ? (
-                <UnclaimedRewardButton
-                  onClick={() => onClaimChallengeReward(questSummary.readyDailyQuests[0].id)}
-                  label="Claim Quest"
-                  variant="emerald"
-                />
-              ) : questSummary.readyWeeklyBounties[0] && onClaimWeeklyBounty ? (
-                <UnclaimedRewardButton
-                  onClick={() => onClaimWeeklyBounty(questSummary.readyWeeklyBounties[0].id)}
-                  label="Claim Bounty"
-                  variant="fuchsia"
-                />
-              ) : questSummary.readyMilestone && onClaimStreakMilestone ? (
-                <UnclaimedRewardButton
-                  onClick={() => handleClaimMilestoneWithConfetti(questSummary.readyMilestone!.days)}
-                  label={`Day ${questSummary.readyMilestone.days} Gift`}
-                  variant="amber"
-                />
-              ) : passiveInfo.pendingCoins >= 10 && onClaimPassiveCoins ? (
-                <UnclaimedRewardButton
-                  onClick={onClaimPassiveCoins}
-                  label={`+${passiveInfo.pendingCoins}c`}
-                  variant="amber"
-                />
-              ) : null}
-
-              <button
-                type="button"
-                onClick={() => setIsQuestWidgetExpanded((prev) => !prev)}
-                aria-label={isQuestWidgetExpanded ? 'Collapse quests summary' : 'Expand quests summary'}
-                className="p-1.5 min-h-[30px] min-w-[30px] rounded-lg bg-slate-900 border border-slate-700 hover:border-cyan-400 text-slate-200 hover:text-white flex items-center justify-center transition"
-              >
-                {isQuestWidgetExpanded ? (
-                  <ChevronUp className="w-3.5 h-3.5" />
-                ) : (
-                  <ChevronDown className="w-3.5 h-3.5" />
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* Compact Dashboard Strip When Collapsed: Passive Vault + Top Quest + Streak Milestone */}
-          {!isQuestWidgetExpanded && (
-            <div className="px-2.5 pb-2 pt-1 border-t border-slate-800/80 space-y-1 [@media(max-height:460px)]:hidden">
-              <div className="flex items-center justify-between gap-2 text-[10px] font-cyber">
-                <span className="flex items-center gap-1 text-amber-200 truncate">
-                  <Vault className="w-3 h-3 text-amber-400 shrink-0" />
-                  <span>
-                    Sky Vault +{passiveInfo.coinsPerMinute}/min ({passiveInfo.streakBoostPct}% Streak)
-                  </span>
-                </span>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-amber-300 font-bold tabular-nums">
-                    {passiveInfo.pendingCoins}c Ready
-                  </span>
-                  {passiveInfo.pendingCoins > 0 && onClaimPassiveCoins && (
-                    <UnclaimedRewardButton
-                      onClick={onClaimPassiveCoins}
-                      label="Collect"
-                      variant="amber"
-                      className="px-2 py-0.5 min-h-[24px] text-[9px]"
-                    />
-                  )}
-                </div>
-              </div>
-
-              {questSummary.readyMilestone && onClaimStreakMilestone ? (
-                <div className="flex items-center justify-between gap-2 text-[10px] font-cyber">
-                  <span className="flex items-center gap-1 text-emerald-300 truncate">
-                    <Award className="w-3 h-3 text-emerald-400 shrink-0" />
-                    <span>
-                      Milestone Unlocked: {questSummary.readyMilestone.title} (+
-                      {questSummary.readyMilestone.rewardCoins}c)
-                    </span>
-                  </span>
-                  <UnclaimedRewardButton
-                    onClick={() => handleClaimMilestoneWithConfetti(questSummary.readyMilestone!.days)}
-                    label="Claim"
-                    variant="emerald"
-                    className="px-2 py-0.5 min-h-[24px] text-[9px]"
-                  />
-                </div>
-              ) : questSummary.featuredQuest ? (
-                <div className="flex items-center justify-between gap-2 text-[10px] font-cyber">
-                  <span className="text-cyan-200 truncate">
-                    {questSummary.featuredQuest.title}
-                  </span>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-slate-300 tabular-nums">
-                      {Math.min(
-                        questSummary.featuredQuest.progress,
-                        questSummary.featuredQuest.target
-                      )}
-                      /{questSummary.featuredQuest.target}
-                    </span>
-                    {questSummary.featuredQuest.progress >= questSummary.featuredQuest.target &&
-                    !questSummary.featuredQuest.claimed &&
-                    onClaimChallengeReward ? (
-                      <UnclaimedRewardButton
-                        onClick={() =>
-                          onClaimChallengeReward(questSummary.featuredQuest!.id)
-                        }
-                        label="Claim"
-                        variant="emerald"
-                        className="px-2 py-0.5 min-h-[24px] text-[9px]"
-                      />
-                    ) : null}
-                  </div>
-                </div>
-              ) : null}
+                  </button>
+                );
+              })}
             </div>
           )}
 
+          {/* Primary Play Actions */}
+          <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 sm:gap-2 max-w-full overflow-x-auto">
+            <button
+              type="button"
+              onClick={() => onStartGame('adventure', highestUnlockedLevel)}
+              className="px-4 sm:px-5 py-1.5 sm:py-2 min-h-[38px] sm:min-h-[42px] [@media(max-height:460px)]:min-h-[34px] [@media(max-height:460px)]:py-1 rounded-xl bg-gradient-to-r from-cyan-400 via-sky-400 to-blue-500 text-slate-950 font-game font-black text-xs sm:text-sm tracking-wider uppercase flex items-center gap-1.5 shadow-[0_6px_22px_rgba(56,189,248,0.45)] border border-cyan-200/80 hover:brightness-110 active:scale-95 transition whitespace-nowrap shrink-0"
+            >
+              <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-slate-950 shrink-0" />
+              <span>{highestUnlockedLevel > 1 ? `Play Lvl ${highestUnlockedLevel}` : 'Play Now'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onStartWithHeadstart}
+              className="px-3 sm:px-3.5 py-1.5 sm:py-2 min-h-[38px] sm:min-h-[42px] [@media(max-height:460px)]:min-h-[34px] [@media(max-height:460px)]:py-1 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 font-game font-black text-[11px] sm:text-xs tracking-wider uppercase flex items-center gap-1.5 shadow-[0_6px_18px_rgba(245,158,11,0.35)] border border-amber-200/80 hover:brightness-110 active:scale-95 transition whitespace-nowrap shrink-0"
+              title="Start with Shield + 12s Coin Magnet + 2x Score"
+            >
+              <Rocket className="w-3.5 h-3.5 shrink-0" />
+              <span>Turbo</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onStartGame('endless')}
+              className="px-3 sm:px-3.5 py-1.5 sm:py-2 min-h-[38px] sm:min-h-[42px] [@media(max-height:460px)]:min-h-[34px] [@media(max-height:460px)]:py-1 rounded-xl bg-purple-950/90 border border-purple-400/70 hover:border-purple-300 text-purple-100 font-game font-bold text-[11px] sm:text-xs tracking-wider uppercase flex items-center gap-1.5 hover:brightness-110 active:scale-95 transition whitespace-nowrap shrink-0"
+            >
+              <InfinityIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-purple-300 shrink-0" />
+              <span>Endless</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onStartGame('boss_rush', BOSS_RUSH_LEVEL_ID)}
+              className="px-3 sm:px-3.5 py-1.5 sm:py-2 min-h-[38px] sm:min-h-[42px] [@media(max-height:460px)]:min-h-[34px] [@media(max-height:460px)]:py-1 rounded-xl bg-gradient-to-r from-rose-600/95 to-amber-600/95 border border-rose-300/70 hover:border-amber-200 text-white font-game font-black text-[11px] sm:text-xs tracking-wider uppercase flex items-center gap-1.5 shadow-[0_6px_18px_rgba(244,63,94,0.35)] hover:brightness-110 active:scale-95 transition whitespace-nowrap shrink-0"
+              title="Battle consecutive Elemental Sky Titans nonstop"
+            >
+              <Swords className="w-3.5 h-3.5 text-amber-200 shrink-0" />
+              <span>Boss Rush</span>
+            </button>
+          </div>
+
+          {/* Secondary Mode, Skill Academy & Progression Navigation */}
+          <div className="flex flex-nowrap sm:flex-wrap items-center gap-1 sm:gap-1.5 mt-1 sm:mt-1.5 max-w-full overflow-x-auto">
+            <button
+              type="button"
+              onClick={() => onNavigate('skill_academy')}
+              className="px-2.5 sm:px-3 py-1 sm:py-1.5 min-h-[32px] sm:min-h-[36px] [@media(max-height:460px)]:min-h-[30px] rounded-xl bg-gradient-to-r from-indigo-950/95 to-cyan-950/95 border border-cyan-400/75 hover:border-cyan-200 text-cyan-100 font-game font-bold text-[10px] sm:text-[11px] tracking-wider uppercase flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap shrink-0 shadow-sm shadow-cyan-500/20"
+              title="Interactive Reflex, Hazard & Rhythm Skill Training"
+            >
+              <BrainCircuit className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+              <span>Skill Lab</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onStartGame('tutorial', 0)}
+              className="px-2.5 sm:px-3 py-1 sm:py-1.5 min-h-[32px] sm:min-h-[36px] [@media(max-height:460px)]:min-h-[30px] rounded-xl bg-cyan-950/90 border border-cyan-400/60 hover:border-cyan-300 text-cyan-100 font-game font-bold text-[10px] sm:text-[11px] tracking-wider uppercase flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap shrink-0"
+            >
+              <GraduationCap className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+              <span>Tutorial</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('level_select')}
+              className="px-2.5 sm:px-3 py-1 sm:py-1.5 min-h-[32px] sm:min-h-[36px] [@media(max-height:460px)]:min-h-[30px] rounded-xl bg-slate-950/90 border border-slate-700 hover:border-cyan-400 text-white font-game font-bold text-[10px] sm:text-[11px] tracking-wider uppercase flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap shrink-0"
+            >
+              <Layers className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+              <span>Levels</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('shop')}
+              className="px-2.5 sm:px-3 py-1 sm:py-1.5 min-h-[32px] sm:min-h-[36px] [@media(max-height:460px)]:min-h-[30px] rounded-xl bg-slate-950/90 border border-slate-700 hover:border-amber-400 text-white font-game font-bold text-[10px] sm:text-[11px] tracking-wider uppercase flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap shrink-0"
+            >
+              <ShoppingBag className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span>Armory</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('daily_challenges')}
+              className="px-2.5 sm:px-3 py-1 sm:py-1.5 min-h-[32px] sm:min-h-[36px] [@media(max-height:460px)]:min-h-[30px] rounded-xl bg-slate-950/90 border border-amber-500/60 hover:border-amber-300 text-white font-game font-bold text-[10px] sm:text-[11px] tracking-wider uppercase flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap shrink-0"
+            >
+              <Trophy className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span>Missions</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('leaderboard')}
+              className="px-2.5 sm:px-3 py-1 sm:py-1.5 min-h-[32px] sm:min-h-[36px] [@media(max-height:460px)]:min-h-[30px] rounded-xl bg-slate-950/90 border border-purple-500/60 hover:border-purple-300 text-white font-game font-bold text-[10px] sm:text-[11px] tracking-wider uppercase flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap shrink-0"
+            >
+              <Crown className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span>Ranks</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Bottom-Right Dock: Single-Line Quests/Vault Card (expands on click) + Compact Spotlight */}
+        <div className="flex flex-col items-stretch sm:items-end gap-1.5 w-full sm:w-[272px] md:w-[330px] order-2 shrink-0">
+          <div
+            className={`w-full rounded-2xl bg-slate-950/92 border transition ${
+              justUnlockedMilestoneDays !== null
+                ? 'border-amber-300 animate-milestone-unlock-glow'
+                : questSummary.totalReady > 0 || dailyClaimableCount > 0 || passiveInfo.pendingCoins > 0
+                ? 'border-amber-400/75 animate-menu-border-pulse'
+                : 'border-cyan-500/45'
+            } shadow-xl overflow-visible`}
+          >
+            {/* Slim Single-Row Summary Header */}
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+              <button
+                type="button"
+                onClick={() => setIsQuestWidgetExpanded((prev) => !prev)}
+                aria-expanded={isQuestWidgetExpanded}
+                className="flex items-center gap-2 text-left min-w-0 flex-1 group"
+              >
+                <div className="relative w-7 h-7 rounded-xl bg-gradient-to-br from-amber-500/30 to-orange-600/30 border border-amber-400/80 flex items-center justify-center shrink-0 animate-streak-aura">
+                  <Flame className="w-3.5 h-3.5 text-amber-300 fill-amber-400 animate-streak-flame" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-game font-extrabold text-[11px] tracking-wider uppercase text-white group-hover:text-cyan-200 transition truncate">
+                      Quests &amp; Vault
+                    </span>
+                    {dailyClaimableCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-game font-black text-[9px] leading-none uppercase tabular-nums shrink-0">
+                        {dailyClaimableCount} Ready
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[10px] font-cyber text-slate-300 truncate tabular-nums">
+                    {questSummary.completedDailyCount}/{questSummary.dailyQuests.length} Quests ·{' '}
+                    <span className="text-amber-300">+{passiveInfo.pendingCoins}c</span> ·{' '}
+                    {dailyCountdown.formattedHm}
+                  </div>
+                </div>
+              </button>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {!dailyBonusClaimed && onClaimDailyBonus ? (
+                  <UnclaimedRewardButton
+                    onClick={handleClaimDailyWithConfetti}
+                    label="Claim Streak"
+                    variant="amber"
+                  />
+                ) : questSummary.readyDailyQuests[0] && onClaimChallengeReward ? (
+                  <UnclaimedRewardButton
+                    onClick={() => onClaimChallengeReward(questSummary.readyDailyQuests[0].id)}
+                    label="Claim Quest"
+                    variant="emerald"
+                  />
+                ) : questSummary.readyWeeklyBounties[0] && onClaimWeeklyBounty ? (
+                  <UnclaimedRewardButton
+                    onClick={() => onClaimWeeklyBounty(questSummary.readyWeeklyBounties[0].id)}
+                    label="Claim Bounty"
+                    variant="fuchsia"
+                  />
+                ) : questSummary.readyMilestone && onClaimStreakMilestone ? (
+                  <UnclaimedRewardButton
+                    onClick={() => handleClaimMilestoneWithConfetti(questSummary.readyMilestone!.days)}
+                    label={`Day ${questSummary.readyMilestone.days}`}
+                    variant="amber"
+                  />
+                ) : passiveInfo.pendingCoins >= 10 && onClaimPassiveCoins ? (
+                  <UnclaimedRewardButton
+                    onClick={onClaimPassiveCoins}
+                    label={`+${passiveInfo.pendingCoins}c`}
+                    variant="amber"
+                  />
+                ) : null}
+
+                <button
+                  type="button"
+                  onClick={() => setIsQuestWidgetExpanded((prev) => !prev)}
+                  aria-label={isQuestWidgetExpanded ? 'Collapse quests summary' : 'Expand quests summary'}
+                  className="p-1 min-h-[28px] min-w-[28px] rounded-lg bg-slate-900 border border-slate-700 hover:border-cyan-400 text-slate-200 hover:text-white flex items-center justify-center transition"
+                >
+                  {isQuestWidgetExpanded ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
+            </div>
+
           {/* Expanded Interactive Quests, Bounties & Milestones Segmented Dashboard */}
           {isQuestWidgetExpanded && (
-            <div className="px-2.5 pb-2.5 pt-2 border-t border-slate-800 space-y-2.5 max-h-[42vh] sm:max-h-[275px] overflow-y-auto">
+            <div className="px-2.5 pb-2.5 pt-2 border-t border-slate-800 space-y-2.5 max-h-[30vh] sm:max-h-[250px] [@media(max-height:460px)]:max-h-[28vh] overflow-y-auto">
               {/* Segmented Quick-View Tabs */}
               <div className="grid grid-cols-3 gap-1.5">
                 {(
@@ -1235,175 +1318,18 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               </button>
             </div>
           )}
-        </div>
-
-        <div className="text-[11px] font-cyber font-semibold text-cyan-300 tracking-[0.16em] uppercase mb-0.5 [@media(max-height:460px)]:hidden">
-          Ultra 8D Sky Action Runner · 1,050+ Levels · 8 Worlds
-        </div>
-
-        <h1 className="font-game font-extrabold text-3xl sm:text-5xl [@media(max-height:460px)]:text-2xl tracking-wider uppercase leading-none bg-gradient-to-r from-white via-cyan-100 to-sky-400 bg-clip-text text-transparent drop-shadow-[0_3px_14px_rgba(2,132,199,0.5)]">
-          RIFT RUNNER 3D
-        </h1>
-
-        <div className="flex items-center gap-2 mt-1 text-cyan-300 font-cyber font-bold tracking-[0.18em] text-[11px] uppercase">
-          <span className="h-[2px] w-5 bg-cyan-400 shadow-[0_0_8px_#22d3ee]" />
-          <span>Pro Max Edition</span>
-          <span className="h-[2px] w-5 bg-cyan-400 shadow-[0_0_8px_#22d3ee]" />
-        </div>
-
-        <div className="mt-1 text-[11px] font-cyber text-slate-300 tracking-wide">
-          Hero: <strong className="text-amber-300">{selectedHeroName}</strong> · Trail:{' '}
-          <strong className="text-cyan-300">{selectedTrailName}</strong> · 8D Audio{' '}
-          <strong className={spatial8dAudio ? 'text-emerald-300' : 'text-slate-400'}>
-            {spatial8dAudio ? 'On' : 'Off'}
-          </strong>
-        </div>
-
-        <p className="mt-1.5 text-slate-200 text-xs sm:text-[13px] max-w-md font-sans leading-snug drop-shadow [@media(max-height:460px)]:hidden">
-          Conquer 1,050+ levels across 8 floating sky worlds with 4 playable heroes, 8D spatial surround audio, and dazzling rift trails.
-        </p>
-
-        {/* Pre-Run Tactical Loadout Boosters */}
-        {onToggleBooster && (
-          <div className="mt-2 flex flex-wrap items-center gap-1.5 max-w-xl">
-            <span className="text-[10px] font-cyber font-bold uppercase tracking-wider text-amber-300 mr-1 whitespace-nowrap">
-              Run Boosts:
-            </span>
-            {PRE_RUN_BOOSTERS.map((booster) => {
-              const isArmed = armedBoosters.includes(booster.id);
-              const spentWithoutThis = PRE_RUN_BOOSTERS.filter(
-                (b) => b.id !== booster.id && armedBoosters.includes(b.id)
-              ).reduce((s, b) => s + b.costCoins, 0);
-              const canAfford = coins - spentWithoutThis >= booster.costCoins;
-
-              return (
-                <button
-                  key={booster.id}
-                  type="button"
-                  disabled={!isArmed && !canAfford}
-                  onClick={() => onToggleBooster(booster.id)}
-                  title={`${booster.label} (${booster.shortDesc}) · ${booster.costCoins} Coins`}
-                  className={`px-2.5 py-1.5 min-h-[32px] rounded-xl border text-[10px] font-cyber font-bold flex items-center gap-1.5 transition whitespace-nowrap shrink-0 ${
-                    isArmed
-                      ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200 shadow-sm shadow-emerald-500/30 ring-1 ring-emerald-400/60'
-                      : canAfford
-                      ? 'bg-slate-950/90 border-slate-700 hover:border-amber-400 text-slate-200 hover:text-white'
-                      : 'bg-slate-950/60 border-slate-800 text-slate-500 opacity-60 cursor-not-allowed'
-                  }`}
-                >
-                  {booster.id === 'shield' ? (
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                  ) : booster.id === 'magnet' ? (
-                    <Magnet className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
-                  ) : (
-                    <Zap className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  )}
-                  <span>{booster.label}</span>
-                  <span className="tabular-nums text-amber-300">
-                    {isArmed ? 'ARMED' : `${booster.costCoins}c`}
-                  </span>
-                </button>
-              );
-            })}
           </div>
-        )}
 
-        {/* Primary Play Actions */}
-        <div className="flex flex-wrap items-center gap-2 mt-2.5 [@media(max-height:460px)]:mt-2">
-          <button
-            type="button"
-            onClick={() => onStartGame('adventure', highestUnlockedLevel)}
-            className="px-6 py-2.5 min-h-[44px] [@media(max-height:460px)]:min-h-[38px] [@media(max-height:460px)]:py-1.5 rounded-xl bg-gradient-to-r from-cyan-400 via-sky-400 to-blue-500 text-slate-950 font-game font-black text-sm sm:text-base tracking-wider uppercase flex items-center gap-2 shadow-[0_6px_24px_rgba(56,189,248,0.45)] border border-cyan-200/80 hover:brightness-110 active:scale-95 transition whitespace-nowrap shrink-0"
-          >
-            <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-slate-950 shrink-0" />
-            <span>{highestUnlockedLevel > 1 ? `Play Lvl ${highestUnlockedLevel}` : 'Play Now'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onStartWithHeadstart}
-            className="px-4 py-2.5 min-h-[44px] [@media(max-height:460px)]:min-h-[38px] [@media(max-height:460px)]:py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 font-game font-black text-xs sm:text-sm tracking-wider uppercase flex items-center gap-1.5 shadow-[0_6px_20px_rgba(245,158,11,0.35)] border border-amber-200/80 hover:brightness-110 active:scale-95 transition whitespace-nowrap shrink-0"
-            title="Start with Shield + 12s Coin Magnet + 2x Score"
-          >
-            <Rocket className="w-4 h-4 shrink-0" />
-            <span>Turbo Start</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onStartGame('endless')}
-            className="px-4 py-2.5 min-h-[44px] [@media(max-height:460px)]:min-h-[38px] [@media(max-height:460px)]:py-1.5 rounded-xl bg-purple-950/90 border border-purple-400/70 hover:border-purple-300 text-purple-100 font-game font-bold text-xs sm:text-sm tracking-wider uppercase flex items-center gap-1.5 hover:brightness-110 active:scale-95 transition whitespace-nowrap shrink-0"
-          >
-            <InfinityIcon className="w-4 h-4 text-purple-300 shrink-0" />
-            <span>Endless Run</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onStartGame('boss_rush', BOSS_RUSH_LEVEL_ID)}
-            className="px-4 py-2.5 min-h-[44px] [@media(max-height:460px)]:min-h-[38px] [@media(max-height:460px)]:py-1.5 rounded-xl bg-gradient-to-r from-rose-600/95 to-amber-600/95 border border-rose-300/70 hover:border-amber-200 text-white font-game font-black text-xs sm:text-sm tracking-wider uppercase flex items-center gap-1.5 shadow-[0_6px_20px_rgba(244,63,94,0.35)] hover:brightness-110 active:scale-95 transition whitespace-nowrap shrink-0"
-            title="Battle consecutive Elemental Sky Titans nonstop"
-          >
-            <Swords className="w-4 h-4 text-amber-200 shrink-0" />
-            <span>Boss Rush</span>
-          </button>
+          <NativeAdCard
+            placement="main_menu_spotlight"
+            compact
+            onFallbackAction={onNativeFallbackAction}
+            className="w-full mt-2 hidden sm:block [@media(max-height:500px)]:hidden"
+          />
         </div>
-
-        {/* Secondary Mode & Progression Navigation */}
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 mt-2 [@media(max-height:460px)]:mt-1.5">
-          <button
-            type="button"
-            onClick={() => onStartGame('tutorial', 0)}
-            className="px-3.5 py-2 min-h-[40px] [@media(max-height:460px)]:min-h-[34px] [@media(max-height:460px)]:py-1 rounded-xl bg-cyan-950/90 border border-cyan-400/60 hover:border-cyan-300 text-cyan-100 font-game font-bold text-xs tracking-wider uppercase flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap shrink-0"
-          >
-            <GraduationCap className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
-            <span>Tutorial</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('level_select')}
-            className="px-3.5 py-2 min-h-[40px] [@media(max-height:460px)]:min-h-[34px] [@media(max-height:460px)]:py-1 rounded-xl bg-slate-950/90 border border-slate-700 hover:border-cyan-400 text-white font-game font-bold text-xs tracking-wider uppercase flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap shrink-0"
-          >
-            <Layers className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-            <span>Levels</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('shop')}
-            className="px-3.5 py-2 min-h-[40px] [@media(max-height:460px)]:min-h-[34px] [@media(max-height:460px)]:py-1 rounded-xl bg-slate-950/90 border border-slate-700 hover:border-amber-400 text-white font-game font-bold text-xs tracking-wider uppercase flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap shrink-0"
-          >
-            <ShoppingBag className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            <span>Armory</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('daily_challenges')}
-            className="px-3.5 py-2 min-h-[40px] [@media(max-height:460px)]:min-h-[34px] [@media(max-height:460px)]:py-1 rounded-xl bg-slate-950/90 border border-amber-500/60 hover:border-amber-300 text-white font-game font-bold text-xs tracking-wider uppercase flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap shrink-0"
-          >
-            <Trophy className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-            <span>Missions</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('leaderboard')}
-            className="px-3.5 py-2 min-h-[40px] [@media(max-height:460px)]:min-h-[34px] [@media(max-height:460px)]:py-1 rounded-xl bg-slate-950/90 border border-purple-500/60 hover:border-purple-300 text-white font-game font-bold text-xs tracking-wider uppercase flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap shrink-0"
-          >
-            <Crown className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-            <span>Leaderboard</span>
-          </button>
-        </div>
-
-        <NativeAdCard
-          placement="main_menu_spotlight"
-          compact
-          onFallbackAction={onNativeFallbackAction}
-          className="mt-2.5 max-w-lg [@media(max-height:460px)]:hidden"
-        />
       </div>
     </div>
   );
-};
+});
+
+MainMenu.displayName = 'MainMenu';

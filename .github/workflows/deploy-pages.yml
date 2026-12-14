@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pages: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -65,10 +66,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        continue-on-error: true
         uses: actions/deploy-pages@v4
-
-      - name: Pages Availability Notice
-        if: steps.deployment.outcome != 'success'
-        run: |
-          echo "::notice::Web build succeeded and dist artifact was uploaded. To publish live on GitHub Pages, open Repository Settings -> Pages -> Build and deployment -> Source and select 'GitHub Actions'."

@@ -278,8 +278,8 @@ export class HeroCharacter {
       bumpMap: this.armorBumpMap,
       bumpScale: 0.018,
       metalness: 0.86,
-      roughness: 0.45,
-      envMapIntensity: 1.3,
+      roughness: 0.4,
+      envMapIntensity: 1.55,
     });
 
     this.accentMaterial = new THREE.MeshStandardMaterial({
@@ -288,8 +288,8 @@ export class HeroCharacter {
       bumpMap: this.armorBumpMap,
       bumpScale: 0.012,
       metalness: 0.72,
-      roughness: 0.36,
-      envMapIntensity: 1.15,
+      roughness: 0.32,
+      envMapIntensity: 1.38,
     });
 
     this.glowMaterial = new THREE.MeshBasicMaterial({

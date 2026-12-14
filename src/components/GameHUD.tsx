@@ -24,8 +24,10 @@ import {
   GraduationCap,
   Volume2,
   VolumeX,
+  Timer,
+  Orbit,
 } from 'lucide-react';
-import { PlayerStats, LevelConfig, BossState, GameState } from '../types/game';
+import { PlayerStats, LevelConfig, BossState, GameState, SplitTimeSnapshot } from '../types/game';
 import { BOSS_RUSH_LEVEL_ID, ENDLESS_LEVEL_ID } from '../game/levels';
 import { soundManager } from '../game/audio';
 import { vibrationManager } from '../game/vibration';
@@ -74,10 +76,10 @@ const PowerUpRingBadge: React.FC<{
 
   return (
     <div
-      className={`flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-xl border ${cardBorderClass} shadow-md`}
+      className={`flex items-center gap-1.5 pl-1 pr-2 py-0.5 sm:gap-2 sm:pl-1.5 sm:pr-2.5 sm:py-1 rounded-xl border ${cardBorderClass} shadow-md`}
     >
-      <div className="relative w-8 h-8 flex items-center justify-center shrink-0">
-        <svg className="w-8 h-8 -rotate-90" viewBox="0 0 36 36" aria-hidden="true">
+      <div className="relative w-6 h-6 sm:w-8 sm:h-8 flex items-center justify-center shrink-0">
+        <svg className="w-6 h-6 sm:w-8 sm:h-8 -rotate-90" viewBox="0 0 36 36" aria-hidden="true">
           <circle
             cx="18"
             cy="18"
@@ -104,10 +106,10 @@ const PowerUpRingBadge: React.FC<{
       </div>
 
       <div className="flex flex-col leading-tight">
-        <span className="text-[10px] font-cyber font-bold uppercase tracking-wider text-white whitespace-nowrap">
+        <span className="text-[9px] sm:text-[10px] font-cyber font-bold uppercase tracking-wider text-white whitespace-nowrap">
           {label}
         </span>
-        <span className="text-[10px] font-cyber font-bold tabular-nums text-slate-200 whitespace-nowrap">
+        <span className="text-[9px] sm:text-[10px] font-cyber font-bold tabular-nums text-slate-200 whitespace-nowrap">
           {timerText}
         </span>
       </div>
@@ -115,7 +117,7 @@ const PowerUpRingBadge: React.FC<{
   );
 };
 
-export const GameHUD: React.FC<GameHUDProps> = ({
+export const GameHUD: React.FC<GameHUDProps> = React.memo(({
   gameState,
   countdownValue,
   playerStats,
@@ -131,6 +133,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 }) => {
   const hpPercent = Math.max(0, Math.min(100, (playerStats.currentHealth / playerStats.maxHealth) * 100));
   const energyPercent = Math.max(0, Math.min(100, (playerStats.currentEnergy / playerStats.maxEnergy) * 100));
+  const isLowHp = hpPercent < 25;
+  const isLowEnergy = energyPercent < 25;
   const isEndless = levelConfig.id === ENDLESS_LEVEL_ID;
   const isBossRush = levelConfig.id === BOSS_RUSH_LEVEL_ID;
   const isTutorial = levelConfig.id === 0;
@@ -204,6 +208,18 @@ export const GameHUD: React.FC<GameHUDProps> = ({
     return () => window.clearTimeout(timer);
   }, [dashFlashAt, gameState]);
 
+  const [activeSplit, setActiveSplit] = useState<SplitTimeSnapshot | null>(null);
+  const splitId = playerStats.lastSplitTime?.id;
+
+  useEffect(() => {
+    if (!splitId || !playerStats.lastSplitTime || gameState !== 'running') return;
+    setActiveSplit(playerStats.lastSplitTime);
+    const timer = window.setTimeout(() => {
+      setActiveSplit((prev) => (prev?.id === splitId ? null : prev));
+    }, 3200);
+    return () => window.clearTimeout(timer);
+  }, [splitId, playerStats.lastSplitTime, gameState]);
+
   const triggerHudButtonFeedback = (kind: 'atmo' | 'mute' | 'pause') => {
     setHudPulseBtn(kind);
     window.setTimeout(() => {
@@ -249,11 +265,14 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         />
       )}
 
-      {/* --- Top-Edge Countdown Indicator (only before run starts) --- */}
+      {/* --- Top-Edge Countdown Indicator (flush top edge so center 3D runner stays clear) --- */}
       {gameState === 'countdown' && (
-        <div className="absolute top-16 sm:top-20 left-1/2 -translate-x-1/2 flex flex-col items-center pointer-events-none z-30">
+        <div className="absolute top-[max(0.45rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-3 py-0.5 rounded-xl bg-slate-950/88 border border-cyan-400/60 shadow-lg pointer-events-none z-30">
+          <span className="text-[10px] font-cyber uppercase tracking-widest text-slate-300">
+            Ready
+          </span>
           <span
-            className={`font-game font-black text-4xl sm:text-6xl drop-shadow-[0_0_25px_rgba(56,189,248,0.85)] tracking-wider ${
+            className={`font-game font-black text-xl sm:text-3xl drop-shadow-[0_0_18px_rgba(56,189,248,0.85)] tracking-wider tabular-nums ${
               countdownValue === 0
                 ? 'text-amber-300 scale-110 transition-transform'
                 : 'text-cyan-300'
@@ -264,17 +283,17 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         </div>
       )}
 
-      {/* --- Interactive Tutorial Bottom-Edge Prompt Card (keeps 3D center runner unobstructed) --- */}
+      {/* --- Interactive Tutorial Bottom-Edge Prompt Card (flush bottom edge so 3D center runner stays unobstructed) --- */}
       {gameState === 'running' && isTutorial && playerStats.tutorialHint && (
-        <div className="fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-30 pointer-events-none max-w-xs sm:max-w-md w-[80%]">
-          <div className="rounded-xl bg-slate-950/85 border border-cyan-400/75 px-3 py-1.5 shadow-[0_0_20px_rgba(56,189,248,0.3)] text-center">
-            <div className="flex items-center justify-center gap-1.5 text-[10px] font-cyber font-bold text-cyan-300 uppercase tracking-wider">
+        <div className="fixed bottom-[max(0.35rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-30 pointer-events-none max-w-[230px] sm:max-w-md w-[54%] sm:w-[70%]">
+          <div className="rounded-xl bg-slate-950/88 border border-cyan-400/75 px-2.5 sm:px-3 py-1 [@media(max-height:460px)]:py-0.5 shadow-[0_0_20px_rgba(56,189,248,0.3)] text-center">
+            <div className="flex items-center justify-center gap-1.5 text-[9px] sm:text-[10px] font-cyber font-bold text-cyan-300 uppercase tracking-wider">
               <GraduationCap className="w-3 h-3 text-amber-300" />
               <span>
                 Tutorial {playerStats.tutorialStep || 1}/{playerStats.tutorialTotalSteps || 5}
               </span>
             </div>
-            <p className="text-[11px] sm:text-xs font-game font-bold text-white mt-0.5 leading-snug">
+            <p className="text-[10px] sm:text-xs font-game font-bold text-white mt-0.5 leading-snug">
               {playerStats.tutorialHint}
             </p>
           </div>
@@ -284,48 +303,72 @@ export const GameHUD: React.FC<GameHUDProps> = ({
       {/* --- Top Perimeter Bar --- */}
       <div className="flex items-start justify-between gap-2 sm:gap-4 w-full animate-hud-slide-in">
         {/* Left: Health, Energy, Combo Meter & Active Power-Ups */}
-        <div className="flex flex-col items-start gap-2">
-          <div className="pointer-events-auto flex items-center gap-2 sm:gap-3 bg-slate-950/85 border border-slate-800/90 rounded-2xl p-2 sm:p-2.5 shadow-xl backdrop-blur-none">
-            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-cyan-400 via-sky-500 to-blue-700 flex items-center justify-center border border-cyan-200 shadow-md shadow-cyan-500/40 shrink-0">
-              <Shield className="w-4 h-4 sm:w-5 sm:h-5 text-slate-950" />
+        <div className="flex flex-col items-start gap-1 sm:gap-1.5">
+          <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-3 bg-slate-950/85 border border-slate-800/90 rounded-xl sm:rounded-2xl p-1.5 [@media(max-height:460px)]:p-1 sm:p-2.5 shadow-xl backdrop-blur-none">
+            <div className="w-7 h-7 [@media(max-height:460px)]:w-6 [@media(max-height:460px)]:h-6 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-gradient-to-br from-cyan-400 via-sky-500 to-blue-700 flex items-center justify-center border border-cyan-200 shadow-md shadow-cyan-500/40 shrink-0">
+              <Shield className="w-3.5 h-3.5 sm:w-5 sm:h-5 text-slate-950" />
             </div>
 
-            <div className="flex flex-col gap-1 w-24 sm:w-36">
+            <div className="flex flex-col gap-0.5 sm:gap-1 w-20 [@media(max-height:460px)]:w-18 sm:w-36">
               <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-cyber font-bold">
-                <span className="flex items-center gap-1 text-rose-400">
+                <span
+                  className={`flex items-center gap-1 ${
+                    isLowHp ? 'text-rose-300 animate-pulse' : 'text-rose-400'
+                  }`}
+                >
                   <Heart className="w-3 h-3 fill-rose-500 text-rose-500" />
                   HP
                 </span>
-                <span className="text-slate-200 tabular-nums">
+                <span className={`tabular-nums ${isLowHp ? 'text-rose-200 animate-pulse' : 'text-slate-200'}`}>
                   {Math.ceil(playerStats.currentHealth)}/{playerStats.maxHealth}
                 </span>
               </div>
-              <div className="w-full h-2 bg-slate-900 rounded-full overflow-hidden border border-rose-950/80 shadow-[0_0_10px_rgba(244,63,94,0.3)]">
+              <div
+                className={`w-full h-2 bg-slate-900 rounded-full overflow-hidden border transition-shadow ${
+                  isLowHp
+                    ? 'border-rose-400 animate-hud-low-hp'
+                    : 'border-rose-950/80 shadow-[0_0_10px_rgba(244,63,94,0.3)]'
+                }`}
+              >
                 <div
                   style={{ width: `${hpPercent}%` }}
                   className={`h-full transition-all duration-150 rounded-full ${
                     hpPercent > 50
                       ? 'bg-gradient-to-r from-emerald-500 to-emerald-300'
-                      : hpPercent > 25
+                      : !isLowHp
                       ? 'bg-gradient-to-r from-amber-500 to-yellow-300'
-                      : 'bg-gradient-to-r from-rose-600 to-rose-400'
+                      : 'bg-gradient-to-r from-rose-600 via-rose-400 to-amber-300 animate-pulse'
                   }`}
                 />
               </div>
 
               <div className="flex items-center justify-between text-[9px] sm:text-[10px] font-cyber font-bold mt-0.5">
-                <span className="flex items-center gap-1 text-cyan-400">
+                <span
+                  className={`flex items-center gap-1 ${
+                    isLowEnergy ? 'text-cyan-200 animate-pulse' : 'text-cyan-400'
+                  }`}
+                >
                   <Zap className="w-2.5 h-2.5 fill-cyan-400 text-cyan-400" />
                   DASH
                 </span>
-                <span className="text-cyan-300 tabular-nums">
+                <span className={`tabular-nums ${isLowEnergy ? 'text-cyan-200 animate-pulse' : 'text-cyan-300'}`}>
                   {Math.floor(playerStats.currentEnergy)}%
                 </span>
               </div>
-              <div className="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden border border-cyan-950/80">
+              <div
+                className={`w-full h-1.5 bg-slate-900 rounded-full overflow-hidden border transition-shadow ${
+                  isLowEnergy
+                    ? 'border-cyan-300 animate-hud-low-dash'
+                    : 'border-cyan-950/80'
+                }`}
+              >
                 <div
                   style={{ width: `${energyPercent}%` }}
-                  className="h-full bg-gradient-to-r from-cyan-500 to-sky-300 transition-all duration-100 rounded-full"
+                  className={`h-full transition-all duration-100 rounded-full ${
+                    isLowEnergy
+                      ? 'bg-gradient-to-r from-cyan-400 via-sky-300 to-white animate-pulse'
+                      : 'bg-gradient-to-r from-cyan-500 to-sky-300'
+                  }`}
                 />
               </div>
             </div>
@@ -338,39 +381,42 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             comboMaxTime={playerStats.comboMaxTime}
           />
 
-          {/* Combo Milestone Surge Banner tucked into Top-Left Stack */}
-          {gameState === 'running' && activeMilestone && (
-            <div
-              key={activeMilestone.id}
-              className={`animate-milestone-pop px-3 py-1.5 rounded-xl border text-left shadow-xl ${
-                activeMilestone.count >= 50
-                  ? 'bg-gradient-to-r from-amber-500/95 via-fuchsia-600/95 to-rose-600/95 border-yellow-200 text-white shadow-[0_0_24px_rgba(250,204,21,0.75)]'
-                  : activeMilestone.count >= 25
-                  ? 'bg-gradient-to-r from-fuchsia-600/95 to-cyan-600/95 border-cyan-200 text-white shadow-[0_0_20px_rgba(217,70,239,0.65)]'
-                  : 'bg-gradient-to-r from-cyan-500/95 to-emerald-500/95 border-cyan-200 text-slate-950 shadow-[0_0_18px_rgba(34,211,238,0.6)]'
-              }`}
-            >
-              <div className="font-game font-black text-xs sm:text-sm tracking-wider uppercase leading-tight tabular-nums whitespace-nowrap">
-                {activeMilestone.count}X{' '}
-                {activeMilestone.count >= 50
-                  ? 'OMEGA GODLIKE!'
-                  : activeMilestone.count >= 25
-                  ? 'HYPERDRIVE!'
-                  : 'NEON SURGE!'}
-              </div>
-            </div>
-          )}
+          {/* Combo Milestone & Near-Miss Toasts kept compact in Top-Left Perimeter */}
+          {gameState === 'running' && (activeMilestone || activeNearMiss) && (
+            <div className="flex flex-wrap items-center gap-1 max-w-[195px] sm:max-w-[340px]">
+              {activeMilestone && (
+                <div
+                  key={activeMilestone.id}
+                  className={`animate-milestone-pop px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-xl border text-left shadow-xl ${
+                    activeMilestone.count >= 50
+                      ? 'bg-gradient-to-r from-amber-500/95 via-fuchsia-600/95 to-rose-600/95 border-yellow-200 text-white shadow-[0_0_24px_rgba(250,204,21,0.75)]'
+                      : activeMilestone.count >= 25
+                      ? 'bg-gradient-to-r from-fuchsia-600/95 to-cyan-600/95 border-cyan-200 text-white shadow-[0_0_20px_rgba(217,70,239,0.65)]'
+                      : 'bg-gradient-to-r from-cyan-500/95 to-emerald-500/95 border-cyan-200 text-slate-950 shadow-[0_0_18px_rgba(34,211,238,0.6)]'
+                  }`}
+                >
+                  <div className="font-game font-black text-[10px] sm:text-xs tracking-wider uppercase leading-tight tabular-nums whitespace-nowrap">
+                    {activeMilestone.count}X{' '}
+                    {activeMilestone.count >= 50
+                      ? 'OMEGA!'
+                      : activeMilestone.count >= 25
+                      ? 'HYPER!'
+                      : 'SURGE!'}
+                  </div>
+                </div>
+              )}
 
-          {/* Close-Call Near-Miss Adrenaline Toast */}
-          {gameState === 'running' && activeNearMiss && (
-            <div
-              key={activeNearMiss.id}
-              className="animate-milestone-pop px-2.5 py-1 rounded-xl border border-amber-300/80 bg-amber-950/90 text-amber-200 shadow-lg shadow-amber-500/25 flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <Zap className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              <span className="font-game font-black text-[11px] tracking-wider uppercase tabular-nums">
-                CLOSE CALL +{activeNearMiss.bonus}
-              </span>
+              {activeNearMiss && (
+                <div
+                  key={activeNearMiss.id}
+                  className="animate-milestone-pop px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-xl border border-amber-300/80 bg-amber-950/90 text-amber-200 shadow-lg shadow-amber-500/25 flex items-center gap-1 whitespace-nowrap"
+                >
+                  <Zap className="w-3 h-3 text-amber-300 shrink-0" />
+                  <span className="font-game font-black text-[10px] sm:text-[11px] tracking-wider uppercase tabular-nums">
+                    CLOSE +{activeNearMiss.bonus}
+                  </span>
+                </div>
+              )}
             </div>
           )}
 
@@ -380,7 +426,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             playerStats.scoreMultiplierTimer > 0 ||
             playerStats.feverTimer > 0 ||
             streakBonusPct > 0) && (
-            <div className="flex flex-wrap items-center gap-1.5 max-w-[270px] sm:max-w-[380px]">
+            <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 max-w-[185px] sm:max-w-[360px]">
               {playerStats.scoreMultiplierTimer > 0 && (
                 <PowerUpRingBadge
                   label={`${orbMult}X ORB`}
@@ -392,7 +438,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   trackColorClass="stroke-amber-950/90"
                   strokeColorClass="stroke-amber-400"
                   cardBorderClass="bg-amber-950/92 border-amber-400/80 shadow-[0_0_14px_rgba(251,191,36,0.4)]"
-                  icon={<Sparkles className="w-3.5 h-3.5 text-amber-300" />}
+                  icon={<Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300" />}
                 />
               )}
 
@@ -404,7 +450,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   trackColorClass="stroke-rose-950/90"
                   strokeColorClass="stroke-rose-400"
                   cardBorderClass="bg-rose-950/92 border-amber-400/80 shadow-[0_0_14px_rgba(244,63,94,0.4)]"
-                  icon={<Flame className="w-3.5 h-3.5 text-amber-300" />}
+                  icon={<Flame className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300" />}
                 />
               )}
 
@@ -416,7 +462,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   trackColorClass="stroke-emerald-950/90"
                   strokeColorClass="stroke-emerald-400"
                   cardBorderClass="bg-emerald-950/92 border-emerald-400/75 shadow-[0_0_14px_rgba(52,211,153,0.4)]"
-                  icon={<ShieldCheck className="w-3.5 h-3.5 text-emerald-300" />}
+                  icon={<ShieldCheck className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-emerald-300" />}
                   pulseRing
                 />
               )}
@@ -429,12 +475,12 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   trackColorClass="stroke-fuchsia-950/90"
                   strokeColorClass="stroke-fuchsia-400"
                   cardBorderClass="bg-fuchsia-950/92 border-fuchsia-400/75 shadow-[0_0_14px_rgba(232,121,249,0.4)]"
-                  icon={<Magnet className="w-3.5 h-3.5 text-fuchsia-300" />}
+                  icon={<Magnet className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-fuchsia-300" />}
                 />
               )}
 
               {streakBonusPct > 0 && (
-                <div className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-950/90 border border-amber-500/50 text-amber-300 text-[10px] font-cyber font-bold uppercase whitespace-nowrap">
+                <div className="hidden sm:flex items-center gap-1 px-2 py-1 rounded-xl bg-slate-950/90 border border-amber-500/50 text-amber-300 text-[10px] font-cyber font-bold uppercase whitespace-nowrap">
                   <Flame className="w-3 h-3 text-amber-400" />
                   <span>+{streakBonusPct}% Streak</span>
                 </div>
@@ -443,10 +489,12 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           )}
         </div>
 
-        {/* Center: Multi-Phase Boss Health Bar OR Compact Level Progress, Distance & Dynamic Weather */}
-        {bossState && bossState.active ? (
-          <div className="pointer-events-auto flex flex-col items-center bg-slate-950/92 border-2 border-rose-500/70 rounded-2xl px-3.5 py-2 shadow-2xl max-w-[215px] sm:max-w-md w-full">
-            <div className="flex items-center justify-between w-full gap-2 text-[11px] font-cyber font-bold text-rose-300">
+        {/* Center Spacer inside flex bar; Boss Bar sits in a non-colliding top-edge dock */}
+        <div className="flex-1 pointer-events-none" />
+
+        {bossState && bossState.active && (
+          <div className="fixed top-[max(3.1rem,calc(env(safe-area-inset-top)+2.7rem))] sm:top-[max(0.45rem,env(safe-area-inset-top))] [@media(max-height:460px)]:top-[max(0.4rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-30 pointer-events-auto flex flex-col items-center bg-slate-950/92 border border-rose-500/70 sm:border-2 rounded-xl sm:rounded-2xl px-2 sm:px-3 py-1 shadow-2xl w-[min(74vw,15rem)] sm:w-[19rem] [@media(max-height:460px)]:w-[15rem]">
+            <div className="flex items-center justify-between w-full gap-2 text-[10px] sm:text-[11px] font-cyber font-bold text-rose-300">
               <span className="flex items-center gap-1.5 truncate">
                 <Swords className="w-3.5 h-3.5 text-rose-400 shrink-0" />
                 {bossState.name}
@@ -455,7 +503,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 {bossState.currentHealth}/{bossState.maxHealth}
               </span>
             </div>
-            <div className="w-full h-2.5 bg-slate-900 rounded-full overflow-hidden border border-rose-900 mt-1">
+            <div className="w-full h-2 bg-slate-900 rounded-full overflow-hidden border border-rose-900 mt-1">
               <div
                 style={{ width: `${Math.max(0, (bossState.currentHealth / bossState.maxHealth) * 100)}%` }}
                 className={`h-full transition-all duration-150 rounded-full ${
@@ -467,7 +515,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 }`}
               />
             </div>
-            <div className="flex items-center justify-between w-full gap-2 mt-1 text-[9px] sm:text-[10px] font-cyber font-bold uppercase tracking-wider">
+            <div className="flex items-center justify-between w-full gap-2 mt-0.5 text-[9px] font-cyber font-bold uppercase tracking-wider">
               <span
                 className={
                   bossState.isStunned
@@ -486,65 +534,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               </span>
             </div>
           </div>
-        ) : (
-          <div className="pointer-events-auto flex flex-col items-center bg-slate-950/85 border border-slate-800 rounded-2xl px-2.5 sm:px-4 py-1.5 shadow-xl min-w-[104px] max-w-[132px] sm:min-w-[220px] sm:max-w-xs">
-            <div className="flex items-center justify-between w-full text-[10px] sm:text-[11px] font-cyber font-bold text-slate-300 mb-1 gap-1.5 sm:gap-2">
-              <span className="flex items-center gap-1 text-cyan-400 truncate max-w-[85px] sm:max-w-[145px]">
-                {isEndless ? (
-                  <InfinityIcon className="w-3 h-3 shrink-0 text-purple-400" />
-                ) : isTutorial ? (
-                  <GraduationCap className="w-3 h-3 shrink-0 text-amber-300" />
-                ) : (
-                  <Compass className="w-3 h-3 shrink-0" />
-                )}
-                {levelConfig.name}
-              </span>
-              <span className="tabular-nums font-mono text-cyan-300 shrink-0">
-                {isEndless ? `${playerStats.distance}m` : `${progressPercent}%`}
-              </span>
-            </div>
-            <div className="w-full h-2 bg-slate-900 rounded-full overflow-hidden border border-slate-700/80">
-              <div
-                style={{ width: `${progressPercent}%` }}
-                className={`h-full transition-all duration-200 rounded-full ${
-                  isEndless
-                    ? 'bg-gradient-to-r from-purple-500 via-fuchsia-400 to-cyan-400'
-                    : 'bg-gradient-to-r from-cyan-500 via-sky-400 to-emerald-400'
-                }`}
-              />
-            </div>
-            {!isTutorial && (
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHudButtonFeedback('atmo');
-                  onCycleAtmosphere?.();
-                }}
-                className={`relative mt-1 flex items-center justify-center gap-1.5 w-full text-[10px] font-cyber font-bold text-slate-300 hover:text-white active:scale-95 transition ${
-                  hudPulseBtn === 'atmo' ? 'animate-touch-press' : ''
-                }`}
-                title="Cycle Weather & Atmosphere"
-              >
-                {playerStats.weatherType === 'rain' || playerStats.dynamicWeather === 'Thunderstorm' ? (
-                  <CloudRain className="w-3 h-3 text-sky-400 shrink-0" />
-                ) : playerStats.weatherType === 'snow' ? (
-                  <Snowflake className="w-3 h-3 text-teal-300 shrink-0" />
-                ) : playerStats.weatherType === 'embers' || playerStats.dynamicWeather === 'Golden Hour' ? (
-                  <Flame className="w-3 h-3 text-orange-400 shrink-0" />
-                ) : playerStats.atmosphereLabel?.includes('Night') ? (
-                  <Moon className="w-3 h-3 text-indigo-300 shrink-0" />
-                ) : (
-                  <Sun className="w-3 h-3 text-amber-300 shrink-0" />
-                )}
-                <span className="truncate">
-                  {playerStats.atmosphereLabel || playerStats.dynamicWeather || 'Clear Sky'}
-                </span>
-              </button>
-            )}
-          </div>
         )}
 
-        {/* Right: Currencies, Score/Dist/Speed & Functional Pause Button */}
+        {/* Right: Currencies, Weather, Audio, Pause & Telemetry */}
         <div className="flex flex-col items-end gap-1.5">
           <div className="flex items-center gap-2 sm:gap-2.5">
             <div className="pointer-events-auto flex items-center gap-2 sm:gap-3 bg-slate-950/90 border border-slate-700/85 rounded-xl px-2.5 sm:px-3 py-1.5 shadow-xl">
@@ -561,6 +553,47 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               </div>
             </div>
 
+            {!isTutorial && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHudButtonFeedback('atmo');
+                  onCycleAtmosphere?.();
+                }}
+                className={`relative pointer-events-auto h-10 px-2 sm:px-2.5 rounded-xl bg-slate-950/90 border border-slate-700/85 hover:border-cyan-400 text-slate-300 hover:text-white active:scale-95 flex items-center justify-center gap-1.5 shadow-xl transition font-game font-bold text-xs shrink-0 ${
+                  hudPulseBtn === 'atmo' ? 'animate-touch-press' : ''
+                }`}
+                title={`Cycle Weather: ${playerStats.atmosphereLabel || playerStats.dynamicWeather || 'Clear Sky'}`}
+              >
+                {hudPulseBtn === 'atmo' && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-xl border-2 border-cyan-300 animate-touch-ripple"
+                  />
+                )}
+                {playerStats.weatherType === 'nebula' || playerStats.dynamicWeather === 'Neon Nebula' ? (
+                  <Sparkles className="w-4 h-4 text-fuchsia-300 shrink-0" />
+                ) : playerStats.weatherType === 'rain' || playerStats.dynamicWeather === 'Thunderstorm' ? (
+                  <CloudRain className="w-4 h-4 text-sky-400 shrink-0" />
+                ) : playerStats.weatherType === 'meteors' || playerStats.dynamicWeather === 'Meteor Shower' ? (
+                  <Orbit className="w-4 h-4 text-indigo-300 shrink-0" />
+                ) : playerStats.weatherType === 'solar' || playerStats.dynamicWeather === 'Solar Storm' ? (
+                  <Sun className="w-4 h-4 text-orange-300 shrink-0" />
+                ) : playerStats.weatherType === 'snow' ? (
+                  <Snowflake className="w-4 h-4 text-teal-300 shrink-0" />
+                ) : playerStats.weatherType === 'embers' || playerStats.dynamicWeather === 'Golden Hour' ? (
+                  <Flame className="w-4 h-4 text-orange-400 shrink-0" />
+                ) : playerStats.atmosphereLabel?.includes('Night') ? (
+                  <Moon className="w-4 h-4 text-indigo-300 shrink-0" />
+                ) : (
+                  <Sun className="w-4 h-4 text-amber-300 shrink-0" />
+                )}
+                <span className="hidden xl:inline text-[10px] uppercase font-cyber truncate max-w-[95px]">
+                  {playerStats.atmosphereLabel || playerStats.dynamicWeather || 'Clear'}
+                </span>
+              </button>
+            )}
+
             {onToggleMute && (
               <button
                 type="button"
@@ -568,15 +601,16 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   triggerHudButtonFeedback('mute');
                   onToggleMute();
                 }}
+                aria-pressed={isMuted}
                 aria-label={isMuted ? 'Unmute game audio' : 'Mute game audio'}
-                className={`relative pointer-events-auto h-10 px-2.5 sm:px-3 rounded-xl border active:scale-95 flex items-center justify-center gap-1.5 shadow-xl transition font-game font-bold text-xs uppercase tracking-wider whitespace-nowrap shrink-0 ${
+                className={`relative pointer-events-auto h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl border active:scale-95 flex items-center justify-center gap-1.5 shadow-xl transition font-game font-bold text-xs uppercase tracking-wider whitespace-nowrap shrink-0 ${
                   hudPulseBtn === 'mute' ? 'animate-touch-press' : ''
                 } ${
                   isMuted
-                    ? 'bg-rose-950/90 border-rose-400/75 text-rose-200 hover:border-rose-300'
-                    : 'bg-slate-950/90 border-slate-600 text-cyan-200 hover:text-white hover:border-cyan-400'
+                    ? 'bg-rose-950/95 border-rose-400/85 text-rose-200 hover:border-rose-300 shadow-rose-500/25'
+                    : 'bg-slate-950/92 border-cyan-500/70 text-cyan-200 hover:text-white hover:border-cyan-300 shadow-cyan-500/20'
                 }`}
-                title={isMuted ? 'Audio Muted (Tap to Unmute)' : 'Mute Audio & SFX'}
+                title={isMuted ? 'Sound Muted (Tap to Unmute)' : 'Quick Mute Audio & SFX'}
               >
                 {hudPulseBtn === 'mute' && (
                   <span
@@ -589,7 +623,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 ) : (
                   <Volume2 className="w-4 h-4 text-cyan-300 shrink-0" />
                 )}
-                <span className="hidden md:inline">{isMuted ? 'Muted' : 'Audio'}</span>
+                <span className="hidden sm:inline">{isMuted ? 'Muted' : 'SFX'}</span>
               </button>
             )}
 
@@ -599,7 +633,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 triggerHudButtonFeedback('pause');
                 onPause();
               }}
-              className={`relative pointer-events-auto h-10 px-2.5 sm:px-3.5 rounded-xl bg-slate-950/90 border border-slate-600 text-slate-100 hover:text-white hover:border-cyan-400 active:scale-95 flex items-center justify-center gap-1.5 shadow-xl transition font-game font-bold text-xs uppercase tracking-wider whitespace-nowrap shrink-0 ${
+              className={`relative pointer-events-auto h-9 sm:h-10 px-2.5 sm:px-3.5 rounded-xl bg-slate-950/90 border border-slate-600 text-slate-100 hover:text-white hover:border-cyan-400 active:scale-95 flex items-center justify-center gap-1.5 shadow-xl transition font-game font-bold text-xs uppercase tracking-wider whitespace-nowrap shrink-0 ${
                 hudPulseBtn === 'pause' ? 'animate-touch-press' : ''
               }`}
               title="Pause Game (Esc)"
@@ -615,32 +649,55 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             </button>
           </div>
 
-          {/* Compact Telemetry Row tucked cleanly in top-right */}
-          <div className="flex items-center gap-2 sm:gap-2.5 bg-slate-950/88 border border-slate-700/80 rounded-xl px-2.5 py-1 text-[10px] sm:text-[11px] font-cyber text-slate-300 shadow">
-            <span>
-              DIST <strong className="text-white tabular-nums">{playerStats.distance}m</strong>
-            </span>
-            <span className="text-slate-600">·</span>
-            <span>
-              <strong className="text-cyan-300 tabular-nums">{playerStats.speed}m/s</strong>
-            </span>
-            <span className="text-slate-600">·</span>
-            <span>
-              SCORE <strong className="text-amber-300 tabular-nums">{playerStats.score}</strong>
-            </span>
-            {spatial8dAudio && (
-              <>
-                <span className="text-slate-600 hidden sm:inline">·</span>
-                <span className="hidden sm:inline font-bold text-purple-300">8D</span>
-              </>
-            )}
-            {showFPS && (
-              <>
-                <span className="text-slate-600 hidden sm:inline">·</span>
-                <span className="hidden sm:inline font-mono text-emerald-400 tabular-nums">
-                  {fps} FPS
-                </span>
-              </>
+          {/* Compact Telemetry & Level Progress Row tucked cleanly in top-right */}
+          <div className="flex flex-col items-end gap-1 pointer-events-auto">
+            <div className="flex items-center gap-1.5 sm:gap-2.5 bg-slate-950/88 border border-slate-700/80 rounded-xl px-2 sm:px-2.5 py-0.5 sm:py-1 text-[10px] sm:text-[11px] font-cyber text-slate-300 shadow">
+              <span className="hidden sm:flex items-center gap-1 text-cyan-400 font-bold max-w-[130px] truncate">
+                {isEndless ? (
+                  <InfinityIcon className="w-3 h-3 shrink-0 text-purple-400" />
+                ) : isTutorial ? (
+                  <GraduationCap className="w-3 h-3 shrink-0 text-amber-300" />
+                ) : (
+                  <Compass className="w-3 h-3 shrink-0" />
+                )}
+                {levelConfig.name}
+              </span>
+              <span className="text-slate-600 hidden sm:inline">·</span>
+              <span>
+                <strong className="text-white tabular-nums">{playerStats.distance}m</strong>
+              </span>
+              <span className="text-slate-600 hidden sm:inline">·</span>
+              <span className="hidden sm:inline">
+                <strong className="text-cyan-300 tabular-nums">{playerStats.speed}m/s</strong>
+              </span>
+              <span className="text-slate-600">·</span>
+              <span>
+                <strong className="text-amber-300 tabular-nums">{playerStats.score}</strong>
+              </span>
+              {spatial8dAudio && (
+                <>
+                  <span className="text-slate-600 hidden md:inline">·</span>
+                  <span className="hidden md:inline font-bold text-purple-300">8D</span>
+                </>
+              )}
+              {showFPS && (
+                <>
+                  <span className="text-slate-600 hidden sm:inline">·</span>
+                  <span className="hidden sm:inline font-mono text-emerald-400 tabular-nums">
+                    {fps} FPS
+                  </span>
+                </>
+              )}
+            </div>
+
+            {/* Mini Progress Bar Line below telemetry */}
+            {!isEndless && (
+              <div className="w-full h-1.5 bg-slate-900/90 rounded-full overflow-hidden border border-slate-700/70 shadow">
+                <div
+                  style={{ width: `${progressPercent}%` }}
+                  className="h-full bg-gradient-to-r from-cyan-500 via-sky-400 to-emerald-400 transition-all duration-200 rounded-full"
+                />
+              </div>
             )}
           </div>
 
@@ -652,6 +709,37 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               </span>
             </div>
           )}
+
+          {/* Adventure Floating Island Checkpoint Split-Time Comparison Overlay */}
+          {gameState === 'running' && activeSplit && !isEndless && !isBossRush && !isTutorial && (
+            <div
+              key={`split-${activeSplit.id}`}
+              className={`animate-quest-spring flex items-center gap-2 px-2.5 py-1 rounded-xl border text-[10px] font-cyber font-bold shadow-lg whitespace-nowrap ${
+                activeSplit.deltaSec === null
+                  ? 'bg-slate-950/90 border-cyan-400/70 text-cyan-200'
+                  : activeSplit.deltaSec <= 0
+                  ? 'bg-emerald-950/92 border-emerald-400/80 text-emerald-200'
+                  : 'bg-rose-950/92 border-rose-400/80 text-rose-200'
+              }`}
+            >
+              <Timer className="w-3 h-3 shrink-0" />
+              <span>{activeSplit.checkpointLabel}</span>
+              <span className="tabular-nums text-white">{activeSplit.elapsedSec.toFixed(2)}s</span>
+              {activeSplit.deltaSec !== null ? (
+                <span
+                  className={`tabular-nums ${
+                    activeSplit.deltaSec <= 0 ? 'text-emerald-300' : 'text-rose-300'
+                  }`}
+                >
+                  {activeSplit.deltaSec <= 0
+                    ? `${activeSplit.deltaSec.toFixed(2)}s`
+                    : `+${activeSplit.deltaSec.toFixed(2)}s`}
+                </span>
+              ) : (
+                <span className="text-amber-300">FIRST PACE</span>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -659,4 +747,6 @@ export const GameHUD: React.FC<GameHUDProps> = ({
       <div />
     </div>
   );
-};
+});
+
+GameHUD.displayName = 'GameHUD';

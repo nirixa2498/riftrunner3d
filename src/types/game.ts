@@ -20,7 +20,8 @@ export type GameState =
   | 'milestones'
   | 'analytics'
   | 'lucky_spin'
-  | 'leaderboard';
+  | 'leaderboard'
+  | 'skill_academy';
 
 export type PreRunBoosterId = 'shield' | 'magnet' | 'multiplier';
 
@@ -30,7 +31,16 @@ export type GraphicQuality = 'low' | 'medium' | 'high';
 
 export type HapticIntensity = 'low' | 'medium' | 'high';
 
-export type ScreenShakeIntensity = 'off' | 'low' | 'medium' | 'high';
+export type ScreenShakeIntensity = 'off' | 'low' | 'medium' | 'high' | 'cinematic';
+
+export type ParticleLodLevel = 'auto' | 'low' | 'medium' | 'high';
+
+export interface NotificationReminderSettings {
+  enabled: boolean;
+  reminderHour: number; // 0-23 local hour to trigger reminder
+  leadHoursBeforeReset: number; // e.g. 2, 4, 6 hours before midnight reset
+  lastNotifiedDateKey?: string;
+}
 
 export type HudButtonsPosition = 'right' | 'left' | 'split';
 
@@ -54,12 +64,38 @@ export interface CustomHudLayout {
 
 export type BossElement = 'aether' | 'inferno' | 'tempest' | 'void' | 'omega';
 
-export type GameplayWeatherKind = 'Clear Sky' | 'Thunderstorm' | 'Golden Hour';
+export type GameplayWeatherKind =
+  | 'Clear Sky'
+  | 'Thunderstorm'
+  | 'Golden Hour'
+  | 'Meteor Shower'
+  | 'Neon Nebula'
+  | 'Solar Storm';
+
+export interface SkillAcademyStats {
+  bestReactionMs: number | null;
+  reactionSessionsCompleted: number;
+  decoderBestStreak: number;
+  decoderCorrectTotal: number;
+  rhythmBestScore: number;
+  drillsCompleted: number;
+}
+
+export interface SplitTimeSnapshot {
+  checkpointIndex: number; // 1 (25%), 2 (50%), 3 (75%), 4 (Finish)
+  checkpointLabel: string;
+  elapsedSec: number;
+  deltaSec: number | null; // negative = ahead of PB, positive = behind PB
+  isPersonalBest: boolean;
+  id: number;
+}
 
 export type AudioEqualizerPreset =
   | 'balanced'
   | 'bass_boost'
+  | 'crystal_highs'
   | 'crystal_treble'
+  | 'immersive_8d'
   | 'arcade_punch'
   | 'custom';
 
@@ -127,6 +163,8 @@ export interface PlayerStats {
   };
   crystalFlashAt?: number;
   dashFlashAt?: number;
+  lastSplitTime?: SplitTimeSnapshot;
+  checkpointSplits?: number[];
 }
 
 export type HeroArchetype = 'vanguard' | 'assassin' | 'seraph' | 'ronin';
@@ -258,10 +296,12 @@ export interface LevelProgress {
   bestTime: number;
   crystalsCollected: number;
   stars: number; // 0-3
+  bestSplitTimes?: number[]; // Elapsed seconds at 25%, 50%, 75%, 100%
 }
 
 export interface UserSettings {
   graphicsQuality: GraphicQuality;
+  particleLod?: ParticleLodLevel;
   bgmVolume: number; // 0 to 1
   sfxVolume: number; // 0 to 1
   isMuted: boolean;
@@ -277,6 +317,7 @@ export interface UserSettings {
   hudMinimapPosition?: HudMinimapPosition;
   customHudLayout?: CustomHudLayout;
   audioEqualizer?: AudioEqualizerSettings;
+  reminders?: NotificationReminderSettings;
 }
 
 export interface BossState {
@@ -434,6 +475,11 @@ export interface DailyChallengesState {
   selectedAuraId?: string;
   dailyCheckpoint?: DailyCheckpointState;
   dailyQuestMilestones?: DailyQuestMilestoneState;
+  dailyQuestStreak?: number;
+  lastAllDailyCompletedDateKey?: string;
+  claimedDailyQuestStreakTiers?: number[];
+  weeklyCompletionStreak?: number;
+  lastCompletedWeeklyKey?: string;
   achievements?: AchievementProgress[];
   claimedStreakMilestones?: number[];
   dailyQuestRerollDateKey?: string;

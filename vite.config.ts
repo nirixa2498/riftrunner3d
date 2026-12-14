@@ -13,7 +13,7 @@ export default defineConfig(() => {
     resolve: {
       dedupe: ['react', 'react-dom'],
       alias: {
-        '@': rootDir,
+        '@': path.resolve(rootDir, 'src'),
       },
     },
     optimizeDeps: {

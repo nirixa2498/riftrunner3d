@@ -15,6 +15,7 @@ import {
   BossState,
   GraphicQuality,
   GameplayWeatherKind,
+  ParticleLodLevel,
   TrailCosmetic,
 } from '../types/game';
 import {
@@ -26,18 +27,21 @@ import {
 } from './levels';
 import { soundManager } from './audio';
 
-// Software WebGL detection per Three.js skill
+// Software WebGL detection - safe for mobile and desktop without false positives
 export const isSoftwareGl = (() => {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
   try {
-    const gl = document.createElement('canvas').getContext('webgl2');
-    if (!gl) return true;
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+    if (!gl) return false;
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param));
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    if (ext) {
+      const gpu = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '');
+      return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    }
+    return false;
   } catch {
-    return true;
+    return false;
   }
 })();
 
@@ -135,13 +139,16 @@ const IS_LOW_HARDWARE_DEVICE =
   typeof navigator.hardwareConcurrency === 'number' &&
   navigator.hardwareConcurrency > 0 &&
   navigator.hardwareConcurrency <= 4;
+const IS_MOBILE_DEVICE =
+  typeof navigator !== 'undefined' &&
+  /Android|iPhone|iPad|iPod|Mobile|wv/i.test(navigator.userAgent || '');
 
 const _dummy = new THREE.Object3D();
 const _pDummy = new THREE.Object3D();
 const _pColor = new THREE.Color();
 const _zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
 
-export type WeatherKind = 'clear' | 'rain' | 'embers' | 'snow';
+export type WeatherKind = 'clear' | 'rain' | 'embers' | 'snow' | 'meteors' | 'solar' | 'nebula';
 
 interface TimeOfDayKeyframe {
   top: number;
@@ -244,12 +251,12 @@ const ENDLESS_ATMOSPHERES: EndlessAtmospherePreset[] = [
     skyHorizon: 0xfdba74,
     skyBottom: 0x0f172a,
     fog: 0x93c5fd,
-    fogDensity: 0.0028,
+    fogDensity: 0.0012,
     sun: 0xfffbeb,
     sunDir: [0.52, 0.26, 0.81],
     sunIntensity: 1.05,
     starOpacity: 0.12,
-    dirIntensity: 2.55,
+    dirIntensity: 2.6,
     hemiSky: 0xe0f2fe,
     hemiGround: 0x0284c7,
     particleColor: 0xffffff,
@@ -263,12 +270,12 @@ const ENDLESS_ATMOSPHERES: EndlessAtmospherePreset[] = [
     skyHorizon: 0xf97316,
     skyBottom: 0x1e1b4b,
     fog: 0xfb923c,
-    fogDensity: 0.0032,
+    fogDensity: 0.0014,
     sun: 0xfdba74,
     sunDir: [-0.45, 0.2, 0.87],
     sunIntensity: 1.25,
     starOpacity: 0.32,
-    dirIntensity: 2.45,
+    dirIntensity: 2.5,
     hemiSky: 0xffedd5,
     hemiGround: 0x9a3412,
     particleColor: 0xfdba74,
@@ -282,12 +289,12 @@ const ENDLESS_ATMOSPHERES: EndlessAtmospherePreset[] = [
     skyHorizon: 0x334155,
     skyBottom: 0x020617,
     fog: 0x334155,
-    fogDensity: 0.0042,
+    fogDensity: 0.00175,
     sun: 0x93c5fd,
     sunDir: [0.15, 0.6, 0.78],
     sunIntensity: 0.35,
     starOpacity: 0.08,
-    dirIntensity: 1.85,
+    dirIntensity: 2.0,
     hemiSky: 0x64748b,
     hemiGround: 0x0f172a,
     particleColor: 0xbae6fd,
@@ -301,12 +308,12 @@ const ENDLESS_ATMOSPHERES: EndlessAtmospherePreset[] = [
     skyHorizon: 0x1e1b4b,
     skyBottom: 0x020617,
     fog: 0x1e1b4b,
-    fogDensity: 0.0034,
+    fogDensity: 0.0014,
     sun: 0xa5f3fc,
     sunDir: [-0.28, 0.56, 0.78],
     sunIntensity: 0.75,
     starOpacity: 0.96,
-    dirIntensity: 2.05,
+    dirIntensity: 2.15,
     hemiSky: 0x6366f1,
     hemiGround: 0x090d24,
     particleColor: 0xa5f3fc,
@@ -320,17 +327,74 @@ const ENDLESS_ATMOSPHERES: EndlessAtmospherePreset[] = [
     skyHorizon: 0x0d9488,
     skyBottom: 0x042f2e,
     fog: 0x2dd4bf,
-    fogDensity: 0.0032,
+    fogDensity: 0.0012,
     sun: 0xa7f3d0,
     sunDir: [0.35, 0.48, 0.8],
     sunIntensity: 0.85,
     starOpacity: 0.65,
-    dirIntensity: 2.3,
+    dirIntensity: 2.4,
     hemiSky: 0x99f6e4,
     hemiGround: 0x134e4a,
     particleColor: 0xecfeff,
     particleSize: 0.34,
     particleOpacity: 0.8,
+  },
+  {
+    label: 'Astral Night · Meteors',
+    weather: 'meteors',
+    skyTop: 0x090524,
+    skyHorizon: 0x312e81,
+    skyBottom: 0x020617,
+    fog: 0x4338ca,
+    fogDensity: 0.00115,
+    sun: 0xc7d2fe,
+    sunDir: [-0.32, 0.58, 0.75],
+    sunIntensity: 0.9,
+    starOpacity: 1.0,
+    dirIntensity: 2.35,
+    hemiSky: 0xa5b4fc,
+    hemiGround: 0x1e1b4b,
+    particleColor: 0x7dd3fc,
+    particleSize: 0.38,
+    particleOpacity: 0.92,
+  },
+  {
+    label: 'Solar Flare · Storm',
+    weather: 'solar',
+    skyTop: 0x451a03,
+    skyHorizon: 0xf59e0b,
+    skyBottom: 0x2a0a05,
+    fog: 0xfbbf24,
+    fogDensity: 0.0012,
+    sun: 0xfef08a,
+    sunDir: [0.25, 0.45, 0.85],
+    sunIntensity: 1.45,
+    starOpacity: 0.25,
+    dirIntensity: 2.65,
+    hemiSky: 0xfef3c7,
+    hemiGround: 0x9a3412,
+    particleColor: 0xfde047,
+    particleSize: 0.36,
+    particleOpacity: 0.9,
+  },
+  {
+    label: 'Neon Nebula · Cosmic Storm',
+    weather: 'nebula',
+    skyTop: 0x0b0422,
+    skyHorizon: 0xa21caf,
+    skyBottom: 0x050314,
+    fog: 0x701a75,
+    fogDensity: 0.00115,
+    sun: 0x67e8f9,
+    sunDir: [-0.36, 0.52, 0.78],
+    sunIntensity: 0.95,
+    starOpacity: 0.94,
+    dirIntensity: 2.45,
+    hemiSky: 0xf0abfc,
+    hemiGround: 0x1e1b4b,
+    particleColor: 0xe879f9,
+    particleSize: 0.38,
+    particleOpacity: 0.88,
   },
 ];
 
@@ -351,6 +415,12 @@ const SKY_FRAGMENT_SHADER = `
   uniform vec3 uSunDirection;
   uniform float uSunIntensity;
   uniform float uStarOpacity;
+  uniform float uMeteorIntensity;
+  uniform float uSolarStormIntensity;
+  uniform float uNebulaIntensity;
+  uniform float uAuroraIntensity;
+  uniform float uLightningFlash;
+  uniform float uLightningSeed;
   uniform float uTime;
 
   varying vec3 vWorldDir;
@@ -359,6 +429,12 @@ const SKY_FRAGMENT_SHADER = `
     p = fract(p * 0.1031);
     p += dot(p, p.yzx + 33.33);
     return fract((p.x + p.y) * p.z);
+  }
+
+  float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
   }
 
   void main() {
@@ -373,10 +449,73 @@ const SKY_FRAGMENT_SHADER = `
     float horizonGlow = pow(1.0 - abs(h), 5.0);
     skyCol += uHorizonColor * horizonGlow * 0.25;
 
-    // Stylized upper-sky aurora / cloud ribbons
+    // Stylized upper-sky cloud ribbons
     float wave = sin(dir.x * 5.5 + uTime * 0.18) * cos(dir.z * 4.5 - uTime * 0.12);
     float ribbon = smoothstep(0.15, 0.85, wave) * smoothstep(0.05, 0.6, h) * 0.09;
     skyCol += mix(uHorizonColor, uSunColor, 0.5) * ribbon;
+
+    // Glowing Aurora Borealis curtains (shimmering emerald, teal, cyan & crown violet waves)
+    if (uAuroraIntensity > 0.01 && h > 0.01) {
+      float az = atan(dir.x, dir.z);
+      float foldA = sin(az * 4.2 + uTime * 0.34 + h * 3.1) + 0.5 * cos(az * 7.5 - uTime * 0.48);
+      float bandA = smoothstep(0.08, 0.92, foldA * 0.48 + 0.52);
+      float raysA = 0.55 + 0.45 * sin(az * 26.0 + uTime * 1.15 + foldA * 2.2);
+      float elevA = smoothstep(0.03, 0.22, h) * (1.0 - smoothstep(0.32, 0.78, h));
+
+      float foldB = cos(az * 3.4 - uTime * 0.27 + h * 2.5) + 0.45 * sin(az * 6.8 + uTime * 0.41);
+      float bandB = smoothstep(0.16, 0.95, foldB * 0.45 + 0.5);
+      float raysB = 0.55 + 0.45 * cos(az * 31.0 - uTime * 1.35 + foldB * 2.0);
+      float elevB = smoothstep(0.08, 0.28, h) * (1.0 - smoothstep(0.42, 0.88, h));
+
+      vec3 emeraldTeal = mix(vec3(0.08, 0.92, 0.58), vec3(0.14, 0.84, 0.96), smoothstep(0.14, 0.48, h));
+      vec3 crownViolet = mix(vec3(0.22, 0.86, 0.96), vec3(0.76, 0.38, 0.98), smoothstep(0.22, 0.58, h));
+      vec3 auroraCol = emeraldTeal * bandA * raysA * elevA * 0.62 + crownViolet * bandB * raysB * elevB * 0.46;
+      skyCol += auroraCol * uAuroraIntensity;
+    }
+
+    // Drifting Neon Nebula cosmic plasma clouds (magenta / electric cyan / violet)
+    if (uNebulaIntensity > 0.01) {
+      float nWave1 = sin(dir.x * 6.4 + dir.z * 4.2 + uTime * 0.42) * cos(dir.y * 5.2 - uTime * 0.28);
+      float nWave2 = cos(dir.z * 8.6 - dir.x * 5.0 - uTime * 0.54) * sin((dir.x + dir.y) * 4.8 + uTime * 0.32);
+      float cloudA = smoothstep(-0.15, 0.85, nWave1) * smoothstep(-0.1, 0.78, h);
+      float cloudB = smoothstep(0.05, 0.9, nWave2) * smoothstep(0.0, 0.85, h);
+      vec3 nebulaGlow = vec3(0.92, 0.22, 0.86) * cloudA * 0.44 + vec3(0.14, 0.86, 0.98) * cloudB * 0.38;
+      float pulseNeb = 0.85 + 0.15 * sin(uTime * 1.9 + dir.x * 3.0);
+      skyCol += nebulaGlow * pulseNeb * uNebulaIntensity;
+    }
+
+    // Solar Storm dynamic coronal flares & radiant plasma arcs
+    if (uSolarStormIntensity > 0.01) {
+      float solarArc = sin(dir.x * 11.0 + uTime * 1.45) * cos(dir.y * 8.0 - uTime * 0.95);
+      float flareBand = smoothstep(0.25, 0.92, solarArc) * smoothstep(-0.08, 0.72, h);
+      float pulse = 0.7 + 0.3 * sin(uTime * 3.1 + dir.x * 4.0);
+      skyCol += vec3(1.0, 0.56, 0.14) * flareBand * pulse * 0.42 * uSolarStormIntensity;
+    }
+
+    // Thunderstorm Lightning Flash & Procedural Branched Sky Bolt
+    if (uLightningFlash > 0.01) {
+      float stormCloud = smoothstep(-0.2, 0.8, sin(dir.x * 4.4 + uLightningSeed * 5.0) * cos(dir.z * 3.8));
+      float cloudBloom = smoothstep(-0.04, 0.65, h) * (0.35 + 0.65 * stormCloud);
+      skyCol += vec3(0.68, 0.88, 1.0) * cloudBloom * uLightningFlash * 0.78;
+
+      if (h > 0.02 && h < 0.72) {
+        float strikeAz = (uLightningSeed - 0.5) * 2.2;
+        float relX = atan(dir.x, dir.z) - strikeAz;
+        float zig = sin(h * 26.0 + uLightningSeed * 19.0) * 0.032 + sin(h * 58.0 - uLightningSeed * 11.0) * 0.014;
+        float distMain = abs(relX - zig);
+        float coreBolt = smoothstep(0.013, 0.001, distMain);
+        float haloBolt = smoothstep(0.085, 0.005, distMain) * 0.45;
+
+        // Forked secondary branch
+        float branchOffset = (h - 0.34) * 0.28 + sin(h * 42.0 + uLightningSeed * 7.0) * 0.016;
+        float branchMask = step(0.14, h) * step(h, 0.46);
+        float distBranch = abs(relX - zig - branchOffset);
+        float branchBolt = (smoothstep(0.009, 0.001, distBranch) + smoothstep(0.05, 0.004, distBranch) * 0.32) * branchMask;
+
+        float boltFade = smoothstep(0.02, 0.12, h) * (1.0 - smoothstep(0.54, 0.72, h));
+        skyCol += vec3(0.86, 0.96, 1.0) * (coreBolt * 2.6 + haloBolt + branchBolt * 1.45) * boltFade * uLightningFlash;
+      }
+    }
 
     // Sun / Moon disc & atmospheric halo
     float sunDot = max(dot(dir, normalize(uSunDirection)), 0.0);
@@ -384,15 +523,38 @@ const SKY_FRAGMENT_SHADER = `
     float sunDisc = smoothstep(0.9965, 0.9992, sunDot) * 1.45 * uSunIntensity;
     skyCol += uSunColor * (sunHalo + sunDisc);
 
-    // Procedural twinkling starfield (visible during dawn/dusk/night)
-    if (uStarOpacity > 0.01 && h > 0.02) {
+    // Multi-layer procedural twinkling starfield (visible during dawn/dusk/night/meteors/nebula/aurora)
+    float effectiveStars = max(uStarOpacity, max(uAuroraIntensity * 0.65, max(uMeteorIntensity * 0.94, uNebulaIntensity * 0.88)));
+    if (effectiveStars > 0.01 && h > 0.01) {
       vec3 starGrid = floor(dir * 165.0);
       float rnd = hash31(starGrid);
-      if (rnd > 0.992) {
+      if (rnd > 0.991) {
         float twinkle = 0.55 + 0.45 * sin(uTime * 3.2 + rnd * 120.0);
-        float horizonFade = smoothstep(0.02, 0.28, h);
-        skyCol += vec3(0.92, 0.96, 1.0) * twinkle * uStarOpacity * horizonFade * 1.1;
+        float horizonFade = smoothstep(0.01, 0.26, h);
+        skyCol += vec3(0.92, 0.96, 1.0) * twinkle * effectiveStars * horizonFade * 1.15;
       }
+      vec3 colorStarGrid = floor(dir * 115.0 + vec3(7.1, 3.3, 9.7));
+      float rndColor = hash31(colorStarGrid);
+      if (rndColor > 0.995) {
+        float twinkleB = 0.5 + 0.5 * cos(uTime * 2.6 + rndColor * 90.0);
+        vec3 starTint = fract(rndColor * 31.7) > 0.5 ? vec3(0.55, 0.92, 1.0) : vec3(0.98, 0.74, 0.98);
+        skyCol += starTint * twinkleB * effectiveStars * smoothstep(0.04, 0.32, h) * 1.25;
+      }
+    }
+
+    // Meteor Shower diagonal shooting star streaks in skybox
+    if (uMeteorIntensity > 0.01 && h > 0.04) {
+      vec2 skyUv = vec2(atan(dir.x, dir.z) * 3.2, dir.y * 5.0);
+      vec2 diagUv = vec2(skyUv.x + skyUv.y * 1.35, skyUv.y - skyUv.x * 0.45);
+      float laneId = floor(diagUv.y * 4.8);
+      float laneSeed = hash21(vec2(laneId, 17.3));
+      float travel = fract(diagUv.x * 0.22 + uTime * (0.58 + laneSeed * 0.45) + laneSeed * 13.7);
+      float streakMask = smoothstep(0.82, 0.985, travel) * (1.0 - smoothstep(0.99, 1.0, travel));
+      float headGlow = smoothstep(0.965, 0.992, travel) * (1.0 - smoothstep(0.992, 1.0, travel));
+      float thinLine = smoothstep(0.14, 0.0, abs(fract(diagUv.y * 4.8) - 0.5));
+      float heightFade = smoothstep(0.04, 0.25, h) * smoothstep(0.95, 0.35, h);
+      vec3 meteorColor = mix(vec3(0.45, 0.88, 1.0), vec3(1.0, 0.96, 0.88), headGlow);
+      skyCol += meteorColor * (streakMask * 2.0 + headGlow * 1.4) * thinLine * heightFade * uMeteorIntensity;
     }
 
     gl_FragColor = vec4(skyCol, 1.0);
@@ -490,10 +652,29 @@ export class WorldManager {
     uSunDirection: { value: THREE.Vector3 };
     uSunIntensity: { value: number };
     uStarOpacity: { value: number };
+    uMeteorIntensity: { value: number };
+    uSolarStormIntensity: { value: number };
+    uNebulaIntensity: { value: number };
+    uAuroraIntensity: { value: number };
+    uLightningFlash: { value: number };
+    uLightningSeed: { value: number };
     uTime: { value: number };
   };
   public cloudsInstanced: THREE.InstancedMesh;
   private cloudData: Array<{ x: number; y: number; z: number; scale: number }> = [];
+  private cloudWispsInstanced: THREE.InstancedMesh;
+  private cloudWispMat: THREE.MeshBasicMaterial;
+  private cloudWispData: Array<{
+    x: number;
+    y: number;
+    z: number;
+    sx: number;
+    sy: number;
+    sz: number;
+    vx: number;
+    vz: number;
+    phase: number;
+  }> = [];
   public floatingIslands: THREE.Group;
   private distantIslands: THREE.Group[] = [];
   public finishPortal: THREE.Group | null = null;
@@ -512,10 +693,11 @@ export class WorldManager {
   private weatherPoints: THREE.Points;
   private weatherPositions: Float32Array;
   private weatherMaterial: THREE.PointsMaterial;
+  private weatherTargetColor: THREE.Color = new THREE.Color(0xbae6fd);
 
-  // Random Gameplay Weather Cycle ('Clear Sky' | 'Thunderstorm' | 'Golden Hour')
+  // Random Gameplay Weather Cycle ('Clear Sky' | 'Neon Nebula' | 'Meteor Shower' | 'Thunderstorm' | 'Golden Hour' | 'Solar Storm')
   private dynamicWeather: GameplayWeatherKind = 'Clear Sky';
-  private dynamicWeatherTimer: number = 22;
+  private dynamicWeatherTimer: number = 14;
   private lightningCooldown: number = 5.5;
   private lightningFlashIntensity: number = 0;
   private weatherWindGustPhase: number = 0;
@@ -529,11 +711,12 @@ export class WorldManager {
   private bloomPass: UnrealBloomPass | null = null;
   private sharpenPass: ShaderPass | null = null;
   private qualitySetting: GraphicQuality = 'high';
+  private particleLodSetting: ParticleLodLevel = 'auto';
   private adaptivePerfTier: 0 | 1 | 2 = 0;
   private particleComplexityScale: number = 1.0;
   private activeWeatherCount: number = WEATHER_PARTICLE_COUNT;
   private maxAnisotropyValue: number = 1;
-  private currentBloomStrength: number = 0.16;
+  private currentBloomStrength: number = 0.1;
   private contextLost: boolean = false;
   private stoneDeckTexture: THREE.CanvasTexture | null = null;
   private stoneBumpTexture: THREE.CanvasTexture | null = null;
@@ -569,6 +752,14 @@ export class WorldManager {
   private particleGeo: THREE.OctahedronGeometry;
   private sparkRingGeo: THREE.RingGeometry;
   private bladeWaveGeo: THREE.TorusGeometry;
+  private bladeCenterGeo: THREE.CylinderGeometry;
+  private bladeArmGeo: THREE.BoxGeometry;
+  private riftPillarGeo: THREE.BoxGeometry;
+  private riftPlaneGeo: THREE.PlaneGeometry;
+  private laserBeamGeo: THREE.CylinderGeometry;
+  private rollerGeo: THREE.CylinderGeometry;
+  private speedPadGeo: THREE.PlaneGeometry;
+  private jumpPadGeo: THREE.CylinderGeometry;
 
   // Material caches
   private stoneMaterial: THREE.MeshStandardMaterial;
@@ -583,7 +774,14 @@ export class WorldManager {
   private multiplierPowerMaterial: THREE.MeshStandardMaterial;
   private crystalCoreMat: THREE.MeshBasicMaterial;
   private hazardMaterial: THREE.MeshStandardMaterial;
+  private riftGateMaterial: THREE.MeshBasicMaterial;
+  private laserBeamMaterial: THREE.MeshBasicMaterial;
+  private speedPadMaterial: THREE.MeshBasicMaterial;
+  private jumpPadMaterial: THREE.MeshStandardMaterial;
   private powerRingGeo: THREE.TorusGeometry;
+  private unitBoxGeo: THREE.BoxGeometry;
+  private unitPlaneGeo: THREE.PlaneGeometry;
+  private unitConeGeo: THREE.ConeGeometry;
 
   constructor(canvas: HTMLCanvasElement, quality: GraphicQuality = 'high') {
     // 1. Renderer initialization with defensive fallback for strict mobile/WebView GPU drivers
@@ -602,17 +800,27 @@ export class WorldManager {
     }
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.22;
+    this.renderer.toneMappingExposure = 1.28;
     this.renderer.setPixelRatio(
       isSoftwareGl
         ? 1
         : Math.min(
             window.devicePixelRatio || 1,
-            quality === 'high' ? 2.0 : quality === 'medium' ? 1.5 : 1.0
+            IS_MOBILE_DEVICE
+              ? quality === 'high'
+                ? 1.75
+                : quality === 'medium'
+                ? 1.35
+                : 1.0
+              : quality === 'high'
+              ? 2.0
+              : quality === 'medium'
+              ? 1.5
+              : 1.0
           )
     );
     this.renderer.shadowMap.enabled = !isSoftwareGl && quality !== 'low';
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = IS_MOBILE_DEVICE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 
     // 2. Camera
     this.camera = new THREE.PerspectiveCamera(
@@ -623,9 +831,9 @@ export class WorldManager {
     );
     this.camera.position.set(0, 3.8, -6.8);
 
-    // 3. Scene & Minimal Crisp Fog
+    // 3. Scene & Ultra-Clear Distant Horizon Fog
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2(0x93c5fd, 0.0032);
+    this.scene.fog = new THREE.FogExp2(0x93c5fd, 0.00095);
 
     // 4. Studio Environment Reflection Map via PMREMGenerator (guarded for strict WebGL drivers)
     try {
@@ -652,6 +860,7 @@ export class WorldManager {
     this.dirLight.shadow.bias = -0.0005;
     this.dirLight.shadow.normalBias = 0.02;
     this.scene.add(this.dirLight);
+    this.scene.add(this.dirLight.target);
 
     this.hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x0369a1, 1.1);
     this.scene.add(this.hemiLight);
@@ -670,6 +879,23 @@ export class WorldManager {
     this.sparkRingGeo = new THREE.RingGeometry(0.35, 0.55, 24);
     this.bladeWaveGeo = new THREE.TorusGeometry(0.75, 0.14, 8, 20, Math.PI);
     this.bladeWaveGeo.rotateX(Math.PI / 2);
+
+    this.bladeCenterGeo = new THREE.CylinderGeometry(0.25, 0.25, 0.2, 12);
+    this.bladeArmGeo = new THREE.BoxGeometry(2.2, 0.08, 0.28);
+    this.riftPillarGeo = new THREE.BoxGeometry(0.5, 3.2, 0.5);
+    this.riftPlaneGeo = new THREE.PlaneGeometry(5.6, 3.0);
+    this.laserBeamGeo = new THREE.CylinderGeometry(0.08, 0.08, 2.5, 8);
+    this.laserBeamGeo.rotateZ(Math.PI / 2);
+    this.rollerGeo = new THREE.CylinderGeometry(0.4, 0.4, 4.8, 12);
+    this.rollerGeo.rotateZ(Math.PI / 2);
+    this.speedPadGeo = new THREE.PlaneGeometry(2.4, 2.5);
+    this.speedPadGeo.rotateX(-Math.PI / 2);
+    this.jumpPadGeo = new THREE.CylinderGeometry(1.0, 1.2, 0.2, 16);
+    this.unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+    this.unitPlaneGeo = new THREE.PlaneGeometry(1, 1);
+    this.unitPlaneGeo.rotateX(-Math.PI / 2);
+    this.unitConeGeo = new THREE.ConeGeometry(0.55, 3, 6);
+    this.unitConeGeo.rotateX(Math.PI);
 
     const rawAniso =
       typeof this.renderer.capabilities?.getMaxAnisotropy === 'function'
@@ -700,16 +926,16 @@ export class WorldManager {
 
     this.curbMaterial = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
-      roughness: 0.24,
+      roughness: 0.22,
       metalness: 0.72,
       emissive: 0x0284c7,
-      emissiveIntensity: 0.55,
+      emissiveIntensity: 0.85,
     });
 
     this.laneMarkerMaterial = new THREE.MeshBasicMaterial({
-      color: 0x22d3ee,
+      color: 0x38bdf8,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.96,
     });
 
     this.templeMaterial = new THREE.MeshStandardMaterial({
@@ -781,6 +1007,24 @@ export class WorldManager {
       metalness: 0.85,
       roughness: 0.2,
       emissive: 0xb91c1c,
+      emissiveIntensity: 0.78,
+    });
+
+    this.riftGateMaterial = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.75,
+      side: THREE.DoubleSide,
+    });
+    this.laserBeamMaterial = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+    this.speedPadMaterial = new THREE.MeshBasicMaterial({
+      color: 0x06b6d4,
+      transparent: true,
+      opacity: 0.8,
+    });
+    this.jumpPadMaterial = new THREE.MeshStandardMaterial({
+      color: 0xa855f7,
+      emissive: 0x7e22ce,
       emissiveIntensity: 0.6,
     });
 
@@ -794,6 +1038,17 @@ export class WorldManager {
       this.sparkRingGeo,
       this.powerRingGeo,
       this.bladeWaveGeo,
+      this.bladeCenterGeo,
+      this.bladeArmGeo,
+      this.riftPillarGeo,
+      this.riftPlaneGeo,
+      this.laserBeamGeo,
+      this.rollerGeo,
+      this.speedPadGeo,
+      this.jumpPadGeo,
+      this.unitBoxGeo,
+      this.unitPlaneGeo,
+      this.unitConeGeo,
     ].forEach((g) => this.sharedGeometries.add(g));
 
     [
@@ -809,6 +1064,10 @@ export class WorldManager {
       this.shieldPowerMaterial,
       this.multiplierPowerMaterial,
       this.hazardMaterial,
+      this.riftGateMaterial,
+      this.laserBeamMaterial,
+      this.speedPadMaterial,
+      this.jumpPadMaterial,
     ].forEach((m) => this.sharedMaterials.add(m));
 
     // 7. Single-Draw-Call Instanced Particle Spark, Energy Crackle & Trail Pool (192 instances)
@@ -917,6 +1176,46 @@ export class WorldManager {
     this.cloudsInstanced.instanceMatrix.needsUpdate = true;
     this.scene.add(this.cloudsInstanced);
 
+    // 8b. Floating Mid-Sky & High-Canopy Cloud Wisps (never obscure active running lanes)
+    const wispGeo = new THREE.SphereGeometry(1, 10, 6);
+    this.cloudWispMat = new THREE.MeshBasicMaterial({
+      color: 0xe0f2fe,
+      transparent: true,
+      opacity: 0.24,
+      depthWrite: false,
+    });
+    const wispCount = 28;
+    this.cloudWispsInstanced = new THREE.InstancedMesh(wispGeo, this.cloudWispMat, wispCount);
+    this.cloudWispsInstanced.frustumCulled = false;
+    for (let i = 0; i < wispCount; i++) {
+      const isHighCanopy = i % 4 === 0;
+      const side = i % 2 === 0 ? -1 : 1;
+      const x = isHighCanopy ? (Math.random() - 0.5) * 42 : side * (9.5 + Math.random() * 26);
+      const y = isHighCanopy ? 12.5 + Math.random() * 9.5 : 2.8 + Math.random() * 11.5;
+      const z = i * 9 - 20;
+      const sx = 3.2 + Math.random() * 4.4;
+      const sy = 0.42 + Math.random() * 0.48;
+      const sz = 6.5 + Math.random() * 8.5;
+      this.cloudWispData.push({
+        x,
+        y,
+        z,
+        sx,
+        sy,
+        sz,
+        vx: (side * -1) * (0.4 + Math.random() * 0.65),
+        vz: 1.5 + Math.random() * 2.4,
+        phase: Math.random() * Math.PI * 2,
+      });
+      _dummy.position.set(x, y, z);
+      _dummy.rotation.set(0, (Math.random() - 0.5) * 0.25, 0);
+      _dummy.scale.set(sx, sy, sz);
+      _dummy.updateMatrix();
+      this.cloudWispsInstanced.setMatrixAt(i, _dummy.matrix);
+    }
+    this.cloudWispsInstanced.instanceMatrix.needsUpdate = true;
+    this.scene.add(this.cloudWispsInstanced);
+
     // 9. Distant Floating Sky Islands (recycled infinitely)
     this.floatingIslands = new THREE.Group();
     this.buildDistantIslands();
@@ -946,7 +1245,7 @@ export class WorldManager {
     this.weatherPoints.visible = false;
     this.scene.add(this.weatherPoints);
 
-    // 11. GLSL Shader-Based Skybox Dome (Dawn / Day / Dusk / Night)
+    // 11. GLSL Shader-Based Skybox Dome (Dawn / Day / Dusk / Night / Aurora Borealis / Neon Nebula / Meteor Shower / Solar Storm / Lightning)
     this.skyUniforms = {
       uTopColor: { value: new THREE.Color(0x1d4ed8) },
       uHorizonColor: { value: new THREE.Color(0x7dd3fc) },
@@ -955,6 +1254,12 @@ export class WorldManager {
       uSunDirection: { value: new THREE.Vector3(0.3, 0.55, 0.78).normalize() },
       uSunIntensity: { value: 1.0 },
       uStarOpacity: { value: 0.0 },
+      uMeteorIntensity: { value: 0.0 },
+      uSolarStormIntensity: { value: 0.0 },
+      uNebulaIntensity: { value: 0.0 },
+      uAuroraIntensity: { value: 0.32 },
+      uLightningFlash: { value: 0.0 },
+      uLightningSeed: { value: 0.42 },
       uTime: { value: 0.0 },
     };
     const skyGeo = new THREE.SphereGeometry(520, 32, 20);
@@ -971,9 +1276,18 @@ export class WorldManager {
     this.skyDome.renderOrder = -10;
     this.scene.add(this.skyDome);
 
-    // 12. Optional Post-Processing Bloom for high-impact Rift Dash & Emissives + Low-End Auto Scaling
+    // 12. Optional Post-Processing Bloom + Clarity Composer & Low-End Auto Scaling
     this.qualitySetting = quality;
     this.applyEffectiveRenderTuning();
+
+    // Pre-compile scene shaders once at startup to eliminate first-run/dash shader hitching
+    if (!isSoftwareGl) {
+      try {
+        this.renderer.compile(this.scene, this.camera);
+      } catch {
+        // Ignore on drivers that defer compilation
+      }
+    }
   }
 
   private createDeckSurfaceTextures(
@@ -987,7 +1301,7 @@ export class WorldManager {
     bumpMap: THREE.CanvasTexture;
     roughnessMap: THREE.CanvasTexture;
   } {
-    const size = !isSoftwareGl && quality !== 'low' ? 1024 : 512;
+    const size = !isSoftwareGl && quality === 'high' ? 1024 : 512;
 
     const canvas = document.createElement('canvas');
     canvas.width = size;
@@ -1030,7 +1344,7 @@ export class WorldManager {
           ctx.fillRect(x + 3 * scale, y + 3 * scale, cellW - 6 * scale, cellH - 6 * scale);
 
           // Fine crisp diagonal architectural striation for surface sharpness at high speed
-          ctx.strokeStyle = 'rgba(255,255,255,0.045)';
+          ctx.strokeStyle = 'rgba(255,255,255,0.05)';
           ctx.lineWidth = Math.max(1, scale);
           for (let g = 14 * scale; g < cellW - 10 * scale; g += 18 * scale) {
             ctx.beginPath();
@@ -1040,12 +1354,12 @@ export class WorldManager {
           }
 
           // Crisp bevel highlight
-          ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+          ctx.strokeStyle = 'rgba(255,255,255,0.26)';
           ctx.lineWidth = 2 * scale;
           ctx.strokeRect(x + 5 * scale, y + 5 * scale, cellW - 10 * scale, cellH - 10 * scale);
 
           // Inner micro-frame
-          ctx.strokeStyle = 'rgba(15,23,42,0.28)';
+          ctx.strokeStyle = 'rgba(15,23,42,0.32)';
           ctx.lineWidth = 1.5 * scale;
           ctx.strokeRect(x + 12 * scale, y + 12 * scale, cellW - 24 * scale, cellH - 24 * scale);
 
@@ -1067,7 +1381,7 @@ export class WorldManager {
 
       // Crisp luminous etched seam lines & junction rivets for high-speed motion clarity
       ctx.strokeStyle = seamColor;
-      ctx.globalAlpha = 0.34;
+      ctx.globalAlpha = 0.42;
       ctx.lineWidth = 2.5 * scale;
       for (let i = 0; i <= cols; i++) {
         ctx.beginPath();
@@ -1155,7 +1469,8 @@ export class WorldManager {
     if (this.composer) {
       if (this.sharpenPass) {
         this.sharpenPass.enabled = this.adaptivePerfTier === 0;
-        this.sharpenPass.uniforms.uSharpness.value = quality === 'high' ? 0.58 : 0.36;
+        this.sharpenPass.uniforms.uSharpness.value = quality === 'high' ? 0.72 : 0.46;
+        this.sharpenPass.uniforms.uContrast.value = 1.06;
       }
       if (this.bloomPass) {
         this.bloomPass.enabled = true;
@@ -1178,7 +1493,7 @@ export class WorldManager {
         const maxSamples = this.renderer.capabilities?.maxSamples ?? 0;
         const targetSamples =
           isWebGL2 && hasFloatColorBuffer && maxSamples > 0
-            ? Math.min(maxSamples, quality === 'high' ? 4 : 2)
+            ? Math.min(maxSamples, quality === 'high' && !IS_MOBILE_DEVICE ? 4 : 2)
             : 0;
 
         if (isWebGL2 && hasFloatColorBuffer) {
@@ -1206,9 +1521,9 @@ export class WorldManager {
 
       const bloomPass = new UnrealBloomPass(
         new THREE.Vector2(safeW, safeH),
-        0.14, // Tight selective glow at rest so hero armor & track edges remain razor-sharp
-        0.28,
-        0.9
+        0.12, // Crisp selective glow at rest so hero armor & track edges remain razor-sharp
+        0.24,
+        0.92
       );
       composer.addPass(bloomPass);
 
@@ -1220,8 +1535,8 @@ export class WorldManager {
         Math.max(1, safeW * pixelRatio),
         Math.max(1, safeH * pixelRatio)
       );
-      sharpenPass.uniforms.uSharpness.value = quality === 'high' ? 0.58 : 0.36;
-      sharpenPass.uniforms.uContrast.value = 1.03;
+      sharpenPass.uniforms.uSharpness.value = quality === 'high' ? 0.72 : 0.46;
+      sharpenPass.uniforms.uContrast.value = 1.06;
       sharpenPass.enabled = this.adaptivePerfTier === 0;
       composer.addPass(sharpenPass);
 
@@ -1292,21 +1607,48 @@ export class WorldManager {
   private applyEffectiveRenderTuning() {
     const tier = this.adaptivePerfTier;
     const quality = this.qualitySetting;
+    const lod = this.particleLodSetting;
 
-    // 1. Pixel ratio cap
-    const qualityMaxDpr = quality === 'high' ? 2.0 : quality === 'medium' ? 1.5 : 1.0;
-    const tierMaxDpr = tier === 2 ? 1.15 : tier === 1 ? 1.4 : qualityMaxDpr;
+    // 1. Pixel ratio cap (crisp retina sharpness on mobile/desktop while keeping GPU fill-rate cool and smooth)
+    const qualityMaxDpr = IS_MOBILE_DEVICE
+      ? quality === 'high'
+        ? 1.75
+        : quality === 'medium'
+        ? 1.35
+        : 1.0
+      : quality === 'high'
+      ? 2.0
+      : quality === 'medium'
+      ? 1.5
+      : 1.0;
+    const tierMaxDpr = tier === 2 ? 1.1 : tier === 1 ? 1.35 : qualityMaxDpr;
     this.renderer.setPixelRatio(
       isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, Math.min(qualityMaxDpr, tierMaxDpr))
     );
 
-    // 2. Particle complexity & weather vertex budget (auto-scaled for low-core mobile/Android GPUs)
-    const hardwareFactor = quality === 'low' ? 0.5 : IS_LOW_HARDWARE_DEVICE ? 0.72 : 1.0;
-    this.particleComplexityScale =
-      (tier === 0 ? 1.0 : tier === 1 ? 0.55 : 0.25) * hardwareFactor;
-    const baseWeather = Math.round(WEATHER_PARTICLE_COUNT * hardwareFactor);
-    this.activeWeatherCount =
-      tier === 0 ? baseWeather : tier === 1 ? Math.min(88, baseWeather) : 40;
+    // 2. Dynamic Particle LOD Scaler & weather vertex budget
+    const autoHardwareFactor =
+      quality === 'low'
+        ? 0.45
+        : IS_LOW_HARDWARE_DEVICE
+        ? 0.55
+        : IS_MOBILE_DEVICE
+        ? 0.72
+        : 1.0;
+    const lodFactor =
+      lod === 'low'
+        ? 0.34
+        : lod === 'medium'
+        ? 0.68
+        : lod === 'high'
+        ? 1.0
+        : (tier === 0 ? 1.0 : tier === 1 ? 0.58 : 0.3) * autoHardwareFactor;
+
+    this.particleComplexityScale = Math.max(0.25, Math.min(1.0, lodFactor));
+    this.activeWeatherCount = Math.max(
+      36,
+      Math.min(WEATHER_PARTICLE_COUNT, Math.round(WEATHER_PARTICLE_COUNT * this.particleComplexityScale))
+    );
     this.weatherPoints.geometry.setDrawRange(0, this.activeWeatherCount);
 
     // 3. Shadow resolution & enablement
@@ -1316,7 +1658,7 @@ export class WorldManager {
 
     if (allowShadows) {
       const targetShadowSize =
-        tier === 1
+        tier === 1 || IS_MOBILE_DEVICE
           ? quality === 'high'
             ? 1024
             : 512
@@ -1339,6 +1681,12 @@ export class WorldManager {
     const w = Math.max(1, this.renderer.domElement.clientWidth || window.innerWidth);
     const h = Math.max(1, this.renderer.domElement.clientHeight || window.innerHeight);
     this.setupPostProcessing(w, h, quality);
+  }
+
+  public setParticleLod(lod: ParticleLodLevel) {
+    if (this.particleLodSetting === lod) return;
+    this.particleLodSetting = lod;
+    this.applyEffectiveRenderTuning();
   }
 
   public setAdaptivePerfTier(tier: 0 | 1 | 2) {
@@ -1396,17 +1744,22 @@ export class WorldManager {
   public renderFrame(isDashing: boolean, dt: number) {
     if (this.contextLost) return;
 
-    if (
-      this.composer &&
-      this.bloomPass &&
+    // Keep rendering path locked per device/tier instead of toggling mid-dash:
+    // Mobile and lower tiers run pure hardware MSAA renderer.render() continuously for zero-stutter 60fps clarity;
+    // Desktop High runs the CAS sharpen + bloom EffectComposer continuously without pipeline switching hitches.
+    const shouldUseComposer =
+      Boolean(this.composer && this.bloomPass) &&
       !isSoftwareGl &&
-      this.qualitySetting !== 'low' &&
-      this.adaptivePerfTier < 2
-    ) {
+      !IS_MOBILE_DEVICE &&
+      !IS_LOW_HARDWARE_DEVICE &&
+      this.qualitySetting === 'high' &&
+      this.adaptivePerfTier === 0;
+
+    if (shouldUseComposer && this.composer && this.bloomPass) {
       try {
-        const targetBloom = isDashing ? 0.85 : 0.14;
-        const targetRadius = isDashing ? 0.65 : 0.28;
-        const targetThreshold = isDashing ? 0.48 : 0.9;
+        const targetBloom = isDashing ? 0.78 : 0.1;
+        const targetRadius = isDashing ? 0.58 : 0.24;
+        const targetThreshold = isDashing ? 0.5 : 0.92;
         this.currentBloomStrength = THREE.MathUtils.damp(
           this.currentBloomStrength,
           targetBloom,
@@ -1967,9 +2320,15 @@ export class WorldManager {
     this.manualAtmosphereOffset = 0;
     this.currentAtmosphereIndex = 0;
     this.dynamicWeather = 'Clear Sky';
-    this.dynamicWeatherTimer = 18 + Math.random() * 10;
+    this.dynamicWeatherTimer = 12 + Math.random() * 5;
     this.lightningCooldown = 4.5;
     this.lightningFlashIntensity = 0;
+    this.skyUniforms.uMeteorIntensity.value = 0;
+    this.skyUniforms.uSolarStormIntensity.value = 0;
+    this.skyUniforms.uNebulaIntensity.value = 0;
+    this.skyUniforms.uAuroraIntensity.value = levelConfig.id === 0 ? 0.45 : 0.28;
+    this.skyUniforms.uLightningFlash.value = 0;
+    this.weatherMaterial.opacity = 0;
 
     // Reset active instanced particles, spark rings & blade waves
     if (this.activeParticles.length > 0) {
@@ -1993,7 +2352,7 @@ export class WorldManager {
       w.mesh.visible = false;
     }
 
-    // Reset distant scenery Z positions cleanly
+    // Reset distant scenery & cloud wisps Z positions cleanly
     this.cloudData.forEach((c, i) => {
       c.z = i * 18 - 40;
       _dummy.position.set(c.x, c.y, c.z);
@@ -2002,6 +2361,16 @@ export class WorldManager {
       this.cloudsInstanced.setMatrixAt(i, _dummy.matrix);
     });
     this.cloudsInstanced.instanceMatrix.needsUpdate = true;
+
+    this.cloudWispData.forEach((w, i) => {
+      w.z = i * 9 - 20;
+      _dummy.position.set(w.x, w.y, w.z);
+      _dummy.rotation.set(0, 0, 0);
+      _dummy.scale.set(w.sx, w.sy, w.sz);
+      _dummy.updateMatrix();
+      this.cloudWispsInstanced.setMatrixAt(i, _dummy.matrix);
+    });
+    this.cloudWispsInstanced.instanceMatrix.needsUpdate = true;
 
     this.distantIslands.forEach((isl, i) => {
       isl.position.z = i * 45;
@@ -2046,7 +2415,7 @@ export class WorldManager {
       this.scene.background = new THREE.Color(levelConfig.skyColors.top);
       if (this.scene.fog instanceof THREE.FogExp2) {
         this.scene.fog.color.set(levelConfig.skyColors.fog);
-        this.scene.fog.density = 0.0032;
+        this.scene.fog.density = 0.00095;
       }
       this.dirLight.color.set(levelConfig.skyColors.sun);
       this.dirLight.intensity = 2.55;
@@ -2560,38 +2929,38 @@ export class WorldManager {
   ) {
     const group = new THREE.Group();
 
-    const topGeo = new THREE.BoxGeometry(w, 0.4, d);
     const topMesh = new THREE.Mesh(
-      topGeo,
+      this.unitBoxGeo,
       isCollapsible ? this.hazardMaterial : this.stoneMaterial
     );
+    topMesh.scale.set(w, 0.4, d);
     topMesh.position.y = y;
     topMesh.castShadow = true;
     topMesh.receiveShadow = true;
     group.add(topMesh);
 
-    const curbGeo = new THREE.BoxGeometry(0.3, 0.25, d);
-    const leftCurb = new THREE.Mesh(curbGeo, this.curbMaterial);
+    const leftCurb = new THREE.Mesh(this.unitBoxGeo, this.curbMaterial);
+    leftCurb.scale.set(0.3, 0.25, d);
     leftCurb.position.set(-w / 2 + 0.15, y + 0.2, 0);
     group.add(leftCurb);
 
-    const rightCurb = new THREE.Mesh(curbGeo, this.curbMaterial);
+    const rightCurb = new THREE.Mesh(this.unitBoxGeo, this.curbMaterial);
+    rightCurb.scale.set(0.3, 0.25, d);
     rightCurb.position.set(w / 2 - 0.15, y + 0.2, 0);
     group.add(rightCurb);
 
-    const lineGeo = new THREE.PlaneGeometry(0.12, d);
-    lineGeo.rotateX(-Math.PI / 2);
-    const leftLine = new THREE.Mesh(lineGeo, this.laneMarkerMaterial);
+    const leftLine = new THREE.Mesh(this.unitPlaneGeo, this.laneMarkerMaterial);
+    leftLine.scale.set(0.12, 1, d);
     leftLine.position.set(-1.3, y + 0.21, 0);
     group.add(leftLine);
 
-    const rightLine = new THREE.Mesh(lineGeo, this.laneMarkerMaterial);
+    const rightLine = new THREE.Mesh(this.unitPlaneGeo, this.laneMarkerMaterial);
+    rightLine.scale.set(0.12, 1, d);
     rightLine.position.set(1.3, y + 0.21, 0);
     group.add(rightLine);
 
-    const baseGeo = new THREE.ConeGeometry(w * 0.55, h * 3, 6);
-    baseGeo.rotateX(Math.PI);
-    const baseMesh = new THREE.Mesh(baseGeo, this.stoneMaterial);
+    const baseMesh = new THREE.Mesh(this.unitConeGeo, this.stoneMaterial);
+    baseMesh.scale.set(w, h, w);
     baseMesh.position.set(0, y - h * 1.5, 0);
     group.add(baseMesh);
 
@@ -2774,16 +3143,14 @@ export class WorldManager {
     }
   }
 
-  // --- Obstacles ---
+  // --- Obstacles (Reuse shared geometries & materials to eliminate mid-run allocation stutter) ---
   public spawnRotatingBlade(x: number, y: number, z: number) {
     const group = new THREE.Group();
-    const centerGeo = new THREE.CylinderGeometry(0.25, 0.25, 0.2, 12);
-    const center = new THREE.Mesh(centerGeo, this.stoneMaterial);
+    const center = new THREE.Mesh(this.bladeCenterGeo, this.stoneMaterial);
     group.add(center);
 
-    const bladeGeo = new THREE.BoxGeometry(2.2, 0.08, 0.28);
-    const blade1 = new THREE.Mesh(bladeGeo, this.hazardMaterial);
-    const blade2 = new THREE.Mesh(bladeGeo, this.hazardMaterial);
+    const blade1 = new THREE.Mesh(this.bladeArmGeo, this.hazardMaterial);
+    const blade2 = new THREE.Mesh(this.bladeArmGeo, this.hazardMaterial);
     blade2.rotation.y = Math.PI / 2;
     group.add(blade1);
     group.add(blade2);
@@ -2807,24 +3174,14 @@ export class WorldManager {
 
   public spawnRiftGate(x: number, y: number, z: number) {
     const group = new THREE.Group();
-    const pillarGeo = new THREE.BoxGeometry(0.5, 3.2, 0.5);
-    const leftP = new THREE.Mesh(pillarGeo, this.stoneMaterial);
+    const leftP = new THREE.Mesh(this.riftPillarGeo, this.stoneMaterial);
     leftP.position.x = -3.0;
-    const rightP = new THREE.Mesh(pillarGeo, this.stoneMaterial);
+    const rightP = new THREE.Mesh(this.riftPillarGeo, this.stoneMaterial);
     rightP.position.x = 3.0;
     group.add(leftP);
     group.add(rightP);
 
-    const energyGeo = new THREE.PlaneGeometry(5.6, 3.0);
-    const energyMesh = new THREE.Mesh(
-      energyGeo,
-      new THREE.MeshBasicMaterial({
-        color: 0x38bdf8,
-        transparent: true,
-        opacity: 0.75,
-        side: THREE.DoubleSide,
-      })
-    );
+    const energyMesh = new THREE.Mesh(this.riftPlaneGeo, this.riftGateMaterial);
     group.add(energyMesh);
 
     group.position.set(x, y, z);
@@ -2846,9 +3203,7 @@ export class WorldManager {
 
   public spawnLaserGrid(x: number, y: number, z: number) {
     const group = new THREE.Group();
-    const beamGeo = new THREE.CylinderGeometry(0.08, 0.08, 2.5, 8);
-    beamGeo.rotateZ(Math.PI / 2);
-    const beam = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+    const beam = new THREE.Mesh(this.laserBeamGeo, this.laserBeamMaterial);
     group.add(beam);
 
     group.position.set(x, y, z);
@@ -2869,9 +3224,7 @@ export class WorldManager {
 
   public spawnSpikedRoller(x: number, y: number, z: number) {
     const group = new THREE.Group();
-    const cylGeo = new THREE.CylinderGeometry(0.4, 0.4, 4.8, 12);
-    cylGeo.rotateZ(Math.PI / 2);
-    const roller = new THREE.Mesh(cylGeo, this.hazardMaterial);
+    const roller = new THREE.Mesh(this.rollerGeo, this.hazardMaterial);
     group.add(roller);
 
     group.position.set(x, y, z);
@@ -2893,14 +3246,7 @@ export class WorldManager {
 
   public spawnSpeedPad(x: number, y: number, z: number) {
     const group = new THREE.Group();
-    const padGeo = new THREE.PlaneGeometry(2.4, 2.5);
-    padGeo.rotateX(-Math.PI / 2);
-    const padMat = new THREE.MeshBasicMaterial({
-      color: 0x06b6d4,
-      transparent: true,
-      opacity: 0.8,
-    });
-    const padMesh = new THREE.Mesh(padGeo, padMat);
+    const padMesh = new THREE.Mesh(this.speedPadGeo, this.speedPadMaterial);
     group.add(padMesh);
     group.position.set(x, y, z);
     this.scene.add(group);
@@ -2920,15 +3266,7 @@ export class WorldManager {
 
   public spawnJumpPad(x: number, y: number, z: number) {
     const group = new THREE.Group();
-    const padGeo = new THREE.CylinderGeometry(1.0, 1.2, 0.2, 16);
-    const padMesh = new THREE.Mesh(
-      padGeo,
-      new THREE.MeshStandardMaterial({
-        color: 0xa855f7,
-        emissive: 0x7e22ce,
-        emissiveIntensity: 0.6,
-      })
-    );
+    const padMesh = new THREE.Mesh(this.jumpPadGeo, this.jumpPadMaterial);
     group.add(padMesh);
     group.position.set(x, y, z);
     this.scene.add(group);
@@ -3115,10 +3453,17 @@ export class WorldManager {
 
   public cycleEndlessAtmosphere(): void {
     this.manualAtmosphereOffset = (this.manualAtmosphereOffset + 1) % ENDLESS_ATMOSPHERES.length;
-    const pool: GameplayWeatherKind[] = ['Clear Sky', 'Thunderstorm', 'Golden Hour'];
+    const pool: GameplayWeatherKind[] = [
+      'Clear Sky',
+      'Neon Nebula',
+      'Meteor Shower',
+      'Thunderstorm',
+      'Golden Hour',
+      'Solar Storm',
+    ];
     const idx = (pool.indexOf(this.dynamicWeather) + 1) % pool.length;
     this.dynamicWeather = pool[idx];
-    this.dynamicWeatherTimer = 24;
+    this.dynamicWeatherTimer = 22;
   }
 
   public getAtmosphereInfo(): { label: string; weather: WeatherKind } {
@@ -3135,6 +3480,15 @@ export class WorldManager {
     gravityMult: number;
     lightningFlash: boolean;
   } {
+    if (this.dynamicWeather === 'Neon Nebula') {
+      return {
+        weatherKind: 'Neon Nebula',
+        windForceX: Math.sin(this.weatherWindGustPhase * 0.9) * 0.16,
+        speedMult: 1.07,
+        gravityMult: 0.93,
+        lightningFlash: false,
+      };
+    }
     if (this.dynamicWeather === 'Thunderstorm') {
       return {
         weatherKind: 'Thunderstorm',
@@ -3142,6 +3496,24 @@ export class WorldManager {
         speedMult: 0.97,
         gravityMult: 1.06,
         lightningFlash: this.lightningFlashIntensity > 0.25,
+      };
+    }
+    if (this.dynamicWeather === 'Meteor Shower') {
+      return {
+        weatherKind: 'Meteor Shower',
+        windForceX: 0,
+        speedMult: 1.06,
+        gravityMult: 0.92,
+        lightningFlash: false,
+      };
+    }
+    if (this.dynamicWeather === 'Solar Storm') {
+      return {
+        weatherKind: 'Solar Storm',
+        windForceX: Math.sin(this.weatherWindGustPhase * 1.35) * 0.28,
+        speedMult: 1.09,
+        gravityMult: 1.0,
+        lightningFlash: false,
       };
     }
     if (this.dynamicWeather === 'Golden Hour') {
@@ -3163,15 +3535,20 @@ export class WorldManager {
   }
 
   private updateWeatherParticles(dt: number, heroZ: number, now: number, kind: WeatherKind, color: number, size: number, opacity: number) {
+    const fadeRate = Math.min(1, dt * 2.6);
     if (kind === 'clear') {
-      this.weatherPoints.visible = false;
-      return;
+      this.weatherMaterial.opacity = THREE.MathUtils.lerp(this.weatherMaterial.opacity, 0, fadeRate);
+      if (this.weatherMaterial.opacity < 0.02) {
+        this.weatherPoints.visible = false;
+        return;
+      }
+    } else {
+      this.weatherPoints.visible = true;
+      this.weatherTargetColor.setHex(color);
+      this.weatherMaterial.color.lerp(this.weatherTargetColor, fadeRate);
+      this.weatherMaterial.size = THREE.MathUtils.lerp(this.weatherMaterial.size, size, fadeRate);
+      this.weatherMaterial.opacity = THREE.MathUtils.lerp(this.weatherMaterial.opacity, opacity, fadeRate);
     }
-
-    this.weatherPoints.visible = true;
-    this.weatherMaterial.color.setHex(color);
-    this.weatherMaterial.size = size;
-    this.weatherMaterial.opacity = opacity;
 
     const minZ = heroZ - 8;
     const maxZ = heroZ + 44;
@@ -3190,6 +3567,18 @@ export class WorldManager {
       } else if (kind === 'embers') {
         arr[idx] += Math.sin(now * 2.1 + i * 0.7) * dt * 1.9;
         arr[idx + 1] += dt * 3.1;
+      } else if (kind === 'meteors') {
+        arr[idx] -= dt * 13.5;
+        arr[idx + 1] -= dt * 22.0;
+        arr[idx + 2] -= dt * 11.0;
+      } else if (kind === 'nebula') {
+        arr[idx] += Math.sin(now * 2.2 + i * 0.45) * dt * 3.8;
+        arr[idx + 1] += Math.cos(now * 1.7 + i * 0.6) * dt * 2.4;
+        arr[idx + 2] -= dt * 7.5;
+      } else if (kind === 'solar') {
+        arr[idx] += Math.cos(now * 3.1 + i * 0.5) * dt * 4.2;
+        arr[idx + 1] += dt * 4.6 + Math.sin(now * 2.4 + i) * dt * 1.5;
+        arr[idx + 2] -= dt * 2.5;
       }
 
       if (arr[idx + 1] < -2) {
@@ -3219,32 +3608,114 @@ export class WorldManager {
     this.weatherWindGustPhase += dt * 2.2;
     this.dynamicWeatherTimer -= dt;
     if (this.dynamicWeatherTimer <= 0) {
-      const pool: GameplayWeatherKind[] = ['Clear Sky', 'Thunderstorm', 'Golden Hour'];
+      const pool: GameplayWeatherKind[] = [
+        'Clear Sky',
+        'Neon Nebula',
+        'Meteor Shower',
+        'Thunderstorm',
+        'Golden Hour',
+        'Solar Storm',
+      ];
       const candidates = pool.filter((w) => w !== this.dynamicWeather);
       this.dynamicWeather = candidates[Math.floor(Math.random() * candidates.length)];
-      this.dynamicWeatherTimer = 20 + Math.random() * 14;
+      this.dynamicWeatherTimer = 18 + Math.random() * 12;
     }
 
     if (this.lightningFlashIntensity > 0) {
       this.lightningFlashIntensity = Math.max(0, this.lightningFlashIntensity - dt * 5.2);
     }
 
-    if (this.dynamicWeather === 'Thunderstorm') {
+    const blendRate = Math.min(1, dt * 1.15);
+    const targetMeteor = this.dynamicWeather === 'Meteor Shower' ? 1.0 : 0.0;
+    const targetSolar = this.dynamicWeather === 'Solar Storm' ? 1.0 : 0.0;
+    const targetNebula = this.dynamicWeather === 'Neon Nebula' ? 1.0 : 0.0;
+    const targetAurora =
+      this.currentAtmosphereLabel.includes('Aurora')
+        ? 0.95
+        : this.dynamicWeather === 'Clear Sky'
+        ? 0.42
+        : this.dynamicWeather === 'Meteor Shower'
+        ? 0.68
+        : this.dynamicWeather === 'Neon Nebula'
+        ? 0.48
+        : 0.12;
+    this.skyUniforms.uMeteorIntensity.value = THREE.MathUtils.lerp(
+      this.skyUniforms.uMeteorIntensity.value,
+      targetMeteor,
+      blendRate
+    );
+    this.skyUniforms.uSolarStormIntensity.value = THREE.MathUtils.lerp(
+      this.skyUniforms.uSolarStormIntensity.value,
+      targetSolar,
+      blendRate
+    );
+    this.skyUniforms.uNebulaIntensity.value = THREE.MathUtils.lerp(
+      this.skyUniforms.uNebulaIntensity.value,
+      targetNebula,
+      blendRate
+    );
+    this.skyUniforms.uAuroraIntensity.value = THREE.MathUtils.lerp(
+      this.skyUniforms.uAuroraIntensity.value,
+      targetAurora,
+      blendRate
+    );
+    this.skyUniforms.uLightningFlash.value = this.lightningFlashIntensity;
+
+    if (this.dynamicWeather === 'Neon Nebula') {
+      this.currentWeatherType = 'nebula';
+      if (this.activeLevelConfig.id !== ENDLESS_LEVEL_ID) {
+        this.currentAtmosphereLabel = 'Neon Nebula · Storm';
+        this.skyUniforms.uTopColor.value.lerp(_targetSkyColor.setHex(0x0b0422), dt * 0.9);
+        this.skyUniforms.uHorizonColor.value.lerp(_targetHorizonColor.setHex(0xa21caf), dt * 0.9);
+        this.skyUniforms.uSunColor.value.lerp(_targetSunColor.setHex(0x67e8f9), dt * 0.9);
+        this.skyUniforms.uStarOpacity.value = THREE.MathUtils.lerp(this.skyUniforms.uStarOpacity.value, 0.9, dt * 0.9);
+        if (this.scene.fog instanceof THREE.FogExp2) {
+          this.scene.fog.color.lerp(_targetFogColor.setHex(0x581c87), dt * 0.8);
+        }
+        this.updateWeatherParticles(dt, heroZ, now, 'nebula', 0xe879f9, 0.38, 0.88);
+      }
+    } else if (this.dynamicWeather === 'Thunderstorm') {
       this.currentWeatherType = 'rain';
       this.lightningCooldown -= dt;
       if (this.lightningCooldown <= 0) {
         this.lightningFlashIntensity = 1.0;
-        this.lightningCooldown = 3.5 + Math.random() * 4.5;
+        this.skyUniforms.uLightningSeed.value = Math.random();
+        this.lightningCooldown = 3.2 + Math.random() * 4.2;
       }
-      if (this.lightningFlashIntensity > 0.15) {
-        this.dirLight.intensity = 2.4 + this.lightningFlashIntensity * 3.5;
+      if (this.lightningFlashIntensity > 0.08) {
+        this.dirLight.intensity = 2.4 + this.lightningFlashIntensity * 3.8;
+        this.hemiLight.intensity = 1.1 + this.lightningFlashIntensity * 1.15;
+      } else {
+        this.hemiLight.intensity = THREE.MathUtils.lerp(this.hemiLight.intensity, 1.1, dt * 6);
       }
       if (this.activeLevelConfig.id !== ENDLESS_LEVEL_ID) {
         this.currentAtmosphereLabel = 'Thunderstorm · Rain';
+        this.skyUniforms.uTopColor.value.lerp(_targetSkyColor.setHex(0x0f172a), dt * 0.9);
+        this.skyUniforms.uHorizonColor.value.lerp(_targetHorizonColor.setHex(0x334155), dt * 0.9);
         this.updateWeatherParticles(dt, heroZ, now, 'rain', 0xbae6fd, 0.24, 0.78);
+      }
+    } else if (this.dynamicWeather === 'Meteor Shower') {
+      this.currentWeatherType = 'meteors';
+      this.hemiLight.intensity = THREE.MathUtils.lerp(this.hemiLight.intensity, 1.1, dt * 4);
+      if (this.activeLevelConfig.id !== ENDLESS_LEVEL_ID) {
+        this.currentAtmosphereLabel = 'Meteor Shower · Aurora';
+        this.skyUniforms.uTopColor.value.lerp(_targetSkyColor.setHex(0x090524), dt * 0.85);
+        this.skyUniforms.uHorizonColor.value.lerp(_targetHorizonColor.setHex(0x312e81), dt * 0.85);
+        this.skyUniforms.uStarOpacity.value = THREE.MathUtils.lerp(this.skyUniforms.uStarOpacity.value, 0.95, dt * 0.85);
+        this.updateWeatherParticles(dt, heroZ, now, 'meteors', 0x7dd3fc, 0.36, 0.92);
+      }
+    } else if (this.dynamicWeather === 'Solar Storm') {
+      this.currentWeatherType = 'solar';
+      this.hemiLight.intensity = THREE.MathUtils.lerp(this.hemiLight.intensity, 1.1, dt * 4);
+      if (this.activeLevelConfig.id !== ENDLESS_LEVEL_ID) {
+        this.currentAtmosphereLabel = 'Solar Storm · Plasma';
+        this.skyUniforms.uHorizonColor.value.lerp(_targetHorizonColor.setHex(0xf97316), dt * 0.85);
+        this.skyUniforms.uSunColor.value.lerp(_targetSunColor.setHex(0xfef08a), dt * 0.85);
+        this.updateWeatherParticles(dt, heroZ, now, 'solar', 0xfde047, 0.34, 0.88);
       }
     } else if (this.dynamicWeather === 'Golden Hour') {
       this.currentWeatherType = 'embers';
+      this.hemiLight.intensity = THREE.MathUtils.lerp(this.hemiLight.intensity, 1.1, dt * 4);
       if (this.activeLevelConfig.id !== ENDLESS_LEVEL_ID) {
         this.currentAtmosphereLabel = 'Golden Hour · Embers';
         this.skyUniforms.uHorizonColor.value.lerp(_targetHorizonColor.setHex(0xfb923c), dt * 0.9);
@@ -3252,8 +3723,9 @@ export class WorldManager {
       }
     } else {
       this.currentWeatherType = 'clear';
+      this.hemiLight.intensity = THREE.MathUtils.lerp(this.hemiLight.intensity, 1.1, dt * 4);
       if (this.activeLevelConfig.id !== ENDLESS_LEVEL_ID) {
-        this.currentAtmosphereLabel = 'Clear Sky · Tailwind';
+        this.currentAtmosphereLabel = 'Clear Sky · Aurora';
         this.updateWeatherParticles(dt, heroZ, now, 'clear', 0xffffff, 0.25, 0);
       }
     }
@@ -3367,14 +3839,44 @@ export class WorldManager {
     this.currentAtmosphereIndex = presetIdx;
     const preset = ENDLESS_ATMOSPHERES[presetIdx];
     this.currentAtmosphereLabel = `${this.dynamicWeather} · ${preset.label.split('·')[0].trim()}`;
-    this.currentWeatherType = preset.weather;
 
-    const blend = Math.min(1, dt * 1.35);
+    const activeKind: WeatherKind =
+      this.dynamicWeather === 'Neon Nebula'
+        ? 'nebula'
+        : this.dynamicWeather === 'Thunderstorm'
+        ? 'rain'
+        : this.dynamicWeather === 'Meteor Shower'
+        ? 'meteors'
+        : this.dynamicWeather === 'Solar Storm'
+        ? 'solar'
+        : this.dynamicWeather === 'Golden Hour'
+        ? 'embers'
+        : preset.weather;
 
-    _targetSkyColor.setHex(preset.skyTop);
-    _targetHorizonColor.setHex(preset.skyHorizon);
+    this.currentWeatherType = activeKind;
+    const blend = Math.min(1, dt * 1.25);
+
+    const targetTopHex =
+      activeKind === 'nebula' ? 0x0b0422 : activeKind === 'meteors' ? 0x090524 : preset.skyTop;
+    const targetHorizonHex =
+      activeKind === 'nebula'
+        ? 0xa21caf
+        : activeKind === 'solar'
+        ? 0xf59e0b
+        : activeKind === 'meteors'
+        ? 0x312e81
+        : preset.skyHorizon;
+    const targetSunHex =
+      activeKind === 'nebula' ? 0x67e8f9 : activeKind === 'solar' ? 0xfef08a : preset.sun;
+    const targetFogHex =
+      activeKind === 'nebula' ? 0x701a75 : activeKind === 'meteors' ? 0x4338ca : preset.fog;
+    const targetStarOpacity =
+      activeKind === 'nebula' || activeKind === 'meteors' ? 0.94 : preset.starOpacity;
+
+    _targetSkyColor.setHex(targetTopHex);
+    _targetHorizonColor.setHex(targetHorizonHex);
     _targetBottomColor.setHex(preset.skyBottom);
-    _targetSunColor.setHex(preset.sun);
+    _targetSunColor.setHex(targetSunHex);
     _targetSunDir
       .set(preset.sunDir[0], preset.sunDir[1], preset.sunDir[2])
       .normalize();
@@ -3391,7 +3893,7 @@ export class WorldManager {
     );
     this.skyUniforms.uStarOpacity.value = THREE.MathUtils.lerp(
       this.skyUniforms.uStarOpacity.value,
-      preset.starOpacity,
+      targetStarOpacity,
       blend
     );
 
@@ -3399,7 +3901,7 @@ export class WorldManager {
       this.scene.background.lerp(_targetSkyColor, blend);
     }
     if (this.scene.fog instanceof THREE.FogExp2) {
-      _targetFogColor.setHex(preset.fog);
+      _targetFogColor.setHex(targetFogHex);
       this.scene.fog.color.lerp(_targetFogColor, blend);
       this.scene.fog.density = THREE.MathUtils.lerp(
         this.scene.fog.density,
@@ -3420,19 +3922,38 @@ export class WorldManager {
     _targetHemiGround.setHex(preset.hemiGround);
     this.hemiLight.groundColor.lerp(_targetHemiGround, blend);
 
-    const activeKind: WeatherKind =
-      this.dynamicWeather === 'Thunderstorm'
-        ? 'rain'
-        : this.dynamicWeather === 'Golden Hour'
-        ? 'embers'
-        : preset.weather;
-
     const pColor =
-      activeKind === 'rain' ? 0xbae6fd : activeKind === 'embers' ? 0xfdba74 : preset.particleColor;
+      activeKind === 'nebula'
+        ? 0xe879f9
+        : activeKind === 'rain'
+        ? 0xbae6fd
+        : activeKind === 'meteors'
+        ? 0x7dd3fc
+        : activeKind === 'solar'
+        ? 0xfde047
+        : activeKind === 'embers'
+        ? 0xfdba74
+        : preset.particleColor;
     const pSize =
-      activeKind === 'rain' ? 0.24 : activeKind === 'embers' ? 0.31 : preset.particleSize;
+      activeKind === 'nebula'
+        ? 0.38
+        : activeKind === 'rain'
+        ? 0.24
+        : activeKind === 'meteors'
+        ? 0.36
+        : activeKind === 'solar'
+        ? 0.34
+        : activeKind === 'embers'
+        ? 0.31
+        : preset.particleSize;
     const pOpacity =
-      activeKind === 'clear' ? 0 : activeKind === 'rain' ? 0.78 : preset.particleOpacity || 0.8;
+      activeKind === 'clear'
+        ? 0
+        : activeKind === 'rain'
+        ? 0.78
+        : activeKind === 'nebula' || activeKind === 'meteors' || activeKind === 'solar'
+        ? 0.9
+        : preset.particleOpacity || 0.8;
 
     this.updateWeatherParticles(dt, heroZ, now, activeKind, pColor, pSize, pOpacity);
   }
@@ -3442,6 +3963,10 @@ export class WorldManager {
     // 0. Stream new segments ahead & recycle passed scenery
     this.streamWorldAhead(heroZ);
     this.cleanupBehind(heroZ);
+
+    // Keep shadow frustum locked cleanly around the runner at any distance
+    this.dirLight.position.set(20, 48, heroZ - 18);
+    this.dirLight.target.position.set(0, 0, heroZ + 12);
 
     const now = performance.now() * 0.001;
     this.skyUniforms.uTime.value = now;
@@ -3456,13 +3981,14 @@ export class WorldManager {
       guide.rotation.y += dt * 1.1;
     }
 
-    // Recycle clouds ahead
+    // Recycle lower clouds ahead
     let cloudChanged = false;
     for (let i = 0; i < this.cloudData.length; i++) {
       const c = this.cloudData[i];
       if (c.z < heroZ - 60) {
         c.z += 45 * 18;
         _dummy.position.set(c.x, c.y, c.z);
+        _dummy.rotation.set(0, 0, 0);
         _dummy.scale.set(c.scale * 1.8, c.scale * 0.75, c.scale * 1.8);
         _dummy.updateMatrix();
         this.cloudsInstanced.setMatrixAt(i, _dummy.matrix);
@@ -3472,6 +3998,48 @@ export class WorldManager {
     if (cloudChanged) {
       this.cloudsInstanced.instanceMatrix.needsUpdate = true;
     }
+
+    // Drift & recycle mid-sky & high-canopy floating cloud wisps smoothly with zero allocations
+    const windSpeedX = this.dynamicWeather === 'Thunderstorm' ? 1.8 : 0.75;
+    for (let i = 0; i < this.cloudWispData.length; i++) {
+      const w = this.cloudWispData[i];
+      w.x += w.vx * windSpeedX * dt;
+      w.z += w.vz * dt;
+      if (w.x > 42) w.x = -42;
+      else if (w.x < -42) w.x = 42;
+      if (w.z < heroZ - 26) {
+        w.z += this.cloudWispData.length * 9;
+      } else if (w.z > heroZ + 225) {
+        w.z -= this.cloudWispData.length * 9;
+      }
+      const bobY = w.y + Math.sin(now * 0.95 + w.phase) * 0.35;
+      _dummy.position.set(w.x, bobY, w.z);
+      _dummy.rotation.set(0, Math.sin(now * 0.2 + w.phase) * 0.08, 0);
+      _dummy.scale.set(w.sx, w.sy, w.sz);
+      _dummy.updateMatrix();
+      this.cloudWispsInstanced.setMatrixAt(i, _dummy.matrix);
+    }
+    this.cloudWispsInstanced.instanceMatrix.needsUpdate = true;
+
+    const wispColorHex =
+      this.lightningFlashIntensity > 0.18
+        ? 0xe0f2fe
+        : this.dynamicWeather === 'Thunderstorm'
+        ? 0x64748b
+        : this.dynamicWeather === 'Neon Nebula'
+        ? 0xf0abfc
+        : this.dynamicWeather === 'Solar Storm' || this.dynamicWeather === 'Golden Hour'
+        ? 0xfde68a
+        : this.currentAtmosphereLabel.includes('Aurora')
+        ? 0x99f6e4
+        : 0xe0f2fe;
+    this.cloudWispMat.color.lerp(_targetSkyColor.setHex(wispColorHex), Math.min(1, dt * 3.5));
+    this.cloudWispMat.opacity =
+      this.lightningFlashIntensity > 0.18
+        ? 0.42
+        : this.dynamicWeather === 'Thunderstorm'
+        ? 0.32
+        : 0.22;
 
     // Recycle distant floating islands ahead
     for (const isl of this.distantIslands) {
@@ -3727,6 +4295,8 @@ export class WorldManager {
     this.sharedMaterials.forEach((m) => m.dispose());
     this.cloudsInstanced.geometry.dispose();
     (this.cloudsInstanced.material as THREE.Material).dispose();
+    this.cloudWispsInstanced.geometry.dispose();
+    this.cloudWispMat.dispose();
     this.skyDome.geometry.dispose();
     (this.skyDome.material as THREE.ShaderMaterial).dispose();
     this.weatherPoints.geometry.dispose();

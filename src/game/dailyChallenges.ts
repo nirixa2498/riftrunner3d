@@ -149,6 +149,8 @@ export interface DailyLoginReward {
   day: number;
   coins: number;
   crystals: number;
+  spins?: number;
+  boosterId?: PreRunBoosterId;
   label: string;
 }
 
@@ -156,11 +158,63 @@ export const DAILY_LOGIN_REWARDS: DailyLoginReward[] = [
   { day: 1, coins: 60, crystals: 5, label: 'Day 1 Welcome' },
   { day: 2, coins: 90, crystals: 8, label: 'Day 2 Momentum' },
   { day: 3, coins: 120, crystals: 12, label: 'Day 3 Sky Scout' },
-  { day: 4, coins: 160, crystals: 15, label: 'Day 4 Rift Breaker' },
+  { day: 4, coins: 160, crystals: 15, boosterId: 'shield', label: 'Day 4 Rift Breaker' },
   { day: 5, coins: 200, crystals: 20, label: 'Day 5 Vanguard' },
   { day: 6, coins: 250, crystals: 25, label: 'Day 6 Sky Marshal' },
-  { day: 7, coins: 350, crystals: 40, label: 'Day 7 Grand Jackpot' },
+  { day: 7, coins: 350, crystals: 40, spins: 1, label: 'Day 7 Grand Jackpot' },
+  { day: 8, coins: 400, crystals: 45, label: 'Day 8 Apex Strider' },
+  { day: 9, coins: 450, crystals: 50, boosterId: 'magnet', label: 'Day 9 Flux Magnet' },
+  { day: 10, coins: 520, crystals: 58, spins: 1, label: 'Day 10 Horizon Knight' },
+  { day: 11, coins: 580, crystals: 65, label: 'Day 11 Storm Rider' },
+  { day: 12, coins: 650, crystals: 75, boosterId: 'multiplier', label: 'Day 12 Nova Surge' },
+  { day: 13, coins: 750, crystals: 90, spins: 1, label: 'Day 13 Solar Herald' },
+  { day: 14, coins: 1000, crystals: 125, spins: 2, label: 'Day 14 Chrono Crown' },
 ];
+
+export interface DailyQuestStreakTier {
+  days: 3 | 7;
+  title: string;
+  subtitle: string;
+  rewardCoins: number;
+  rewardCrystals: number;
+  rewardSpins: number;
+  rewardBoosterId: PreRunBoosterId;
+}
+
+export const DAILY_QUEST_STREAK_TIERS: DailyQuestStreakTier[] = [
+  {
+    days: 3,
+    title: '3-Day Quest Mastery Tier',
+    subtitle: 'Complete all 4 Daily Quests 3 days in a row',
+    rewardCoins: 360,
+    rewardCrystals: 42,
+    rewardSpins: 1,
+    rewardBoosterId: 'shield',
+  },
+  {
+    days: 7,
+    title: '7-Day Grand Quest Chest',
+    subtitle: 'Complete all 4 Daily Quests for 7 consecutive days',
+    rewardCoins: 950,
+    rewardCrystals: 110,
+    rewardSpins: 2,
+    rewardBoosterId: 'multiplier',
+  },
+];
+
+export function getWeeklyStreakMultiplier(weeklyStreak: number): {
+  streak: number;
+  multiplier: number;
+  bonusPct: number;
+  label: string;
+} {
+  const s = Math.max(0, weeklyStreak);
+  if (s >= 4) return { streak: s, multiplier: 2.0, bonusPct: 100, label: '4+ Week Streak · 2.0x Bounty Bonus' };
+  if (s >= 3) return { streak: s, multiplier: 1.75, bonusPct: 75, label: '3-Week Streak · 1.75x Bounty Bonus' };
+  if (s >= 2) return { streak: s, multiplier: 1.5, bonusPct: 50, label: '2-Week Streak · 1.5x Bounty Bonus' };
+  if (s >= 1) return { streak: s, multiplier: 1.25, bonusPct: 25, label: '1-Week Streak · 1.25x Bounty Bonus' };
+  return { streak: 0, multiplier: 1.0, bonusPct: 0, label: 'Complete Weekly Bounties to Activate Bonus' };
+}
 
 export interface StreakScoreTier {
   minStreak: number;
@@ -206,6 +260,12 @@ export function getIsoWeekKey(date: Date = new Date()): string {
   const yearStart = new Date(Date.UTC(tmp.getUTCFullYear(), 0, 1));
   const weekNo = Math.ceil(((tmp.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
   return `${tmp.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+export function getPrevIsoWeekKey(date: Date = new Date()): string {
+  const prev = new Date(date.getTime());
+  prev.setDate(prev.getDate() - 7);
+  return getIsoWeekKey(prev);
 }
 
 interface ChallengeTemplate {
@@ -973,6 +1033,11 @@ export function syncDailyStateWithToday(existing?: DailyChallengesState): DailyC
       selectedAuraId: undefined,
       dailyCheckpoint: createDailyCheckpointForDate(today, now),
       dailyQuestMilestones: createDailyQuestMilestones(today),
+      dailyQuestStreak: 0,
+      lastAllDailyCompletedDateKey: '',
+      claimedDailyQuestStreakTiers: [],
+      weeklyCompletionStreak: 0,
+      lastCompletedWeeklyKey: '',
       achievements: syncAchievementsList(existing?.achievements),
       dailyQuestRerollDateKey: today,
       dailyQuestRerollUsed: false,
@@ -993,6 +1058,7 @@ export function syncDailyStateWithToday(existing?: DailyChallengesState): DailyC
     existing.currentDateKey || today
   );
 
+  const prevWeekKey = getPrevIsoWeekKey(now);
   const needsWeekly =
     existing.weeklyKey !== weekKey ||
     !Array.isArray(existing.weeklyBounties) ||
@@ -1000,6 +1066,26 @@ export function syncDailyStateWithToday(existing?: DailyChallengesState): DailyC
   const resolvedWeeklyBounties = needsWeekly
     ? generateWeeklyBounties(weekKey)
     : existing.weeklyBounties!;
+
+  // Carry weekly completion streak only if last completed week was this week or immediately previous week
+  let carriedWeeklyStreak = Math.max(0, existing.weeklyCompletionStreak || 0);
+  if (
+    existing.lastCompletedWeeklyKey &&
+    existing.lastCompletedWeeklyKey !== weekKey &&
+    existing.lastCompletedWeeklyKey !== prevWeekKey
+  ) {
+    carriedWeeklyStreak = 0;
+  }
+
+  // Carry daily quest streak if completed today or yesterday
+  let carriedQuestStreak = Math.max(0, existing.dailyQuestStreak || 0);
+  if (
+    existing.lastAllDailyCompletedDateKey &&
+    existing.lastAllDailyCompletedDateKey !== today &&
+    existing.lastAllDailyCompletedDateKey !== yesterday
+  ) {
+    carriedQuestStreak = 0;
+  }
 
   const syncedAchievements = syncAchievementsList(existing.achievements);
 
@@ -1026,6 +1112,10 @@ export function syncDailyStateWithToday(existing?: DailyChallengesState): DailyC
       missionHistory: syncedHistory,
       dailyCheckpoint: syncedCheckpoint,
       dailyQuestMilestones: syncedMilestones,
+      dailyQuestStreak: carriedQuestStreak,
+      claimedDailyQuestStreakTiers: existing.claimedDailyQuestStreakTiers || [],
+      weeklyCompletionStreak: carriedWeeklyStreak,
+      lastCompletedWeeklyKey: existing.lastCompletedWeeklyKey || '',
       achievements: syncedAchievements,
       dailyQuestRerollDateKey: today,
       dailyQuestRerollUsed:
@@ -1076,6 +1166,11 @@ export function syncDailyStateWithToday(existing?: DailyChallengesState): DailyC
     selectedAuraId: existing.selectedAuraId,
     dailyCheckpoint: createDailyCheckpointForDate(today, now),
     dailyQuestMilestones: createDailyQuestMilestones(today),
+    dailyQuestStreak: carriedQuestStreak,
+    lastAllDailyCompletedDateKey: existing.lastAllDailyCompletedDateKey || '',
+    claimedDailyQuestStreakTiers: existing.claimedDailyQuestStreakTiers || [],
+    weeklyCompletionStreak: carriedWeeklyStreak,
+    lastCompletedWeeklyKey: existing.lastCompletedWeeklyKey || '',
     achievements: syncedAchievements,
     dailyQuestRerollDateKey: today,
     dailyQuestRerollUsed: false,
@@ -1218,6 +1313,28 @@ export function applyRunProgressToDaily(
       (windowActive && fullStats.distance >= baseCheckpoint.targetDistance),
   };
 
+  const allDailyCompleteToday =
+    updatedChallenges.length > 0 && updatedChallenges.every((c) => c.progress >= c.target);
+  let nextDailyQuestStreak = synced.dailyQuestStreak || 0;
+  let nextLastAllCompleted = synced.lastAllDailyCompletedDateKey || '';
+  if (allDailyCompleteToday && nextLastAllCompleted !== synced.currentDateKey) {
+    const yesterdayKey = getYesterdayDateKey();
+    nextDailyQuestStreak =
+      nextLastAllCompleted === yesterdayKey ? nextDailyQuestStreak + 1 : 1;
+    nextLastAllCompleted = synced.currentDateKey;
+  }
+
+  const allWeeklyComplete =
+    updatedWeekly.length > 0 && updatedWeekly.every((wb) => wb.progress >= wb.target);
+  const currentWeek = synced.weeklyKey || getIsoWeekKey();
+  let nextWeeklyStreak = synced.weeklyCompletionStreak || 0;
+  let nextLastWeeklyKey = synced.lastCompletedWeeklyKey || '';
+  if (allWeeklyComplete && nextLastWeeklyKey !== currentWeek) {
+    const prevWeek = getPrevIsoWeekKey();
+    nextWeeklyStreak = nextLastWeeklyKey === prevWeek ? nextWeeklyStreak + 1 : 1;
+    nextLastWeeklyKey = currentWeek;
+  }
+
   return {
     ...synced,
     challenges: updatedChallenges,
@@ -1226,6 +1343,10 @@ export function applyRunProgressToDaily(
     missionHistory: updatedHistory,
     dailyCheckpoint: updatedCheckpoint,
     achievements: updatedAchievements,
+    dailyQuestStreak: nextDailyQuestStreak,
+    lastAllDailyCompletedDateKey: nextLastAllCompleted,
+    weeklyCompletionStreak: nextWeeklyStreak,
+    lastCompletedWeeklyKey: nextLastWeeklyKey,
   };
 }
 
@@ -1531,7 +1652,10 @@ export function claimWeeklyBountyInState(
     return null;
   }
 
+  const weeklyBonus = getWeeklyStreakMultiplier(synced.weeklyCompletionStreak || 0);
   const nextBounties = bounties.map((b) => (b.id === bountyId ? { ...b, claimed: true } : b));
+  const boostedCoins = Math.round(target.rewardCoins * weeklyBonus.multiplier);
+  const boostedCrystals = Math.round(target.rewardCrystals * weeklyBonus.multiplier);
   const nowIso = new Date().toISOString();
   const historyEntry: DailyMissionHistoryEntry = {
     id: target.id,
@@ -1541,8 +1665,8 @@ export function claimWeeklyBountyInState(
     metric: target.metric,
     target: target.target,
     progress: target.progress,
-    rewardCoins: target.rewardCoins,
-    rewardCrystals: target.rewardCrystals,
+    rewardCoins: boostedCoins,
+    rewardCrystals: boostedCrystals,
     claimed: true,
     completedAt: nowIso,
     claimedAt: nowIso,
@@ -1560,8 +1684,8 @@ export function claimWeeklyBountyInState(
     },
     rewardArmorId: target.rewardArmorId,
     rewardArmorName: target.rewardArmorName,
-    rewardCoins: target.rewardCoins,
-    rewardCrystals: target.rewardCrystals,
+    rewardCoins: boostedCoins,
+    rewardCrystals: boostedCrystals,
   };
 }
 
@@ -1629,6 +1753,42 @@ export function claimDailyCheckpointInState(
 export function getRewardForLoginStreak(streak: number): DailyLoginReward {
   const idx = (Math.max(1, streak) - 1) % DAILY_LOGIN_REWARDS.length;
   return DAILY_LOGIN_REWARDS[idx];
+}
+
+export function claimDailyQuestStreakRewardInState(
+  state: DailyChallengesState,
+  daysTier: 3 | 7
+): {
+  nextState: DailyChallengesState;
+  rewardCoins: number;
+  rewardCrystals: number;
+  rewardSpins: number;
+  rewardBoosterId: PreRunBoosterId;
+} | null {
+  const synced = syncDailyStateWithToday(state);
+  const tierDef = DAILY_QUEST_STREAK_TIERS.find((t) => t.days === daysTier);
+  const currentStreak = synced.dailyQuestStreak || 0;
+  const claimedTiers = synced.claimedDailyQuestStreakTiers || [];
+  if (!tierDef || currentStreak < tierDef.days || claimedTiers.includes(tierDef.days)) {
+    return null;
+  }
+
+  return {
+    nextState: {
+      ...synced,
+      claimedDailyQuestStreakTiers: [...claimedTiers, tierDef.days].sort((a, b) => a - b),
+      unlockedBadges: Array.from(
+        new Set([
+          ...(synced.unlockedBadges || []),
+          tierDef.days === 7 ? 'Grand Quest Master (7d)' : 'Quest Streak Champion (3d)',
+        ])
+      ),
+    },
+    rewardCoins: tierDef.rewardCoins,
+    rewardCrystals: tierDef.rewardCrystals,
+    rewardSpins: tierDef.rewardSpins,
+    rewardBoosterId: tierDef.rewardBoosterId,
+  };
 }
 
 export function claimDailyQuestMilestoneInState(
@@ -1767,6 +1927,12 @@ export function getClaimableDailyCount(state: DailyChallengesState): number {
     }
   }
 
+  const questStreakCount = DAILY_QUEST_STREAK_TIERS.filter(
+    (t) =>
+      (synced.dailyQuestStreak || 0) >= t.days &&
+      !(synced.claimedDailyQuestStreakTiers || []).includes(t.days)
+  ).length;
+
   const supplyStatus = getDailySupplyDropStatus(synced);
   const supplyCount = (supplyStatus.crystalsReady ? 1 : 0) + (supplyStatus.boosterReady ? 1 : 0);
 
@@ -1774,6 +1940,7 @@ export function getClaimableDailyCount(state: DailyChallengesState): number {
     loginCount +
     checkpointCount +
     milestoneChestCount +
+    questStreakCount +
     achievementCount +
     milestoneCount +
     supplyCount +

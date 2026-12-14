@@ -9,9 +9,12 @@ import {
   CustomHudLayout,
   DailyChallengesState,
   LevelProgress,
+  NotificationReminderSettings,
+  ParticleLodLevel,
   PreRunBoosterId,
   RunJitterRecord,
   RunPerformanceSample,
+  SkillAcademyStats,
   TouchButtonTransform,
   UserSettings,
 } from '../types/game';
@@ -62,6 +65,7 @@ export interface GameSaveData {
   tutorialCompleted?: boolean;
   lastPassiveClaimAt?: number;
   boosterInventory?: Record<PreRunBoosterId, number>;
+  academyStats?: SkillAcademyStats;
 }
 
 export const DEFAULT_AUDIO_EQUALIZER: AudioEqualizerSettings = {
@@ -81,8 +85,16 @@ export const DEFAULT_CUSTOM_HUD_LAYOUT: CustomHudLayout = {
   slash: { xPct: 79, yPct: 84, scale: 1.0 },
 };
 
+export const DEFAULT_REMINDER_SETTINGS: NotificationReminderSettings = {
+  enabled: false,
+  reminderHour: 20,
+  leadHoursBeforeReset: 4,
+  lastNotifiedDateKey: '',
+};
+
 const DEFAULT_SETTINGS: UserSettings = {
   graphicsQuality: 'high',
+  particleLod: 'auto',
   bgmVolume: 0.45,
   sfxVolume: 0.8,
   isMuted: false,
@@ -104,6 +116,7 @@ const DEFAULT_SETTINGS: UserSettings = {
     slash: { ...DEFAULT_CUSTOM_HUD_LAYOUT.slash },
   },
   audioEqualizer: { ...DEFAULT_AUDIO_EQUALIZER },
+  reminders: { ...DEFAULT_REMINDER_SETTINGS },
 };
 
 function createDefaultSaveData(): GameSaveData {
@@ -144,6 +157,14 @@ function createDefaultSaveData(): GameSaveData {
       shield: 0,
       magnet: 0,
       multiplier: 0,
+    },
+    academyStats: {
+      bestReactionMs: null,
+      reactionSessionsCompleted: 0,
+      decoderBestStreak: 0,
+      decoderCorrectTotal: 0,
+      rhythmBestScore: 0,
+      drillsCompleted: 0,
     },
   };
 }
@@ -229,6 +250,12 @@ export function loadGameSave(): GameSaveData {
         );
       }
 
+      const bestSplitTimes = Array.isArray(found.bestSplitTimes)
+        ? found.bestSplitTimes
+            .slice(0, 4)
+            .map((t) => finiteNum(t, 999, 0.5, 9999))
+        : undefined;
+
       // Sparse retention: keep played/completed levels so 1,050 levels never bloat storage
       if (completed || highScore > 0 || stars > 0 || crystalsCollected > 0) {
         progressById.set(levelId, {
@@ -239,6 +266,7 @@ export function loadGameSave(): GameSaveData {
           bestTime,
           crystalsCollected,
           stars,
+          bestSplitTimes: bestSplitTimes && bestSplitTimes.length > 0 ? bestSplitTimes : undefined,
         });
       }
     }
@@ -337,6 +365,28 @@ export function loadGameSave(): GameSaveData {
           finiteNum(parsed.boosterInventory?.multiplier, 0, 0, 999)
         ),
       },
+      academyStats: {
+        bestReactionMs:
+          typeof parsed.academyStats?.bestReactionMs === 'number' &&
+          Number.isFinite(parsed.academyStats.bestReactionMs)
+            ? Math.round(finiteNum(parsed.academyStats.bestReactionMs, 350, 90, 2000))
+            : null,
+        reactionSessionsCompleted: Math.round(
+          finiteNum(parsed.academyStats?.reactionSessionsCompleted, 0, 0, 100_000)
+        ),
+        decoderBestStreak: Math.round(
+          finiteNum(parsed.academyStats?.decoderBestStreak, 0, 0, 10_000)
+        ),
+        decoderCorrectTotal: Math.round(
+          finiteNum(parsed.academyStats?.decoderCorrectTotal, 0, 0, 100_000)
+        ),
+        rhythmBestScore: Math.round(
+          finiteNum(parsed.academyStats?.rhythmBestScore, 0, 0, 1_000_000)
+        ),
+        drillsCompleted: Math.round(
+          finiteNum(parsed.academyStats?.drillsCompleted, 0, 0, 100_000)
+        ),
+      },
     };
     return merged;
   } catch (err) {
@@ -392,6 +442,14 @@ export function loadSettings(): UserSettings {
         ? parsed.graphicsQuality
         : DEFAULT_SETTINGS.graphicsQuality;
 
+    const particleLod: ParticleLodLevel =
+      parsed.particleLod === 'auto' ||
+      parsed.particleLod === 'low' ||
+      parsed.particleLod === 'medium' ||
+      parsed.particleLod === 'high'
+        ? parsed.particleLod
+        : 'auto';
+
     const hapticIntensity =
       parsed.hapticIntensity === 'low' ||
       parsed.hapticIntensity === 'medium' ||
@@ -403,7 +461,8 @@ export function loadSettings(): UserSettings {
       parsed.screenShakeIntensity === 'off' ||
       parsed.screenShakeIntensity === 'low' ||
       parsed.screenShakeIntensity === 'medium' ||
-      parsed.screenShakeIntensity === 'high'
+      parsed.screenShakeIntensity === 'high' ||
+      parsed.screenShakeIntensity === 'cinematic'
         ? parsed.screenShakeIntensity
         : DEFAULT_SETTINGS.screenShakeIntensity;
 
@@ -434,7 +493,9 @@ export function loadSettings(): UserSettings {
     const validPresets: AudioEqualizerPreset[] = [
       'balanced',
       'bass_boost',
+      'crystal_highs',
       'crystal_treble',
+      'immersive_8d',
       'arcade_punch',
       'custom',
     ];
@@ -480,8 +541,25 @@ export function loadSettings(): UserSettings {
       slash: sanitizeBtnTransform(rawHud.slash, DEFAULT_CUSTOM_HUD_LAYOUT.slash),
     };
 
+    const rawReminders =
+      parsed.reminders && typeof parsed.reminders === 'object'
+        ? (parsed.reminders as Partial<NotificationReminderSettings>)
+        : {};
+    const reminders: NotificationReminderSettings = {
+      enabled: Boolean(rawReminders.enabled),
+      reminderHour: Math.round(finiteNum(rawReminders.reminderHour, DEFAULT_REMINDER_SETTINGS.reminderHour, 0, 23)),
+      leadHoursBeforeReset: Math.round(
+        finiteNum(rawReminders.leadHoursBeforeReset, DEFAULT_REMINDER_SETTINGS.leadHoursBeforeReset, 1, 12)
+      ),
+      lastNotifiedDateKey:
+        typeof rawReminders.lastNotifiedDateKey === 'string'
+          ? rawReminders.lastNotifiedDateKey
+          : '',
+    };
+
     return {
       graphicsQuality: quality,
+      particleLod,
       bgmVolume: finiteNum(parsed.bgmVolume, DEFAULT_SETTINGS.bgmVolume, 0, 1),
       sfxVolume: finiteNum(parsed.sfxVolume, DEFAULT_SETTINGS.sfxVolume, 0, 1),
       isMuted: typeof parsed.isMuted === 'boolean' ? parsed.isMuted : DEFAULT_SETTINGS.isMuted,
@@ -503,6 +581,7 @@ export function loadSettings(): UserSettings {
       hudMinimapPosition,
       customHudLayout,
       audioEqualizer,
+      reminders,
     };
   } catch {
     return DEFAULT_SETTINGS;

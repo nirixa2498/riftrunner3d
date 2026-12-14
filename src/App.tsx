@@ -22,6 +22,8 @@ import { RewardedBonusModal, RewardedBonusType } from './components/RewardedBonu
 import { LuckySpinModal, SpinReward } from './components/LuckySpinModal';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { HudLayoutEditorModal } from './components/HudLayoutEditorModal';
+import { SkillAcademyModal } from './components/SkillAcademyModal';
+import { AdMobBannerBar } from './components/AdMobBannerBar';
 import { soundManager } from './game/audio';
 import { vibrationManager } from './game/vibration';
 import { admobManager, NativeAdPayload } from './game/admob';
@@ -37,6 +39,7 @@ import {
   claimAchievementTierInState,
   claimDailyCheckpointInState,
   claimDailyQuestMilestoneInState,
+  claimDailyQuestStreakRewardInState,
   claimMissionRewardInState,
   claimStreakMilestoneInState,
   claimWeeklyBountyInState,
@@ -44,6 +47,7 @@ import {
   getPassiveCoinBonusInfo,
   getRewardForLoginStreak,
   getStreakScoreMultiplier,
+  getTimeUntilNextDailyReset,
   rerollDailyQuestInState,
   rerollProceduralMiniMissions,
   selectVanityAuraInState,
@@ -73,6 +77,7 @@ import {
   saveSettings,
   GameSaveData,
   PRE_RUN_BOOSTERS,
+  DEFAULT_REMINDER_SETTINGS,
 } from './game/storage';
 import {
   GameState,
@@ -283,6 +288,11 @@ export default function App() {
 
   const freeSpinAvailable = saveData.lastFreeSpinDateKey !== syncedDailyState.currentDateKey;
   const spinAvailableCount = (freeSpinAvailable ? 1 : 0) + (saveData.bonusSpinsAvailable || 0);
+  const currentBestSplits = useMemo(() => {
+    if (gameMode !== 'adventure') return undefined;
+    return saveData.levelProgress.find((lvl) => lvl.levelId === currentLevelId)?.bestSplitTimes;
+  }, [currentLevelId, gameMode, saveData.levelProgress]);
+  const [reminderToast, setReminderToast] = useState<{ title: string; body: string } | null>(null);
 
   // Selected Pro Max Hero & Particle Trail
   const selectedHero = useMemo<HeroCharacterConfig>(() => {
@@ -499,6 +509,7 @@ export default function App() {
     vibrationManager.cancel();
     inputStateRef.current = createEmptyInput();
     setBossState(null);
+    admobManager.triggerMenuTransitionInterstitial();
     setGameState('menu');
   }, [clearCountdown]);
 
@@ -618,6 +629,77 @@ export default function App() {
       return next;
     });
   }, []);
+
+  const fireStreakReminderAlert = useCallback(
+    (isTest: boolean = false) => {
+      const countdown = getTimeUntilNextDailyReset();
+      const incompleteQuests = syncedDailyState.challenges.filter(
+        (c) => c.progress < c.target
+      ).length;
+      const title = isTest
+        ? 'Rift Runner 3D · Streak Alert Active'
+        : 'Rift Runner 3D · Daily Streak Resetting Soon!';
+      const body = isTest
+        ? `Reminders enabled (${countdown.formattedHm} until midnight reset). Protect your ${syncedDailyState.loginStreak}-day streak!`
+        : !syncedDailyState.dailyBonusClaimed
+        ? `Only ${countdown.formattedHm} left before reset — claim today's Day ${syncedDailyState.loginStreak} login bonus!`
+        : `Only ${countdown.formattedHm} left — finish ${incompleteQuests} daily quest(s) to extend your quest streak!`;
+
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        try {
+          new Notification(title, { body });
+        } catch {
+          // Ignore unsupported platform Notification constructor (e.g. Android WebView)
+        }
+      }
+      setReminderToast({ title, body });
+    },
+    [syncedDailyState]
+  );
+
+  useEffect(() => {
+    if (!reminderToast) return;
+    const timer = window.setTimeout(() => setReminderToast(null), 5500);
+    return () => window.clearTimeout(timer);
+  }, [reminderToast]);
+
+  useEffect(() => {
+    const rem = settings.reminders;
+    if (!rem?.enabled) return;
+
+    const evaluateReminderSchedule = () => {
+      const now = new Date();
+      const todayKey = syncedDailyState.currentDateKey;
+      if (rem.lastNotifiedDateKey === todayKey) return;
+
+      const allQuestsDone = syncedDailyState.challenges.every((c) => c.progress >= c.target);
+      const hasUnfinishedDaily = !syncedDailyState.dailyBonusClaimed || !allQuestsDone;
+      if (!hasUnfinishedDaily) return;
+
+      const countdown = getTimeUntilNextDailyReset(now);
+      const pastPreferredHour = now.getHours() >= (rem.reminderHour ?? 20);
+      const withinLeadWindow =
+        countdown.totalSeconds <= (rem.leadHoursBeforeReset ?? 4) * 3600;
+
+      if (pastPreferredHour || withinLeadWindow) {
+        fireStreakReminderAlert(false);
+        updateSettings((prev) => ({
+          ...prev,
+          reminders: {
+            ...(prev.reminders || DEFAULT_REMINDER_SETTINGS),
+            lastNotifiedDateKey: todayKey,
+          },
+        }));
+      }
+    };
+
+    const initialTimer = window.setTimeout(evaluateReminderSchedule, 2500);
+    const interval = window.setInterval(evaluateReminderSchedule, 60000);
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(interval);
+    };
+  }, [fireStreakReminderAlert, settings.reminders, syncedDailyState, updateSettings]);
 
   // Game Over Handler
   const handleGameOver = useCallback(
@@ -842,12 +924,23 @@ export default function App() {
         if (gameMode !== 'tutorial') {
           const existingIdx = prev.levelProgress.findIndex((lvl) => lvl.levelId === currentLevelId);
           const existing = existingIdx >= 0 ? prev.levelProgress[existingIdx] : undefined;
+          const incomingSplits = finalStats.checkpointSplits;
+          const prevSplits = existing?.bestSplitTimes;
+          const mergedSplits =
+            incomingSplits && incomingSplits.length > 0
+              ? !prevSplits || prevSplits.length === 0
+                ? [...incomingSplits]
+                : incomingSplits.map((val, idx) =>
+                    prevSplits[idx] !== undefined ? Math.min(prevSplits[idx], val) : val
+                  )
+              : prevSplits;
           const mergedEntry = {
             levelId: currentLevelId,
             unlocked: true,
             completed: true,
             highScore: Math.max(existing?.highScore || 0, finalStats.score),
             bestTime: Math.min(existing?.bestTime ?? 999, elapsedSeconds),
+            bestSplitTimes: mergedSplits,
             crystalsCollected: Math.max(existing?.crystalsCollected || 0, finalStats.crystals),
             stars: Math.max(existing?.stars || 0, stars),
           };
@@ -1229,6 +1322,30 @@ export default function App() {
     vibrationManager.vibrateVictory();
   }, []);
 
+  const handleClaimQuestStreakTier = useCallback((daysTier: 3 | 7) => {
+    setSaveData((prev) => {
+      const result = claimDailyQuestStreakRewardInState(prev.dailyChallenges, daysTier);
+      if (!result) return prev;
+      const prevInv = prev.boosterInventory || { shield: 0, magnet: 0, multiplier: 0 };
+      const next: GameSaveData = {
+        ...prev,
+        coins: prev.coins + result.rewardCoins,
+        crystals: prev.crystals + result.rewardCrystals,
+        totalCrystalsCollected: prev.totalCrystalsCollected + result.rewardCrystals,
+        bonusSpinsAvailable: (prev.bonusSpinsAvailable || 0) + result.rewardSpins,
+        boosterInventory: {
+          ...prevInv,
+          [result.rewardBoosterId]: (prevInv[result.rewardBoosterId] || 0) + 1,
+        },
+        dailyChallenges: result.nextState,
+      };
+      saveGameSave(next);
+      return next;
+    });
+    soundManager.playVictory();
+    vibrationManager.vibrateVictory();
+  }, []);
+
   const handleClaimAchievementTier = useCallback((achievementId: string, tierNumber: number) => {
     setSaveData((prev) => {
       const result = claimAchievementTierInState(prev.dailyChallenges, achievementId, tierNumber);
@@ -1446,6 +1563,91 @@ export default function App() {
     vibrationManager.vibrateCoinPickup();
   };
 
+  const handleRecordAcademyResult = useCallback(
+    (update: {
+      rewardCoins: number;
+      rewardCrystals: number;
+      bestReactionMs?: number | null;
+      reactionCompleted?: boolean;
+      decoderStreak?: number;
+      decoderCorrectDelta?: number;
+      rhythmScore?: number;
+    }) => {
+      setSaveData((prev) => {
+        const cur = prev.academyStats || {
+          bestReactionMs: null,
+          reactionSessionsCompleted: 0,
+          decoderBestStreak: 0,
+          decoderCorrectTotal: 0,
+          rhythmBestScore: 0,
+          drillsCompleted: 0,
+        };
+        const nextBestMs =
+          typeof update.bestReactionMs === 'number' && update.bestReactionMs > 0
+            ? cur.bestReactionMs === null
+              ? update.bestReactionMs
+              : Math.min(cur.bestReactionMs, update.bestReactionMs)
+            : cur.bestReactionMs;
+
+        const next: GameSaveData = {
+          ...prev,
+          coins: prev.coins + update.rewardCoins,
+          crystals: prev.crystals + update.rewardCrystals,
+          totalCrystalsCollected: prev.totalCrystalsCollected + update.rewardCrystals,
+          academyStats: {
+            bestReactionMs: nextBestMs,
+            reactionSessionsCompleted:
+              cur.reactionSessionsCompleted + (update.reactionCompleted ? 1 : 0),
+            decoderBestStreak: Math.max(cur.decoderBestStreak, update.decoderStreak || 0),
+            decoderCorrectTotal:
+              cur.decoderCorrectTotal + (update.decoderCorrectDelta || 0),
+            rhythmBestScore: Math.max(cur.rhythmBestScore, update.rhythmScore || 0),
+            drillsCompleted: cur.drillsCompleted + 1,
+          },
+        };
+        saveGameSave(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleToggleMute = useCallback(() => {
+    updateSettings((prev) => ({ ...prev, isMuted: !prev.isMuted }));
+  }, [updateSettings]);
+
+  const handleCycleAtmosphere = useCallback(() => {
+    setCycleAtmosphereToken((t) => t + 1);
+  }, []);
+
+  const handleMainMenuNavigate = useCallback((state: GameState) => {
+    if (state === 'settings') {
+      settingsReturnStateRef.current = 'menu';
+    }
+    if (state === 'level_select') {
+      admobManager.triggerMenuTransitionInterstitial();
+    }
+    setGameState(state);
+  }, []);
+
+  const handleStartHeadstartModal = useCallback(() => setRewardModalType('headstart'), []);
+  const handleWatchFreeCoinsModal = useCallback(() => setRewardModalType('free_coins'), []);
+  const handleWatchFreeCrystalsModal = useCallback(() => setRewardModalType('free_crystals'), []);
+  const handleWatchMysteryCrateModal = useCallback(() => setRewardModalType('mystery_crate'), []);
+
+  const handleBannerAdReward = useCallback((rewardType: 'free_coins' | 'free_crystals') => {
+    setSaveData((prev) => {
+      const next = {
+        ...prev,
+        coins: prev.coins + 50,
+      };
+      try {
+        localStorage.setItem('rift_runner_3d_save_v1', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }, []);
+
   return (
     <div className="relative w-full h-full overflow-hidden bg-slate-950 text-slate-100 select-none">
       {/* 3D WebGL Canvas Layer */}
@@ -1473,6 +1675,7 @@ export default function App() {
         onFpsUpdate={setFps}
         onJitterUpdate={handleJitterUpdate}
         cycleAtmosphereToken={cycleAtmosphereToken}
+        bestSplits={currentBestSplits}
       />
 
       {/* Main HUD overlay + Live Daily Missions Progress during gameplay */}
@@ -1489,11 +1692,9 @@ export default function App() {
             spatial8dAudio={settings.spatial8dAudio !== false}
             selectedHeroName={selectedHero.name}
             isMuted={settings.isMuted}
-            onToggleMute={() =>
-              updateSettings((prev) => ({ ...prev, isMuted: !prev.isMuted }))
-            }
+            onToggleMute={handleToggleMute}
             onPause={handlePause}
-            onCycleAtmosphere={() => setCycleAtmosphereToken((t) => t + 1)}
+            onCycleAtmosphere={handleCycleAtmosphere}
           />
           {gameState === 'running' && gameMode !== 'tutorial' && (
             <DailyMissionsHUD
@@ -1524,16 +1725,11 @@ export default function App() {
       {gameState === 'menu' && (
         <MainMenu
           onStartGame={startNewRun}
-          onStartWithHeadstart={() => setRewardModalType('headstart')}
-          onWatchFreeCoinsAd={() => setRewardModalType('free_coins')}
-          onWatchFreeCrystalsAd={() => setRewardModalType('free_crystals')}
-          onWatchMysteryCrateAd={() => setRewardModalType('mystery_crate')}
-          onNavigate={(state) => {
-            if (state === 'settings') {
-              settingsReturnStateRef.current = 'menu';
-            }
-            setGameState(state);
-          }}
+          onStartWithHeadstart={handleStartHeadstartModal}
+          onWatchFreeCoinsAd={handleWatchFreeCoinsModal}
+          onWatchFreeCrystalsAd={handleWatchFreeCrystalsModal}
+          onWatchMysteryCrateAd={handleWatchMysteryCrateModal}
+          onNavigate={handleMainMenuNavigate}
           coins={saveData.coins}
           crystals={saveData.crystals}
           dailyClaimableCount={dailyClaimableCount}
@@ -1573,10 +1769,13 @@ export default function App() {
         <DailyChallengesModal
           dailyState={syncedDailyState}
           unlockedArmors={saveData.unlockedArmors}
+          coins={saveData.coins}
+          crystals={saveData.crystals}
           onClaimDailyBonus={handleClaimDailyBonus}
           onClaimDailyCheckpoint={handleClaimDailyCheckpoint}
           onClaimChallengeReward={handleClaimChallengeReward}
           onClaimDailyQuestMilestone={handleClaimDailyQuestMilestone}
+          onClaimQuestStreakTier={handleClaimQuestStreakTier}
           onClaimAchievementTier={handleClaimAchievementTier}
           onClaimWeeklyBounty={handleClaimWeeklyBounty}
           onClaimStreakMilestone={handleClaimStreakMilestone}
@@ -1629,6 +1828,26 @@ export default function App() {
         />
       )}
 
+      {/* Skill Academy Interactive Training Hub */}
+      {gameState === 'skill_academy' && (
+        <SkillAcademyModal
+          stats={
+            saveData.academyStats || {
+              bestReactionMs: null,
+              reactionSessionsCompleted: 0,
+              decoderBestStreak: 0,
+              decoderCorrectTotal: 0,
+              rhythmBestScore: 0,
+              drillsCompleted: 0,
+            }
+          }
+          coins={saveData.coins}
+          crystals={saveData.crystals}
+          onRecordDrillResult={handleRecordAcademyResult}
+          onBack={() => setGameState('menu')}
+        />
+      )}
+
       {/* Milestones Plan Modal */}
       {gameState === 'milestones' && (
         <MilestonesModal onBack={() => setGameState('menu')} />
@@ -1659,6 +1878,7 @@ export default function App() {
             hudEditorReturnStateRef.current = 'settings';
             setGameState('hud_editor');
           }}
+          onTriggerTestReminder={() => fireStreakReminderAlert(true)}
           onBack={() => setGameState(settingsReturnStateRef.current)}
         />
       )}
@@ -1766,6 +1986,36 @@ export default function App() {
           onComplete={handleRewardModalComplete}
           onCancel={() => setRewardModalType(null)}
         />
+      )}
+
+      {/* Non-Blocking Local Streak & Quest Reminder Banner */}
+      {reminderToast && gameState !== 'running' && (
+        <div
+          role="status"
+          className="fixed top-3 right-3 z-50 max-w-xs rounded-2xl border border-amber-400/75 bg-slate-950/95 px-4 py-3 shadow-2xl shadow-amber-950/50 pointer-events-auto animate-quest-spring"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <div className="font-game font-black text-xs uppercase tracking-wider text-amber-300">
+                {reminderToast.title}
+              </div>
+              <p className="text-[11px] font-cyber text-slate-200 mt-0.5 leading-snug">
+                {reminderToast.body}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setReminderToast(null)}
+              className="text-[10px] font-cyber font-bold text-slate-400 hover:text-white px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700"
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      )}
+      {/* Persistent AdMob Banner Bar on Menus & Modals */}
+      {gameState !== 'running' && gameState !== 'countdown' && gameState !== 'hud_editor' && (
+        <AdMobBannerBar onRewardBonus={handleBannerAdReward} />
       )}
     </div>
   );

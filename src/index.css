@@ -432,6 +432,163 @@
   animation: flashDashVignette 260ms ease-out forwards;
 }
 
+@keyframes hudCompletePulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.75), 0 0 18px rgba(34, 211, 238, 0.5);
+    transform: scale(1);
+  }
+  45% {
+    box-shadow: 0 0 22px 4px rgba(16, 185, 129, 0.85), 0 0 36px rgba(34, 211, 238, 0.7);
+    transform: scale(1.03);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+    transform: scale(1);
+  }
+}
+
+@keyframes questSpringSlide {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.94);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(2px) scale(1.015);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes claimRippleWave {
+  0% {
+    opacity: 0.98;
+    transform: scale(0.86);
+  }
+  55% {
+    opacity: 0.72;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.48);
+  }
+}
+
+@keyframes claimHaloFlash {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.65);
+  }
+  45% {
+    opacity: 0.85;
+    transform: scale(1.12);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+
+@keyframes claimBurstSpark {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1.25) rotate(0deg);
+  }
+  60% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--bx, 24px), var(--by, -22px), 0) scale(0.12) rotate(var(--br, 140deg));
+  }
+}
+
+@keyframes questBarShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+.animate-hud-complete-pulse {
+  animation: hudCompletePulse 780ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-quest-spring {
+  animation: questSpringSlide 320ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.animate-claim-ripple {
+  animation: claimRippleWave 660ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-claim-ripple-delayed {
+  animation: claimRippleWave 760ms cubic-bezier(0.16, 1, 0.3, 1) 110ms forwards;
+}
+
+.animate-claim-halo {
+  animation: claimHaloFlash 640ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-claim-burst {
+  animation: claimBurstSpark 680ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.claim-spark-0 { --bx: -52px; --by: -30px; --br: -140deg; }
+.claim-spark-1 { --bx: 54px; --by: -32px; --br: 150deg; }
+.claim-spark-2 { --bx: -60px; --by: 10px; --br: -110deg; }
+.claim-spark-3 { --bx: 62px; --by: 12px; --br: 115deg; }
+.claim-spark-4 { --bx: -34px; --by: -48px; --br: -85deg; }
+.claim-spark-5 { --bx: 36px; --by: -46px; --br: 90deg; }
+.claim-spark-6 { --bx: -28px; --by: 42px; --br: -165deg; }
+.claim-spark-7 { --bx: 32px; --by: 42px; --br: 165deg; }
+.claim-spark-8 { --bx: 0px; --by: -54px; --br: 180deg; }
+.claim-spark-9 { --bx: 0px; --by: 48px; --br: -180deg; }
+.claim-spark-10 { --bx: -44px; --by: -8px; --br: -95deg; }
+.claim-spark-11 { --bx: 46px; --by: -8px; --br: 95deg; }
+
+.animate-quest-shimmer {
+  animation: questBarShimmer 2.1s ease-in-out infinite;
+}
+
+@keyframes hudLowBarPulseRose {
+  0%, 100% {
+    box-shadow: 0 0 8px rgba(244, 63, 94, 0.55), 0 0 16px rgba(225, 29, 72, 0.35), inset 0 0 6px rgba(251, 113, 133, 0.35);
+    border-color: rgba(251, 113, 133, 0.85);
+    filter: brightness(1);
+  }
+  50% {
+    box-shadow: 0 0 18px rgba(244, 63, 94, 1), 0 0 32px rgba(251, 113, 133, 0.82), inset 0 0 10px rgba(254, 205, 211, 0.55);
+    border-color: rgba(254, 205, 211, 1);
+    filter: brightness(1.22);
+  }
+}
+
+@keyframes hudLowBarPulseCyan {
+  0%, 100% {
+    box-shadow: 0 0 7px rgba(34, 211, 238, 0.45), 0 0 14px rgba(56, 189, 248, 0.3), inset 0 0 5px rgba(103, 232, 249, 0.3);
+    border-color: rgba(34, 211, 238, 0.8);
+    filter: brightness(1);
+  }
+  50% {
+    box-shadow: 0 0 16px rgba(34, 211, 238, 0.98), 0 0 28px rgba(56, 189, 248, 0.78), inset 0 0 9px rgba(165, 243, 252, 0.55);
+    border-color: rgba(165, 243, 252, 1);
+    filter: brightness(1.2);
+  }
+}
+
+.animate-hud-low-hp {
+  animation: hudLowBarPulseRose 0.82s ease-in-out infinite;
+}
+
+.animate-hud-low-dash {
+  animation: hudLowBarPulseCyan 0.92s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-combo-neon,
   .animate-combo-neon-15x,
@@ -458,7 +615,16 @@
   .animate-hud-slide-in,
   .animate-hud-fade-out,
   .animate-flash-crystal,
-  .animate-flash-dash {
+  .animate-flash-dash,
+  .animate-hud-complete-pulse,
+  .animate-quest-spring,
+  .animate-claim-ripple,
+  .animate-claim-ripple-delayed,
+  .animate-claim-halo,
+  .animate-claim-burst,
+  .animate-quest-shimmer,
+  .animate-hud-low-hp,
+  .animate-hud-low-dash {
     animation: none;
   }
 }

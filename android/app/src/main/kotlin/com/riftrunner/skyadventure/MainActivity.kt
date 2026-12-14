@@ -185,6 +185,11 @@ class MainActivity : AppCompatActivity() {
                     override fun onAdFailedToLoad(error: LoadAdError) {
                         isLoadingInterstitial = false
                         interstitialAd = null
+                        window.decorView.postDelayed({
+                            if (!isFinishing && !isDestroyed && interstitialAd == null) {
+                                preloadInterstitialAd()
+                            }
+                        }, 20000L)
                     }
                 }
             )
@@ -210,6 +215,11 @@ class MainActivity : AppCompatActivity() {
                     override fun onAdFailedToLoad(error: LoadAdError) {
                         isLoadingRewarded = false
                         rewardedAd = null
+                        window.decorView.postDelayed({
+                            if (!isFinishing && !isDestroyed && rewardedAd == null) {
+                                preloadRewardedAd()
+                            }
+                        }, 20000L)
                     }
                 }
             )
@@ -257,6 +267,11 @@ class MainActivity : AppCompatActivity() {
                             put("type", "native_failed")
                         }
                         dispatchAdEventToWeb(eventPayload)
+                        window.decorView.postDelayed({
+                            if (!isFinishing && !isDestroyed && currentNativeAd == null) {
+                                loadNativeAd(placement)
+                            }
+                        }, 25000L)
                     }
                 })
                 .withNativeAdOptions(NativeAdOptions.Builder().build())
@@ -334,6 +349,10 @@ class MainActivity : AppCompatActivity() {
                     return true
                 }
             }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
         }
 
         gameWebView = webView

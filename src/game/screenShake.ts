@@ -15,7 +15,8 @@ const SHAKE_MULTIPLIERS: Record<ScreenShakeIntensity, number> = {
   off: 0,
   low: 0.5,
   medium: 1.0,
-  high: 1.55,
+  high: 1.45,
+  cinematic: 1.75,
 };
 
 export class ScreenShakeUtility {

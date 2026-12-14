@@ -51,14 +51,30 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
   if (stats.crystals >= levelConfig.crystalTarget && elapsedSeconds <= levelConfig.parTime * 1.3) stars = 3;
 
   useEffect(() => {
-    // Confetti celebration burst
+    // Confetti celebration burst + high-yield celebratory screen flash
     try {
       confetti({
-        particleCount: 80,
-        spread: 70,
-        origin: { y: 0.6 },
-        colors: ['#38bdf8', '#facc15', '#a855f7', '#34d399'],
+        particleCount: 110,
+        spread: 85,
+        origin: { y: 0.58 },
+        colors: ['#38bdf8', '#facc15', '#a855f7', '#34d399', '#f43f5e'],
       });
+      window.setTimeout(() => {
+        confetti({
+          particleCount: 65,
+          angle: 60,
+          spread: 70,
+          origin: { x: 0.1, y: 0.6 },
+          colors: ['#fde047', '#22d3ee', '#f43f5e'],
+        });
+        confetti({
+          particleCount: 65,
+          angle: 120,
+          spread: 70,
+          origin: { x: 0.9, y: 0.6 },
+          colors: ['#34d399', '#e879f9', '#facc15'],
+        });
+      }, 200);
     } catch {
       // safe fallback
     }
@@ -66,7 +82,8 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
 
   return (
     <div className="absolute inset-0 z-40 bg-slate-950/88 backdrop-blur-none flex items-center justify-center p-3 sm:p-4 select-none pointer-events-auto">
-      <div className="w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-2xl border border-cyan-500/60 bg-slate-900/95 p-4 sm:p-6 shadow-2xl flex flex-col items-center text-center">
+      <div className="relative w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-2xl border border-cyan-500/60 bg-slate-900/95 p-4 sm:p-6 shadow-2xl flex flex-col items-center text-center overflow-hidden">
+        <div aria-hidden="true" className="absolute inset-0 pointer-events-none animate-claim-halo bg-gradient-to-r from-amber-400/20 via-cyan-400/20 to-emerald-400/20 z-0" />
         {/* Victory Badge */}
         <div className="w-12 h-12 rounded-full bg-gradient-to-tr from-amber-500 to-yellow-300 p-1 shadow-lg shadow-amber-500/40 flex items-center justify-center text-slate-950 mb-2">
           <Award className="w-7 h-7" />

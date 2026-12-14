@@ -46,6 +46,7 @@ interface GameCanvasProps {
   onFpsUpdate?: (fps: number) => void;
   onJitterUpdate?: (snapshot: LiveJitterSnapshot) => void;
   cycleAtmosphereToken?: number;
+  bestSplits?: number[];
 }
 
 interface JitterAccumulator {
@@ -91,7 +92,7 @@ function toJitterSnapshot(acc: JitterAccumulator): LiveJitterSnapshot {
   };
 }
 
-export const GameCanvas: React.FC<GameCanvasProps> = ({
+export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
   gameState,
   runSessionId,
   reviveToken,
@@ -115,6 +116,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   onFpsUpdate,
   onJitterUpdate,
   cycleAtmosphereToken = 0,
+  bestSplits,
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
 
@@ -183,6 +185,15 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
   const jitterAccRef = useRef<JitterAccumulator>(createEmptyJitterAcc());
 
+  // Adventure Split-Time Comparison tracking (25%, 50%, 75%, Finish)
+  const levelConfigRef = useRef(levelConfig);
+  levelConfigRef.current = levelConfig;
+  const bestSplitsRef = useRef<number[] | undefined>(bestSplits);
+  bestSplitsRef.current = bestSplits;
+  const runElapsedSecRef = useRef<number>(0);
+  const currentRunSplitsRef = useRef<number[]>([]);
+  const nextCheckpointIdxRef = useRef<number>(0);
+
   // Initialize Three.js scene once
   useEffect(() => {
     if (!mountRef.current) return;
@@ -192,6 +203,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     mountRef.current.appendChild(canvas);
 
     const world = new WorldManager(canvas, settingsRef.current.graphicsQuality);
+    world.setParticleLod(settingsRef.current.particleLod || 'auto');
     worldRef.current = world;
 
     const hero = new HeroCharacter();
@@ -267,51 +279,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     let lastNearMissId = 0;
     let lastCrystalFlashAt = 0;
     let lastDashFlashAt = 0;
+    let lastLowEnergy = false;
     let isDisposed = false;
 
     // Rolling frame-time window for >33ms adaptive particle/shadow auto-adjustment
     const perfWindowMs: number[] = [];
     let perfWindowSum = 0;
     let lastPerfAdjustAt = 0;
-
     let hasLoggedLoopError = false;
-
-    function afterDraw(cb: () => void) {
-      const gl = world.renderer.getContext() as WebGL2RenderingContext | null;
-      if (
-        !gl ||
-        typeof gl.fenceSync !== 'function' ||
-        (typeof gl.isContextLost === 'function' && gl.isContextLost())
-      ) {
-        frameId = isSoftwareGl ? window.setTimeout(cb, 80) : requestAnimationFrame(cb);
-        return;
-      }
-      try {
-        const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-        gl.flush();
-        const poll = () => {
-          if (isDisposed) return;
-          if (typeof gl.isContextLost === 'function' && gl.isContextLost()) {
-            frameId = window.setTimeout(cb, 80);
-            return;
-          }
-          try {
-            const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
-            if (state === gl.UNSIGNALED) {
-              frameId = window.setTimeout(poll, 5);
-            } else {
-              if (sync) gl.deleteSync(sync);
-              frameId = isSoftwareGl ? window.setTimeout(cb, 80) : requestAnimationFrame(cb);
-            }
-          } catch {
-            frameId = isSoftwareGl ? window.setTimeout(cb, 80) : requestAnimationFrame(cb);
-          }
-        };
-        frameId = window.setTimeout(poll, 5);
-      } catch {
-        frameId = isSoftwareGl ? window.setTimeout(cb, 80) : requestAnimationFrame(cb);
-      }
-    }
 
     const clock = new THREE.Clock();
 
@@ -387,6 +362,37 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
         const stats = liveStatsRef.current;
 
+        // Track Adventure Split-Times at 25%, 50%, 75% floating island checkpoints
+        runElapsedSecRef.current += dt;
+        const activeCfg = levelConfigRef.current;
+        const isAdventureTrack =
+          activeCfg.id > 0 &&
+          activeCfg.id !== BOSS_RUSH_LEVEL_ID &&
+          activeCfg.trackLength > 0 &&
+          activeCfg.trackLength < 50000;
+
+        if (isAdventureTrack && nextCheckpointIdxRef.current < 3) {
+          const frac = (nextCheckpointIdxRef.current + 1) * 0.25;
+          if (stats.distance >= activeCfg.trackLength * frac) {
+            const cpIdx = nextCheckpointIdxRef.current;
+            const elapsed = Number(runElapsedSecRef.current.toFixed(2));
+            currentRunSplitsRef.current[cpIdx] = elapsed;
+            const prevBest = bestSplitsRef.current?.[cpIdx];
+            const hasBest = typeof prevBest === 'number' && Number.isFinite(prevBest) && prevBest < 900;
+            const deltaSec = hasBest ? Number((elapsed - prevBest).toFixed(2)) : null;
+            const labels = ['CP1 · 25%', 'CP2 · 50%', 'CP3 · 75%'];
+            stats.lastSplitTime = {
+              checkpointIndex: cpIdx + 1,
+              checkpointLabel: labels[cpIdx] || `CP${cpIdx + 1}`,
+              elapsedSec: elapsed,
+              deltaSec,
+              isPersonalBest: !hasBest || elapsed <= prevBest,
+              id: Math.round(now) + cpIdx,
+            };
+            nextCheckpointIdxRef.current += 1;
+          }
+        }
+
         const { died, reachedGoal, bossDefeated } = physics.update(
           dt,
           inputRef.current,
@@ -411,7 +417,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         const currentMilestoneId = stats.lastComboMilestone?.id || 0;
         const currentNearMissId = stats.lastNearMiss?.id || 0;
 
-        // Push immediate HUD update on important collectible/stat/milestone/boss change, or ~30Hz
+        const isLowEnergyNow = stats.currentEnergy / Math.max(1, stats.maxEnergy) < 0.25;
+
+        // Push immediate HUD update on important collectible/stat/milestone/boss/low-energy threshold change, or ~12Hz for smooth telemetry without React churn
         const importantChanged =
           stats.coins !== lastCoins ||
           stats.crystals !== lastCrystals ||
@@ -420,6 +428,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           stats.slidesCount !== lastSlides ||
           stats.scoreMultiplierValue !== lastMultVal ||
           stats.hasShield !== lastShield ||
+          isLowEnergyNow !== lastLowEnergy ||
           atmoInfo.label !== lastAtmosphere ||
           (stats.tutorialStep || -1) !== lastTutorialStep ||
           currentBossesDefeated !== lastBossesDefeated ||
@@ -428,7 +437,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           (stats.crystalFlashAt || 0) !== lastCrystalFlashAt ||
           (stats.dashFlashAt || 0) !== lastDashFlashAt;
 
-        if (importantChanged || now - hudSyncTimer >= 33) {
+        if (importantChanged || now - hudSyncTimer >= 85) {
           lastCoins = stats.coins;
           lastCrystals = stats.crystals;
           lastHp = stats.currentHealth;
@@ -436,6 +445,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           lastSlides = stats.slidesCount;
           lastMultVal = stats.scoreMultiplierValue;
           lastShield = stats.hasShield;
+          lastLowEnergy = isLowEnergyNow;
           lastAtmosphere = atmoInfo.label;
           lastTutorialStep = stats.tutorialStep || -1;
           lastBossesDefeated = currentBossesDefeated;
@@ -468,6 +478,26 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           onBossDefeatedRef.current({ ...stats });
         } else if (reachedGoal) {
           runEndedRef.current = true;
+          if (isAdventureTrack) {
+            const finishSec = Number(runElapsedSecRef.current.toFixed(2));
+            const finalSplits = [
+              currentRunSplitsRef.current[0] ?? Number((finishSec * 0.25).toFixed(2)),
+              currentRunSplitsRef.current[1] ?? Number((finishSec * 0.5).toFixed(2)),
+              currentRunSplitsRef.current[2] ?? Number((finishSec * 0.75).toFixed(2)),
+              finishSec,
+            ];
+            const prevFinish = bestSplitsRef.current?.[3];
+            const hasPrev = typeof prevFinish === 'number' && Number.isFinite(prevFinish) && prevFinish < 900;
+            stats.checkpointSplits = finalSplits;
+            stats.lastSplitTime = {
+              checkpointIndex: 4,
+              checkpointLabel: 'Portal Finish',
+              elapsedSec: finishSec,
+              deltaSec: hasPrev ? Number((finishSec - prevFinish).toFixed(2)) : null,
+              isPersonalBest: !hasPrev || finishSec <= prevFinish,
+              id: Math.round(now) + 4,
+            };
+          }
           jitterAccRef.current.lastRunFrameNow = 0;
           if (onJitterUpdateRef.current) {
             onJitterUpdateRef.current(toJitterSnapshot(jitterAccRef.current));
@@ -524,8 +554,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           ? THREE.MathUtils.clamp(settingsRef.current.cameraFOV, 50, 90)
           : 65;
         const targetFOV = stats.isDashing || stats.feverTimer > 0 ? 82 : safeFov;
-        world.camera.fov = THREE.MathUtils.damp(world.camera.fov, targetFOV, 12, dt);
-        world.camera.updateProjectionMatrix();
+        const nextFov = THREE.MathUtils.damp(world.camera.fov, targetFOV, 12, dt);
+        if (Math.abs(nextFov - world.camera.fov) > 0.015) {
+          world.camera.fov = nextFov;
+          world.camera.updateProjectionMatrix();
+        }
 
         world.camera.lookAt(heroPos.x, heroPos.y + 1.5, heroPos.z + 5.0);
         world.camera.rotation.z += cameraSwayRollRef.current + shakeOffset.roll;
@@ -563,11 +596,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       }
 
       if (!isDisposed) {
-        if (isSoftwareGl) {
-          afterDraw(tick);
-        } else {
-          frameId = requestAnimationFrame(tick);
-        }
+        frameId = requestAnimationFrame(tick);
       }
     };
 
@@ -596,6 +625,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     runEndedRef.current = false;
     prevHeroXRef.current = 0;
     cameraSwayRollRef.current = 0;
+    runElapsedSecRef.current = 0;
+    currentRunSplitsRef.current = [];
+    nextCheckpointIdxRef.current = 0;
     liveStatsRef.current = { ...initialStats };
     jitterAccRef.current = createEmptyJitterAcc();
     if (onJitterUpdateRef.current) {
@@ -658,12 +690,18 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     }
   }, [selectedAuraColor]);
 
-  // Update graphic quality & screen shake intensity
+  // Update graphic quality, particle LOD & screen shake intensity
   useEffect(() => {
     if (worldRef.current) {
       worldRef.current.setQuality(settings.graphicsQuality);
     }
   }, [settings.graphicsQuality]);
+
+  useEffect(() => {
+    if (worldRef.current) {
+      worldRef.current.setParticleLod(settings.particleLod || 'auto');
+    }
+  }, [settings.particleLod]);
 
   useEffect(() => {
     if (physicsRef.current) {
@@ -685,4 +723,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       className="absolute inset-0 w-full h-full overflow-hidden select-none bg-slate-950 pointer-events-none"
     />
   );
-};
+});
+
+GameCanvas.displayName = 'GameCanvas';
