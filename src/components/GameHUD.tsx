@@ -690,13 +690,62 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
               )}
             </div>
 
-            {/* Mini Progress Bar Line below telemetry */}
-            {!isEndless && (
-              <div className="w-full h-1.5 bg-slate-900/90 rounded-full overflow-hidden border border-slate-700/70 shadow">
-                <div
-                  style={{ width: `${progressPercent}%` }}
-                  className="h-full bg-gradient-to-r from-cyan-500 via-sky-400 to-emerald-400 transition-all duration-200 rounded-full"
-                />
+            {/* Sky Track Minimap Indicator (Runner Position, Checkpoints & Boss/Portal Flag) */}
+            {!isEndless ? (
+              <div
+                aria-label={`Track minimap: ${Math.round(progressPercent)}% complete`}
+                className="w-full min-w-[140px] sm:min-w-[190px] bg-slate-950/90 border border-slate-700/80 rounded-lg px-2 py-1 shadow"
+              >
+                <div className="relative h-2 bg-slate-900 rounded-full border border-slate-800 overflow-visible flex items-center">
+                  <div
+                    style={{ width: `${progressPercent}%` }}
+                    className="h-full bg-gradient-to-r from-cyan-500 via-sky-400 to-emerald-400 transition-all duration-200 rounded-full"
+                  />
+                  {/* Checkpoint Pins (25%, 50%, 75%) */}
+                  {[25, 50, 75].map((cp) => (
+                    <span
+                      key={cp}
+                      style={{ left: `${cp}%` }}
+                      className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full border ${
+                        progressPercent >= cp
+                          ? 'bg-emerald-300 border-emerald-100 shadow-[0_0_6px_rgba(52,211,153,0.9)]'
+                          : 'bg-slate-700 border-slate-500'
+                      }`}
+                    />
+                  ))}
+                  {/* Destination Boss / Portal Pin (100%) */}
+                  <span
+                    className={`absolute right-0 top-1/2 translate-x-1/3 -translate-y-1/2 w-2.5 h-2.5 rounded-full border ${
+                      isBossRush || levelConfig.theme === 'guardian_arena' || Boolean(bossState?.active)
+                        ? 'bg-rose-500 border-rose-200 shadow-[0_0_8px_rgba(244,63,94,0.95)]'
+                        : 'bg-amber-400 border-amber-100 shadow-[0_0_8px_rgba(250,204,21,0.95)]'
+                    }`}
+                  />
+                  {/* Live Player Runner Indicator Dot */}
+                  <span
+                    style={{ left: `${Math.min(98, Math.max(2, progressPercent))}%` }}
+                    className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-cyan-300 border-2 border-white shadow-[0_0_10px_rgba(34,211,238,1)] transition-all duration-200"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div
+                aria-label={`Endless tier minimap: ${Math.round(((playerStats.distance % 500) / 500) * 100)}% to next tier`}
+                className="w-full min-w-[140px] sm:min-w-[190px] bg-slate-950/90 border border-purple-700/60 rounded-lg px-2 py-1 shadow"
+              >
+                <div className="relative h-2 bg-slate-900 rounded-full border border-slate-800 overflow-visible flex items-center">
+                  <div
+                    style={{ width: `${Math.min(100, ((playerStats.distance % 500) / 500) * 100)}%` }}
+                    className="h-full bg-gradient-to-r from-purple-500 via-fuchsia-400 to-cyan-400 transition-all duration-200 rounded-full"
+                  />
+                  <span
+                    style={{
+                      left: `${Math.min(98, Math.max(2, ((playerStats.distance % 500) / 500) * 100))}%`,
+                    }}
+                    className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-fuchsia-300 border-2 border-white shadow-[0_0_10px_rgba(217,70,239,0.95)] transition-all duration-200"
+                  />
+                  <span className="absolute right-0 top-1/2 translate-x-1/3 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-amber-400 border border-amber-100 shadow-[0_0_8px_rgba(250,204,21,0.95)]" />
+                </div>
               </div>
             )}
           </div>
