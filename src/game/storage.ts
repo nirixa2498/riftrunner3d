@@ -82,9 +82,9 @@ export const DEFAULT_AUDIO_EQUALIZER: AudioEqualizerSettings = {
 export const DEFAULT_CUSTOM_HUD_LAYOUT: CustomHudLayout = {
   enabled: false,
   opacity: 0.95,
-  jump: { xPct: 90, yPct: 68, scale: 1.0 },
-  dash: { xPct: 90, yPct: 84, scale: 1.05 },
-  slash: { xPct: 79, yPct: 84, scale: 1.0 },
+  jump: { xPct: 90, yPct: 68, scale: 1.0, opacity: 0.95 },
+  dash: { xPct: 90, yPct: 84, scale: 1.05, opacity: 0.95 },
+  slash: { xPct: 79, yPct: 84, scale: 1.0, opacity: 0.95 },
 };
 
 export const DEFAULT_REMINDER_SETTINGS: NotificationReminderSettings = {
@@ -540,6 +540,10 @@ export function loadSettings(): UserSettings {
         ? (parsed.customHudLayout as Partial<CustomHudLayout>)
         : {};
 
+    const hudFallbackOpacity =
+      Math.round(finiteNum(rawHud.opacity, DEFAULT_CUSTOM_HUD_LAYOUT.opacity, 0.35, 1.0) * 100) /
+      100;
+
     const sanitizeBtnTransform = (
       rawBtn: unknown,
       fallback: TouchButtonTransform
@@ -552,12 +556,14 @@ export function loadSettings(): UserSettings {
         xPct: Math.round(finiteNum(obj.xPct, fallback.xPct, 8, 92) * 10) / 10,
         yPct: Math.round(finiteNum(obj.yPct, fallback.yPct, 18, 92) * 10) / 10,
         scale: Math.round(finiteNum(obj.scale, fallback.scale, 0.75, 1.45) * 100) / 100,
+        opacity:
+          Math.round(finiteNum(obj.opacity, hudFallbackOpacity, 0.35, 1.0) * 100) / 100,
       };
     };
 
     const customHudLayout: CustomHudLayout = {
       enabled: Boolean(rawHud.enabled),
-      opacity: Math.round(finiteNum(rawHud.opacity, DEFAULT_CUSTOM_HUD_LAYOUT.opacity, 0.5, 1.0) * 100) / 100,
+      opacity: hudFallbackOpacity,
       jump: sanitizeBtnTransform(rawHud.jump, DEFAULT_CUSTOM_HUD_LAYOUT.jump),
       dash: sanitizeBtnTransform(rawHud.dash, DEFAULT_CUSTOM_HUD_LAYOUT.dash),
       slash: sanitizeBtnTransform(rawHud.slash, DEFAULT_CUSTOM_HUD_LAYOUT.slash),

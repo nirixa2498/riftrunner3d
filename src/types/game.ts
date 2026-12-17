@@ -55,11 +55,12 @@ export interface TouchButtonTransform {
   xPct: number; // 8 to 92 (% of viewport width)
   yPct: number; // 18 to 92 (% of viewport height)
   scale: number; // 0.75 to 1.45
+  opacity?: number; // 0.35 to 1.0
 }
 
 export interface CustomHudLayout {
   enabled: boolean;
-  opacity: number; // 0.5 to 1.0
+  opacity: number; // 0.35 to 1.0 (default fallback opacity)
   jump: TouchButtonTransform;
   dash: TouchButtonTransform;
   slash: TouchButtonTransform;

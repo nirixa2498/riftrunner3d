@@ -505,7 +505,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
             style={{
               left: `${customHudLayout.slash.xPct}%`,
               top: `${customHudLayout.slash.yPct}%`,
-              opacity: customHudLayout.opacity,
+              opacity: customHudLayout.slash.opacity ?? customHudLayout.opacity,
               transform: `translate(-50%, -50%) scale(${customHudLayout.slash.scale})`,
             }}
             className="fixed z-30 pointer-events-auto"
@@ -517,7 +517,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
             style={{
               left: `${customHudLayout.jump.xPct}%`,
               top: `${customHudLayout.jump.yPct}%`,
-              opacity: customHudLayout.opacity,
+              opacity: customHudLayout.jump.opacity ?? customHudLayout.opacity,
               transform: `translate(-50%, -50%) scale(${customHudLayout.jump.scale})`,
             }}
             className="fixed z-30 pointer-events-auto"
@@ -530,8 +530,8 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
               left: `${customHudLayout.dash.xPct}%`,
               top: `${customHudLayout.dash.yPct}%`,
               opacity: hasEnergyForDash
-                ? customHudLayout.opacity
-                : Math.min(0.65, customHudLayout.opacity),
+                ? customHudLayout.dash.opacity ?? customHudLayout.opacity
+                : Math.min(0.65, customHudLayout.dash.opacity ?? customHudLayout.opacity),
               transform: `translate(-50%, -50%) scale(${customHudLayout.dash.scale})`,
             }}
             className="fixed z-30 pointer-events-auto"
