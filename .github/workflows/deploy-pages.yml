@@ -80,14 +80,12 @@ jobs:
           rm -f "$BODY_FILE"
 
       - name: Upload Pages Artifact
-        if: steps.check_pages.outputs.enabled == 'true'
         uses: actions/upload-pages-artifact@v3
         with:
           path: "./dist"
 
   deploy:
     needs: build
-    if: needs.build.outputs.pages_enabled == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
