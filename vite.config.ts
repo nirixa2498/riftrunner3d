@@ -9,6 +9,9 @@ const rootDir = path.dirname(fileURLToPath(import.meta.url));
 export default defineConfig(() => {
   return {
     base: './',
+    build: {
+      chunkSizeWarningLimit: 3500,
+    },
     plugins: [react(), tailwindcss()],
     resolve: {
       dedupe: ['react', 'react-dom'],

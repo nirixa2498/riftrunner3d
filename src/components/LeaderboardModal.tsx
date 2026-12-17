@@ -17,20 +17,29 @@ import {
   Trophy,
   User,
   Swords,
+  Clock,
+  Coins,
+  Gift,
 } from 'lucide-react';
 import { LeaderboardEntry } from '../types/game';
 import {
+  DAILY_LEADERBOARD_REWARD_TIERS,
+  DailyLeaderboardPayoutRecord,
+  getLocalDateKey,
   getModeRecordsSummary,
   getRankedLeaderboard,
   LeaderboardMetric,
   LeaderboardModeFilter,
+  LeaderboardPeriod,
 } from '../game/leaderboard';
+import { getTimeUntilNextDailyReset } from '../game/dailyChallenges';
 import { GameSaveData } from '../game/storage';
 
 interface LeaderboardModalProps {
   entries: LeaderboardEntry[];
   saveData: GameSaveData;
   playerName: string;
+  latestDailyPayout?: DailyLeaderboardPayoutRecord | null;
   onUpdatePlayerName: (name: string) => void;
   onClearLeaderboard: () => void;
   onBack: () => void;
@@ -40,14 +49,25 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   entries,
   saveData,
   playerName,
+  latestDailyPayout,
   onUpdatePlayerName,
   onClearLeaderboard,
   onBack,
 }) => {
+  const [period, setPeriod] = useState<LeaderboardPeriod>('daily');
   const [modeFilter, setModeFilter] = useState<LeaderboardModeFilter>('all');
   const [metric, setMetric] = useState<LeaderboardMetric>('score');
   const [nameInput, setNameInput] = useState<string>(playerName);
   const [confirmClear, setConfirmClear] = useState<boolean>(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  React.useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const todayKey = useMemo(() => getLocalDateKey(new Date(nowMs)), [nowMs]);
+  const resetCountdown = useMemo(() => getTimeUntilNextDailyReset(new Date(nowMs)), [nowMs]);
 
   const summary = useMemo(
     () => getModeRecordsSummary(entries, saveData),
@@ -55,8 +75,8 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   );
 
   const rankedList = useMemo(
-    () => getRankedLeaderboard(entries, modeFilter, metric, 15),
-    [entries, modeFilter, metric]
+    () => getRankedLeaderboard(entries, modeFilter, metric, 15, period, todayKey),
+    [entries, modeFilter, metric, period, todayKey]
   );
 
   const handleSaveName = (e: React.FormEvent) => {
@@ -175,6 +195,80 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
           </div>
         )}
 
+        {/* Daily Resetting Leaderboard vs All-Time Period Switcher + Payout Banner */}
+        <div className="rounded-2xl border border-amber-500/40 bg-gradient-to-br from-slate-900/95 via-slate-900/90 to-amber-950/35 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-1.5 bg-slate-950 border border-slate-800 rounded-xl p-1">
+              <button
+                type="button"
+                onClick={() => setPeriod('daily')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-game font-black uppercase tracking-wider transition whitespace-nowrap ${
+                  period === 'daily'
+                    ? 'bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 shadow-md shadow-amber-500/30'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                Today&apos;s Ranks (Daily Reset)
+              </button>
+              <button
+                type="button"
+                onClick={() => setPeriod('all_time')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-game font-black uppercase tracking-wider transition whitespace-nowrap ${
+                  period === 'all_time'
+                    ? 'bg-cyan-400 text-slate-950 shadow-md shadow-cyan-500/30'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                All-Time Legends
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-cyber text-amber-300 tabular-nums whitespace-nowrap">
+              <Clock className="w-3.5 h-3.5 shrink-0" />
+              <span>Resets in {resetCountdown.formattedHms}</span>
+            </div>
+          </div>
+
+          {latestDailyPayout && (
+            <div className="rounded-xl border border-emerald-400/60 bg-emerald-950/45 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-cyber">
+              <div className="flex items-center gap-2 text-emerald-200 font-bold">
+                <Gift className="w-4 h-4 text-amber-300 shrink-0" />
+                <span>
+                  Daily Reset Payout ({latestDailyPayout.dateKey}) · Rank #{latestDailyPayout.rank}
+                </span>
+              </div>
+              <div className="flex items-center gap-3 tabular-nums font-bold">
+                <span className="inline-flex items-center gap-1 text-amber-300">
+                  <Coins className="w-3.5 h-3.5" />+{latestDailyPayout.rewardCoins}
+                </span>
+                <span className="inline-flex items-center gap-1 text-cyan-300">
+                  <Gem className="w-3.5 h-3.5" />+{latestDailyPayout.rewardCrystals}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {period === 'daily' && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {DAILY_LEADERBOARD_REWARD_TIERS.map((tier) => (
+                <div
+                  key={tier.label}
+                  className="rounded-xl border border-slate-800 bg-slate-950/85 px-2.5 py-2 flex flex-col gap-0.5"
+                >
+                  <span className="text-[10px] font-game font-bold uppercase text-amber-300">
+                    {tier.label}
+                  </span>
+                  <div className="flex items-center gap-2 text-[11px] font-cyber font-bold tabular-nums">
+                    <span className="text-amber-200">+{tier.rewardCoins}c</span>
+                    <span className="text-slate-600">·</span>
+                    <span className="text-cyan-300">+{tier.rewardCrystals}g</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
         {/* Filter & Metric Controls */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5 bg-slate-900 border border-slate-800 rounded-xl p-1">
@@ -210,7 +304,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
               }`}
             >
               <Trophy className="w-3.5 h-3.5" />
-              All-Time High Scores
+              {period === 'daily' ? "Today's Top Scores" : 'All-Time High Scores'}
             </button>
             <button
               onClick={() => setMetric('distance')}
@@ -228,8 +322,10 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
 
         {/* Ranked Entries */}
         {rankedList.length === 0 ? (
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-8 text-center text-sm font-cyber text-slate-400">
-            Complete a run in Adventure or Endless mode to claim your spot on the leaderboard.
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-8 text-center text-sm font-cyber text-slate-300">
+            {period === 'daily'
+              ? `No runs recorded today (${todayKey}) yet. Complete a run now to claim Top 10 daily payout rewards!`
+              : 'Complete a run in Adventure or Endless mode to claim your spot on the leaderboard.'}
           </div>
         ) : (
           <div className="space-y-2.5">
@@ -281,6 +377,11 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                             ? 'Boss Rush'
                             : entry.levelName}
                         </span>
+                        {entry.difficulty && (
+                          <span className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[9px] font-cyber uppercase text-amber-300 whitespace-nowrap">
+                            {entry.difficulty}
+                          </span>
+                        )}
                       </div>
                       <div className="text-[11px] font-cyber text-slate-400 tabular-nums flex items-center gap-2.5">
                         <span>{entry.recordedAt.slice(0, 10)}</span>
@@ -365,6 +466,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
             )}
           </div>
         )}
+        <div className="h-14 shrink-0" aria-hidden="true" />
       </div>
     </div>
   );

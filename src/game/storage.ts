@@ -8,6 +8,7 @@ import {
   AudioEqualizerSettings,
   CustomHudLayout,
   DailyChallengesState,
+  DifficultyMode,
   LevelProgress,
   NotificationReminderSettings,
   ParticleLodLevel,
@@ -60,6 +61,7 @@ export interface GameSaveData {
   adsWatched: number;
   lastFreeSpinDateKey: string;
   bonusSpinsAvailable: number;
+  multiplierTokens?: number;
   recentPerformance?: RunPerformanceSample[];
   jitterHistory?: RunJitterRecord[];
   tutorialCompleted?: boolean;
@@ -93,16 +95,20 @@ export const DEFAULT_REMINDER_SETTINGS: NotificationReminderSettings = {
 };
 
 const DEFAULT_SETTINGS: UserSettings = {
+  difficulty: 'medium',
   graphicsQuality: 'high',
   particleLod: 'auto',
   bgmVolume: 0.45,
   sfxVolume: 0.8,
   isMuted: false,
+  coinSfxEnabled: true,
+  jumpSfxEnabled: true,
   spatial8dAudio: true,
   vibrationEnabled: true,
   hapticIntensity: 'medium',
   screenShakeIntensity: 'medium',
   joystickSensitivity: 1.0,
+  invertTouchControls: false,
   cameraFOV: 65,
   showFPS: true,
   hudButtonsPosition: 'right',
@@ -149,6 +155,7 @@ function createDefaultSaveData(): GameSaveData {
     adsWatched: 0,
     lastFreeSpinDateKey: '',
     bonusSpinsAvailable: 0,
+    multiplierTokens: 1,
     recentPerformance: [],
     jitterHistory: [],
     tutorialCompleted: false,
@@ -215,13 +222,11 @@ function finiteNum(value: unknown, fallback: number, min: number, max: number): 
     : fallback;
 }
 
-export function loadGameSave(): GameSaveData {
+export function normalizeGameSaveData(parsedInput: unknown): GameSaveData {
   const defaults = createDefaultSaveData();
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return defaults;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return defaults;
+  if (!parsedInput || typeof parsedInput !== 'object') return defaults;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const parsed = parsedInput as any;
 
     const rawProgress = Array.isArray(parsed.levelProgress) ? parsed.levelProgress : [];
     const progressById = new Map<number, LevelProgress>();
@@ -347,6 +352,7 @@ export function loadGameSave(): GameSaveData {
       adsWatched: Math.round(finiteNum(parsed.adsWatched, 0, 0, 10_000_000)),
       lastFreeSpinDateKey: typeof parsed.lastFreeSpinDateKey === 'string' ? parsed.lastFreeSpinDateKey : '',
       bonusSpinsAvailable: Math.round(finiteNum(parsed.bonusSpinsAvailable, 0, 0, 9999)),
+      multiplierTokens: Math.round(finiteNum(parsed.multiplierTokens, defaults.multiplierTokens ?? 1, 0, 999)),
       recentPerformance: Array.isArray(parsed.recentPerformance) ? parsed.recentPerformance.slice(-3) : [],
       jitterHistory: Array.isArray(parsed.jitterHistory) ? parsed.jitterHistory.slice(0, 12) : [],
       tutorialCompleted: Boolean(parsed.tutorialCompleted),
@@ -389,6 +395,14 @@ export function loadGameSave(): GameSaveData {
       },
     };
     return merged;
+}
+
+export function loadGameSave(): GameSaveData {
+  const defaults = createDefaultSaveData();
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return defaults;
+    return normalizeGameSaveData(JSON.parse(raw));
   } catch (err) {
     console.warn('Failed to parse save data, falling back to default:', err);
     return defaults;
@@ -434,6 +448,14 @@ export function loadSettings(): UserSettings {
     if (!raw) return DEFAULT_SETTINGS;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return DEFAULT_SETTINGS;
+
+    const difficulty: DifficultyMode =
+      parsed.difficulty === 'easy' ||
+      parsed.difficulty === 'medium' ||
+      parsed.difficulty === 'hard' ||
+      parsed.difficulty === 'extreme'
+        ? parsed.difficulty
+        : DEFAULT_SETTINGS.difficulty!;
 
     const quality =
       parsed.graphicsQuality === 'low' ||
@@ -558,11 +580,20 @@ export function loadSettings(): UserSettings {
     };
 
     return {
+      difficulty,
       graphicsQuality: quality,
       particleLod,
       bgmVolume: finiteNum(parsed.bgmVolume, DEFAULT_SETTINGS.bgmVolume, 0, 1),
       sfxVolume: finiteNum(parsed.sfxVolume, DEFAULT_SETTINGS.sfxVolume, 0, 1),
       isMuted: typeof parsed.isMuted === 'boolean' ? parsed.isMuted : DEFAULT_SETTINGS.isMuted,
+      coinSfxEnabled:
+        typeof parsed.coinSfxEnabled === 'boolean'
+          ? parsed.coinSfxEnabled
+          : DEFAULT_SETTINGS.coinSfxEnabled,
+      jumpSfxEnabled:
+        typeof parsed.jumpSfxEnabled === 'boolean'
+          ? parsed.jumpSfxEnabled
+          : DEFAULT_SETTINGS.jumpSfxEnabled,
       spatial8dAudio:
         typeof parsed.spatial8dAudio === 'boolean'
           ? parsed.spatial8dAudio
@@ -574,6 +605,10 @@ export function loadSettings(): UserSettings {
       hapticIntensity,
       screenShakeIntensity,
       joystickSensitivity: finiteNum(parsed.joystickSensitivity, DEFAULT_SETTINGS.joystickSensitivity, 0.6, 1.8),
+      invertTouchControls:
+        typeof parsed.invertTouchControls === 'boolean'
+          ? parsed.invertTouchControls
+          : DEFAULT_SETTINGS.invertTouchControls,
       cameraFOV: finiteNum(parsed.cameraFOV, DEFAULT_SETTINGS.cameraFOV, 50, 90),
       showFPS: typeof parsed.showFPS === 'boolean' ? parsed.showFPS : DEFAULT_SETTINGS.showFPS,
       hudButtonsPosition,

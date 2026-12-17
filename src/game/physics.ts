@@ -10,6 +10,7 @@ import { WorldManager } from './world';
 import { soundManager } from './audio';
 import { vibrationManager } from './vibration';
 import { ScreenShakeUtility } from './screenShake';
+import { getDifficultyTuning } from './levels';
 
 export interface InputState {
   moveX: number; // -1 (left) to 1 (right) continuous joystick / held key
@@ -182,12 +183,14 @@ export class PhysicsEngine {
       soundManager.playComboEscalation(stats.comboMultiplier);
     }
 
-    // Explosive Combo Milestone Detection (10x / 25x / 50x)
-    let crossedMilestone: 10 | 25 | 50 | null = null;
+    // Explosive Combo Milestone Detection (10x / 15x / 25x / 50x)
+    let crossedMilestone: 10 | 15 | 25 | 50 | null = null;
     if (prevCount < 50 && stats.comboCount >= 50) {
       crossedMilestone = 50;
     } else if (prevCount < 25 && stats.comboCount >= 25) {
       crossedMilestone = 25;
+    } else if (prevCount < 15 && stats.comboCount >= 15) {
+      crossedMilestone = 15;
     } else if (prevCount < 10 && stats.comboCount >= 10) {
       crossedMilestone = 10;
     }
@@ -236,9 +239,18 @@ export class PhysicsEngine {
     stats.coins += 25;
 
     if (isBossRush) {
-      stats.currentHealth = Math.min(stats.maxHealth, stats.currentHealth + 25);
-      stats.currentEnergy = Math.min(stats.maxEnergy, stats.currentEnergy + 50);
-      this.registerCombo(stats, 5, world, heroPos);
+      // Escalating elite rewards for Endless Boss Rush survival
+      const bountyCoins = Math.round(50 + (defeatedBossNum - 1) * 35);
+      const bountyCrystals = Math.round(25 + (defeatedBossNum - 1) * 15);
+      const bountyScore = Math.round(3000 * (1 + (defeatedBossNum - 1) * 0.45) * activeScoreBoost);
+      stats.score += bountyScore;
+      stats.coins += bountyCoins;
+      stats.crystals += bountyCrystals;
+      stats.currentHealth = Math.min(stats.maxHealth, stats.currentHealth + 35);
+      stats.currentEnergy = Math.min(stats.maxEnergy, stats.currentEnergy + 60);
+      stats.feverTimer = stats.feverMaxTime; // Trigger instant 3x Sky Fever score frenzy!
+      this.registerCombo(stats, 6, world, heroPos);
+      world.spawnBossDefeatBountyBurst(heroPos, defeatedBossNum);
       world.spawnNextBossRushGuardian(heroPos.z, defeatedBossNum + 1);
       return false;
     }
@@ -455,8 +467,12 @@ export class PhysicsEngine {
     const permanentStreakMult = Math.max(1.0, stats.streakScoreMultiplier || 1.0);
     const activeOrbMult =
       stats.scoreMultiplierTimer > 0 ? Math.max(2, stats.scoreMultiplierValue || 2) : 1;
+    const overdriveScoreBoost = stats.overdriveMode ? 1.35 : 1.0;
     const activeScoreBoost =
-      activeOrbMult * (stats.feverTimer > 0 ? 2 : 1) * permanentStreakMult;
+      activeOrbMult *
+      (stats.feverTimer > 0 ? 2 : 1) *
+      permanentStreakMult *
+      overdriveScoreBoost;
 
     if (wantsAttack && !stats.isAttacking) {
       stats.isAttacking = true;
@@ -472,24 +488,62 @@ export class PhysicsEngine {
           obs.isActive &&
           obs.type !== 'speed_pad' &&
           obs.type !== 'jump_pad' &&
-          obs.mesh.position.distanceTo(pos) < 4.1
+          obs.type !== 'surge_ring' &&
+          obs.mesh.position.distanceTo(pos) < 4.3
         ) {
           obs.isActive = false;
           obs.clearedCounted = true;
           obs.mesh.visible = false;
-          world.spawnPickupBurst(obs.mesh.position, 0x38bdf8);
-          this.screenShakeUtil.triggerImpact(0.26, 0.2);
+          const isEliteHazard =
+            obs.type === 'sweeper_drone' ||
+            obs.type === 'pulse_barrier' ||
+            obs.type === 'shock_ring' ||
+            obs.type === 'plasma_mine' ||
+            obs.type === 'crusher_piston';
+          if (isEliteHazard) {
+            world.spawnRiftDashShockwave(obs.mesh.position, true);
+          } else {
+            world.spawnPickupBurst(obs.mesh.position, 0x38bdf8);
+          }
+          this.screenShakeUtil.triggerImpact(0.28, 0.2);
           soundManager.playHit();
           vibrationManager.vibrateCollision();
           stats.obstaclesCleared += 1;
-          this.registerCombo(stats, 2, world, pos);
-          stats.score += Math.round(75 * stats.comboMultiplier * activeScoreBoost);
+          this.registerCombo(stats, isEliteHazard ? 3 : 2, world, pos);
+          const baseSlashPoints =
+            obs.type === 'shock_ring'
+              ? 165
+              : obs.type === 'sweeper_drone' || obs.type === 'plasma_mine'
+              ? 135
+              : 75;
+          stats.score += Math.round(baseSlashPoints * stats.comboMultiplier * activeScoreBoost);
         }
       }
 
-      // Check Boss melee hit & launch homing Rift Blade Wave projectile during boss battles
+      // Check Boss melee hit, Sword Counter-Parry on incoming Counter-Orbs & launch homing Rift Blade Wave
       if (world.boss && world.boss.state.active) {
         world.launchBladeWave(pos, world.boss.coreColorHex, swordDamageMultiplier);
+
+        for (const orb of world.boss.counterOrbs) {
+          if (orb.active && !orb.reflected) {
+            const dz = orb.pos.z - pos.z;
+            const dx = Math.abs(orb.pos.x - pos.x);
+            if (dz >= -1.8 && dz <= 6.2 && dx <= 3.1) {
+              orb.reflected = true;
+              orb.speed = 84;
+              (orb.coreMesh.material as THREE.MeshBasicMaterial).color.setHex(0x34d399);
+              (orb.ringMesh.material as THREE.MeshBasicMaterial).color.setHex(0xfde047);
+              orb.mesh.scale.setScalar(1.35);
+              soundManager.playSwordParry();
+              vibrationManager.vibrateBossHit();
+              world.spawnRiftDashShockwave(orb.pos, true);
+              this.screenShakeUtil.triggerBossHit();
+              stats.obstaclesCleared += 1;
+              this.registerCombo(stats, 4, world, orb.pos);
+              stats.score += Math.round(250 * stats.comboMultiplier * activeScoreBoost);
+            }
+          }
+        }
 
         const bossDist = world.boss.group.position.distanceTo(pos);
         if (bossDist < 8.5) {
@@ -552,6 +606,72 @@ export class PhysicsEngine {
         wave.active = false;
         wave.mesh.visible = false;
       }
+    }
+
+    // 6c. Update Boss Counter-Orb Projectiles (Incoming Parry Targets & Reflected Counter-Strikes)
+    if (world.boss && world.boss.state.active) {
+      let incomingCount = 0;
+      for (const orb of world.boss.counterOrbs) {
+        if (!orb.active) continue;
+        orb.ringMesh.rotation.z += dt * 7.5;
+        orb.ringMesh.rotation.x += dt * 4.2;
+
+        if (orb.reflected) {
+          orb.pos.z += orb.speed * dt;
+          orb.pos.x = THREE.MathUtils.damp(orb.pos.x, world.boss.group.position.x, 12, dt);
+          orb.pos.y = THREE.MathUtils.damp(orb.pos.y, world.boss.group.position.y - 0.3, 12, dt);
+          orb.mesh.position.copy(orb.pos);
+
+          const hitDist = Math.hypot(
+            orb.pos.x - world.boss.group.position.x,
+            orb.pos.z - world.boss.group.position.z
+          );
+          if (hitDist < 3.9 || orb.pos.z >= world.boss.group.position.z + 1.5) {
+            orb.active = false;
+            orb.mesh.visible = false;
+            const counterDmg = Math.round(98 * swordDamageMultiplier);
+            world.boss.state.currentHealth = Math.max(0, world.boss.state.currentHealth - counterDmg);
+            world.boss.state.counteredHits = (world.boss.state.counteredHits || 0) + 1;
+            world.boss.state.isStunned = true;
+            world.boss.state.stunTimer = Math.max(world.boss.state.stunTimer, 1.6);
+            stats.score += Math.round(450 * stats.comboMultiplier * activeScoreBoost);
+            this.registerCombo(stats, 3, world, world.boss.group.position);
+            world.spawnRiftDashShockwave(world.boss.group.position, true);
+            world.spawnBossHitExplosion(world.boss.group.position, 0x34d399, false);
+            soundManager.playBossPhaseShift(3);
+            vibrationManager.vibrateBossHit();
+            this.screenShakeUtil.triggerBossHit();
+
+            if (world.boss.state.currentHealth <= 0) {
+              if (this.handleBossDefeat(world, stats, pos, activeScoreBoost, isBossRush)) {
+                bossDefeated = true;
+              }
+            }
+          }
+        } else {
+          orb.pos.z -= orb.speed * dt;
+          orb.mesh.position.copy(orb.pos);
+          if (orb.pos.z > pos.z - 0.5 && orb.pos.z < pos.z + 11) {
+            incomingCount += 1;
+          }
+
+          if (
+            !stats.isDashing &&
+            !stats.isInvulnerable &&
+            Math.abs(orb.pos.x - pos.x) < 1.15 &&
+            Math.abs(orb.pos.z - pos.z) < 1.25 &&
+            Math.abs(orb.pos.y - (pos.y + 0.9)) < 1.45
+          ) {
+            orb.active = false;
+            orb.mesh.visible = false;
+            this.applyObstacleDamage(stats, 18, pos, world);
+          } else if (orb.pos.z < pos.z - 4.0) {
+            orb.active = false;
+            orb.mesh.visible = false;
+          }
+        }
+      }
+      world.boss.state.counterOrbsActive = incomingCount;
     }
 
     // 7. Jumping & Coyote Time / Jump Buffering
@@ -639,8 +759,29 @@ export class PhysicsEngine {
     const difficultyTier = Math.floor(distanceTraveled / 500);
     stats.difficultyTier = difficultyTier;
 
-    const basePresetSpeed = isTutorial ? 11.2 : this.baseSpeed;
-    const scaledBaseSpeed = Math.min(32.0, basePresetSpeed + difficultyTier * 2.5) * weatherMod.speedMult;
+    const activeLevel = world.getActiveLevelConfig();
+    const isHardLevel = Boolean(activeLevel && activeLevel.id >= 6);
+    const isEasyLevel = Boolean(activeLevel && activeLevel.id >= 1 && activeLevel.id <= 5);
+
+    const basePresetSpeed = isTutorial
+      ? 11.2
+      : isEasyLevel
+      ? 13.0
+      : isHardLevel && activeLevel
+      ? 18.5 + Math.min(7.0, (activeLevel.id - 5) * 0.75)
+      : isBossRush
+      ? 16.5 + Math.min(6.5, (stats.bossesDefeated || 0) * 0.8)
+      : this.baseSpeed;
+
+    const diffTuning = getDifficultyTuning(world.getDifficultyMode());
+    stats.difficulty = diffTuning.id;
+    stats.crystalScoreMultiplier = diffTuning.crystalScoreMult;
+
+    const overdriveSpeedMult = stats.overdriveMode && !isTutorial ? 1.18 : 1.0;
+    const difficultySpeedMult = isTutorial ? 1.0 : diffTuning.speedMult;
+    const scaledBaseSpeed =
+      Math.min(44.0, (basePresetSpeed + difficultyTier * 2.5) * overdriveSpeedMult * difficultySpeedMult) *
+      weatherMod.speedMult;
 
     let forwardSpeed = scaledBaseSpeed;
     if (stats.isDashing) {
@@ -686,8 +827,14 @@ export class PhysicsEngine {
 
     // 10. Platform Ground Collision Detection
     let onPlatform = false;
+    let overCollapsed = false;
     for (const plat of world.platforms) {
-      if (plat.isCollapsed) continue;
+      if (plat.isCollapsed) {
+        if (pos.z >= plat.zCenter - 16 && pos.z <= plat.zEnd + 1) {
+          overCollapsed = true;
+        }
+        continue;
+      }
 
       if (this.heroBox.intersectsBox(plat.box)) {
         const platTop = plat.box.max.y;
@@ -698,13 +845,14 @@ export class PhysicsEngine {
 
           if (plat.isCollapsible && plat.collapseTimer === 0) {
             plat.collapseTimer = 0.75;
+            vibrationManager.vibrateJump();
           }
           break;
         }
       }
     }
 
-    if ((pos.z < 75 || isTutorial || isBossRush) && pos.y <= 0.22) {
+    if ((pos.z < 75 || isTutorial || (isBossRush && !overCollapsed)) && pos.y <= 0.22) {
       onPlatform = true;
     }
 
@@ -774,7 +922,8 @@ export class PhysicsEngine {
           stats.crystals += 1;
           stats.crystalFlashAt = Math.round(nowMs);
           this.registerCombo(stats, 2, world, itemPos);
-          stats.score += Math.round(50 * stats.comboMultiplier * activeScoreBoost);
+          const crystalMult = stats.crystalScoreMultiplier ?? diffTuning.crystalScoreMult;
+          stats.score += Math.round(50 * crystalMult * stats.comboMultiplier * activeScoreBoost);
           world.spawnCrystalSparks(itemPos);
           soundManager.playCrystal();
           vibrationManager.vibrateCrystalPickup();
@@ -818,7 +967,7 @@ export class PhysicsEngine {
             obs.isActive = false;
             obs.clearedCounted = true;
             obs.mesh.visible = false;
-            world.spawnPickupBurst(obs.mesh.position, 0x38bdf8);
+            world.spawnRiftDashShockwave(obs.mesh.position, true);
             this.screenShakeUtil.triggerImpact(0.32, 0.25);
             stats.obstaclesCleared += 1;
             this.registerCombo(stats, 3);
@@ -857,11 +1006,120 @@ export class PhysicsEngine {
             obs.clearedCounted = true;
             this.applyObstacleDamage(stats, isTutorial ? 5 : 25, pos, world);
           }
+        } else if (obs.type === 'sweeper_drone') {
+          if (stats.isDashing || stats.isAttacking) {
+            obs.isActive = false;
+            obs.clearedCounted = true;
+            obs.mesh.visible = false;
+            world.spawnRiftDashShockwave(obs.mesh.position, true);
+            this.screenShakeUtil.triggerImpact(0.28, 0.22);
+            stats.obstaclesCleared += 1;
+            this.registerCombo(stats, 2, world, obs.mesh.position);
+            stats.score += Math.round(150 * stats.comboMultiplier * activeScoreBoost);
+            soundManager.playCrystal();
+            vibrationManager.vibrateCrystalPickup();
+          } else if (!stats.isInvulnerable) {
+            obs.isActive = false;
+            obs.clearedCounted = true;
+            obs.mesh.visible = false;
+            world.spawnPickupBurst(obs.mesh.position, 0xf43f5e);
+            this.applyObstacleDamage(stats, isTutorial ? 5 : 25, pos, world);
+          }
+        } else if (obs.type === 'pulse_barrier') {
+          if (stats.isDashing) {
+            obs.isActive = false;
+            obs.clearedCounted = true;
+            obs.mesh.visible = false;
+            world.spawnRiftDashShockwave(obs.mesh.position, true);
+            this.screenShakeUtil.triggerImpact(0.3, 0.22);
+            stats.obstaclesCleared += 1;
+            this.registerCombo(stats, 3, world, obs.mesh.position);
+            stats.score += Math.round(165 * stats.comboMultiplier * activeScoreBoost);
+            soundManager.playCrystal();
+            vibrationManager.vibrateCrystalPickup();
+          } else if (!stats.isInvulnerable) {
+            obs.clearedCounted = true;
+            this.applyObstacleDamage(stats, isTutorial ? 5 : 28, pos, world);
+          }
+        } else if (obs.type === 'crusher_piston') {
+          if (stats.isDashing) {
+            obs.isActive = false;
+            obs.clearedCounted = true;
+            obs.mesh.visible = false;
+            world.spawnRiftDashShockwave(obs.mesh.position, true);
+            this.screenShakeUtil.triggerImpact(0.32, 0.24);
+            stats.obstaclesCleared += 1;
+            this.registerCombo(stats, 2, world, obs.mesh.position);
+            stats.score += Math.round(150 * stats.comboMultiplier * activeScoreBoost);
+            soundManager.playCrystal();
+            vibrationManager.vibrateCrystalPickup();
+          } else if (!stats.isInvulnerable) {
+            obs.clearedCounted = true;
+            this.applyObstacleDamage(stats, isTutorial ? 5 : 30, pos, world);
+            pos.z -= 1.1;
+          }
+        } else if (obs.type === 'shock_ring') {
+          if (stats.isDashing || stats.isAttacking) {
+            obs.isActive = false;
+            obs.clearedCounted = true;
+            obs.mesh.visible = false;
+            world.spawnRiftDashShockwave(obs.mesh.position, true);
+            this.screenShakeUtil.triggerImpact(0.3, 0.22);
+            stats.obstaclesCleared += 1;
+            this.registerCombo(stats, 3, world, obs.mesh.position);
+            stats.score += Math.round(180 * stats.comboMultiplier * activeScoreBoost);
+            soundManager.playCrystal();
+            vibrationManager.vibrateCrystalPickup();
+          } else if (!stats.isInvulnerable) {
+            obs.isActive = false;
+            obs.clearedCounted = true;
+            obs.mesh.visible = false;
+            world.spawnPickupBurst(obs.mesh.position, 0xf43f5e);
+            this.applyObstacleDamage(stats, isTutorial ? 5 : 26, pos, world);
+          }
+        } else if (obs.type === 'plasma_mine') {
+          if (stats.isDashing || stats.isAttacking) {
+            obs.isActive = false;
+            obs.clearedCounted = true;
+            obs.mesh.visible = false;
+            world.spawnRiftDashShockwave(obs.mesh.position, true);
+            this.screenShakeUtil.triggerImpact(0.28, 0.22);
+            stats.obstaclesCleared += 1;
+            this.registerCombo(stats, 2, world, obs.mesh.position);
+            stats.score += Math.round(145 * stats.comboMultiplier * activeScoreBoost);
+            soundManager.playCrystal();
+            vibrationManager.vibrateCrystalPickup();
+          } else if (!stats.isInvulnerable) {
+            obs.isActive = false;
+            obs.clearedCounted = true;
+            obs.mesh.visible = false;
+            world.spawnPickupBurst(obs.mesh.position, 0xd946ef);
+            this.applyObstacleDamage(stats, isTutorial ? 5 : 28, pos, world);
+          }
+        } else if (obs.type === 'surge_ring') {
+          obs.isActive = false;
+          obs.clearedCounted = true;
+          obs.mesh.visible = false;
+          stats.currentEnergy = Math.min(stats.maxEnergy, stats.currentEnergy + 45);
+          stats.coins += 3;
+          this.speedBoostTimer = Math.max(this.speedBoostTimer, 2.4);
+          this.registerCombo(stats, 2, world, obs.mesh.position);
+          stats.score += Math.round(135 * stats.comboMultiplier * activeScoreBoost);
+          stats.worldAlert = {
+            title: '⚡ HYPER-SURGE RING · +45 ENERGY & +3 COINS!',
+            tone: 'amber',
+            id: Math.round(nowMs) + 7,
+          };
+          world.spawnCrystalSparks(obs.mesh.position);
+          world.spawnRiftDashShockwave(obs.mesh.position, true);
+          soundManager.playPowerupMultiplier(3);
+          vibrationManager.vibrateCrystalPickup();
         }
       } else if (
         !obs.clearedCounted &&
         obs.type !== 'speed_pad' &&
         obs.type !== 'jump_pad' &&
+        obs.type !== 'surge_ring' &&
         obs.z < pos.z - 1.5
       ) {
         obs.clearedCounted = true;
@@ -919,6 +1177,11 @@ export class PhysicsEngine {
       stats.tutorialStep = prompt.step;
       stats.tutorialTotalSteps = TUTORIAL_PROMPTS.length;
       stats.tutorialHint = prompt.hint;
+    }
+
+    if (world.pendingWorldAlert) {
+      stats.worldAlert = world.pendingWorldAlert;
+      world.pendingWorldAlert = null;
     }
 
     // Update Distance & Speed stats

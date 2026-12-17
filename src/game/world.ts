@@ -17,13 +17,16 @@ import {
   GameplayWeatherKind,
   ParticleLodLevel,
   TrailCosmetic,
+  DifficultyMode,
 } from '../types/game';
 import {
   ENDLESS_LEVEL_ID,
   BOSS_RUSH_LEVEL_ID,
+  ELITE_BOSS_LEVEL_ID,
   TRAIL_COSMETICS,
   isBossLevel,
   getBossArchetype,
+  getDifficultyTuning,
 } from './levels';
 import { soundManager } from './audio';
 
@@ -63,13 +66,31 @@ export interface PlatformSegment {
 export interface InteractiveObstacle {
   id: string;
   z: number;
-  type: 'blade' | 'roller' | 'laser' | 'rift_gate' | 'speed_pad' | 'jump_pad';
+  type:
+    | 'blade'
+    | 'roller'
+    | 'laser'
+    | 'rift_gate'
+    | 'speed_pad'
+    | 'jump_pad'
+    | 'sweeper_drone'
+    | 'pulse_barrier'
+    | 'crusher_piston'
+    | 'shock_ring'
+    | 'plasma_mine'
+    | 'surge_ring';
   mesh: THREE.Object3D;
   box: THREE.Box3;
   rotationSpeed?: number;
   requiresDash?: boolean;
   isActive: boolean;
   clearedCounted?: boolean;
+  baseX?: number;
+  baseY?: number;
+  motionSpeed?: number;
+  motionRange?: number;
+  motionPhase?: number;
+  boxHalfSize?: THREE.Vector3;
 }
 
 export type CollectibleType =
@@ -99,14 +120,28 @@ export interface BladeWaveProjectile {
   life: number;
 }
 
+export interface BossCounterOrb {
+  mesh: THREE.Group;
+  coreMesh: THREE.Mesh;
+  ringMesh: THREE.Mesh;
+  pos: THREE.Vector3;
+  active: boolean;
+  reflected: boolean;
+  speed: number;
+}
+
 export interface SkyBoss {
   group: THREE.Group;
   bodyMesh: THREE.Mesh;
   coreMesh: THREE.Mesh;
+  crownRing?: THREE.Mesh;
+  leftWing?: THREE.Mesh;
+  rightWing?: THREE.Mesh;
   leftHand: THREE.Group;
   rightHand: THREE.Group;
   state: BossState;
   shockwaves: Array<{ mesh: THREE.Mesh; radius: number; maxRadius: number; active: boolean }>;
+  counterOrbs: BossCounterOrb[];
   handSlamTimer: number;
   salvoCount: number;
   archetypeIndex: number;
@@ -133,7 +168,18 @@ interface SparkRing {
   maxScale: number;
 }
 
-const PARTICLE_POOL_SIZE = 192;
+interface DashShockwave {
+  group: THREE.Group;
+  torusMesh: THREE.Mesh;
+  groundRingMesh: THREE.Mesh;
+  coreHaloMesh: THREE.Mesh;
+  life: number;
+  maxLife: number;
+  maxScale: number;
+}
+
+const PARTICLE_POOL_SIZE = 288;
+const NEON_STREAK_POOL_SIZE = 144;
 const IS_LOW_HARDWARE_DEVICE =
   typeof navigator !== 'undefined' &&
   typeof navigator.hardwareConcurrency === 'number' &&
@@ -445,13 +491,13 @@ const SKY_FRAGMENT_SHADER = `
     vec3 skyCol = mix(uHorizonColor, uTopColor, smoothstep(0.0, 0.55, max(h, 0.0)));
     skyCol = mix(uBottomColor, skyCol, smoothstep(-0.35, 0.06, h));
 
-    // Soft glowing horizon band
-    float horizonGlow = pow(1.0 - abs(h), 5.0);
-    skyCol += uHorizonColor * horizonGlow * 0.25;
+    // Clean glowing horizon band (keeps sky vivid without milky haze)
+    float horizonGlow = pow(1.0 - abs(h), 6.0);
+    skyCol += uHorizonColor * horizonGlow * 0.12;
 
     // Stylized upper-sky cloud ribbons
     float wave = sin(dir.x * 5.5 + uTime * 0.18) * cos(dir.z * 4.5 - uTime * 0.12);
-    float ribbon = smoothstep(0.15, 0.85, wave) * smoothstep(0.05, 0.6, h) * 0.09;
+    float ribbon = smoothstep(0.18, 0.85, wave) * smoothstep(0.08, 0.62, h) * 0.08;
     skyCol += mix(uHorizonColor, uSunColor, 0.5) * ribbon;
 
     // Glowing Aurora Borealis curtains (shimmering emerald, teal, cyan & crown violet waves)
@@ -683,9 +729,19 @@ export class WorldManager {
   // Dynamic Streaming, Adaptive Difficulty & Weather / Time-of-Day State
   private activeLevelConfig: LevelConfig | null = null;
   private adaptiveDensityFactor: number = 1.0;
+  private difficultyMode: DifficultyMode = 'medium';
   private nextSpawnZ: number = 75;
   private portalSpawned: boolean = false;
+  private turboGauntletSpawned: boolean = false;
+  private ambushSpawned: boolean = false;
+  private nextEndlessTurboZ: number = 210;
+  private nextEndlessAmbushZ: number = 320;
   private spawnCounter: number = 0;
+  public pendingWorldAlert: {
+    title: string;
+    tone: 'cyan' | 'amber' | 'rose';
+    id: number;
+  } | null = null;
   private manualAtmosphereOffset: number = 0;
   private currentAtmosphereIndex: number = 0;
   private currentAtmosphereLabel: string = '';
@@ -693,6 +749,7 @@ export class WorldManager {
   private weatherPoints: THREE.Points;
   private weatherPositions: Float32Array;
   private weatherMaterial: THREE.PointsMaterial;
+  private weatherSpriteTexture: THREE.CanvasTexture | null = null;
   private weatherTargetColor: THREE.Color = new THREE.Color(0xbae6fd);
 
   // Random Gameplay Weather Cycle ('Clear Sky' | 'Neon Nebula' | 'Meteor Shower' | 'Thunderstorm' | 'Golden Hour' | 'Solar Storm')
@@ -704,6 +761,7 @@ export class WorldManager {
 
   // Interactive Tutorial 3D Hologram Guides
   private tutorialGuides: THREE.Group[] = [];
+  private portalVortexShaderMat!: THREE.ShaderMaterial;
 
   // Optional Post-Processing Ultra-HD Bloom + Clarity Composer & Adaptive Performance
   private composer: EffectComposer | null = null;
@@ -732,12 +790,17 @@ export class WorldManager {
   public boss: SkyBoss | null = null;
   public bladeWaves: BladeWaveProjectile[] = [];
 
-  // Single-draw-call InstancedMesh particle pool & shock rings + active customizable particle trail
+  // Single-draw-call InstancedMesh particle pool, neon ribbon trails & 3D explosion shockwaves
   private particleInstanced!: THREE.InstancedMesh;
   private particlePool: BurstParticle[] = [];
   private activeParticles: BurstParticle[] = [];
+  private neonStreakInstanced!: THREE.InstancedMesh;
+  private neonStreakPool: BurstParticle[] = [];
+  private activeNeonStreaks: BurstParticle[] = [];
   private sparkRingPool: SparkRing[] = [];
   private activeSparkRings: SparkRing[] = [];
+  private dashShockwavePool: DashShockwave[] = [];
+  private activeDashShockwaves: DashShockwave[] = [];
   private activeTrail: TrailCosmetic = TRAIL_COSMETICS[0];
   private trailHueCounter: number = 0;
   private levelRngState: number = 1337;
@@ -750,7 +813,11 @@ export class WorldManager {
   private crystalCoreGeo: THREE.SphereGeometry;
   private orbGeo: THREE.SphereGeometry;
   private particleGeo: THREE.OctahedronGeometry;
+  private neonStreakGeo: THREE.BoxGeometry;
   private sparkRingGeo: THREE.RingGeometry;
+  private shockwaveTorusGeo: THREE.TorusGeometry;
+  private shockwaveGroundRingGeo: THREE.RingGeometry;
+  private shockwaveHaloGeo: THREE.RingGeometry;
   private bladeWaveGeo: THREE.TorusGeometry;
   private bladeCenterGeo: THREE.CylinderGeometry;
   private bladeArmGeo: THREE.BoxGeometry;
@@ -760,6 +827,17 @@ export class WorldManager {
   private rollerGeo: THREE.CylinderGeometry;
   private speedPadGeo: THREE.PlaneGeometry;
   private jumpPadGeo: THREE.CylinderGeometry;
+  private droneBodyGeo: THREE.OctahedronGeometry;
+  private droneRingGeo: THREE.TorusGeometry;
+  private droneWingGeo: THREE.BoxGeometry;
+  private pulsePillarGeo: THREE.BoxGeometry;
+  private pulseBeamGeo: THREE.CylinderGeometry;
+  private pistonHeadGeo: THREE.BoxGeometry;
+  private pistonPadGeo: THREE.RingGeometry;
+  private shockRingGeo: THREE.TorusGeometry;
+  private mineCoreGeo: THREE.IcosahedronGeometry;
+  private mineSpikeGeo: THREE.OctahedronGeometry;
+  private surgeRingGeo: THREE.TorusGeometry;
 
   // Material caches
   private stoneMaterial: THREE.MeshStandardMaterial;
@@ -774,6 +852,15 @@ export class WorldManager {
   private multiplierPowerMaterial: THREE.MeshStandardMaterial;
   private crystalCoreMat: THREE.MeshBasicMaterial;
   private hazardMaterial: THREE.MeshStandardMaterial;
+  private redGlassPlatformMaterial: THREE.MeshStandardMaterial;
+  private redGlassCurbMaterial: THREE.MeshStandardMaterial;
+  private redGlassGridMaterial: THREE.MeshBasicMaterial;
+  private droneMaterial: THREE.MeshStandardMaterial;
+  private pulseBeamMaterial: THREE.MeshBasicMaterial;
+  private pistonMaterial: THREE.MeshStandardMaterial;
+  private shockRingMaterial: THREE.MeshBasicMaterial;
+  private mineMaterial: THREE.MeshStandardMaterial;
+  private surgeRingMaterial: THREE.MeshBasicMaterial;
   private riftGateMaterial: THREE.MeshBasicMaterial;
   private laserBeamMaterial: THREE.MeshBasicMaterial;
   private speedPadMaterial: THREE.MeshBasicMaterial;
@@ -800,24 +887,14 @@ export class WorldManager {
     }
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.28;
+    this.renderer.toneMappingExposure = 1.15;
     this.renderer.setPixelRatio(
-      isSoftwareGl
-        ? 1
-        : Math.min(
-            window.devicePixelRatio || 1,
-            IS_MOBILE_DEVICE
-              ? quality === 'high'
-                ? 1.75
-                : quality === 'medium'
-                ? 1.35
-                : 1.0
-              : quality === 'high'
-              ? 2.0
-              : quality === 'medium'
-              ? 1.5
-              : 1.0
-          )
+      this.computeHighPrecisionPixelRatio(
+        quality,
+        0,
+        canvas.clientWidth || window.innerWidth,
+        canvas.clientHeight || window.innerHeight
+      )
     );
     this.renderer.shadowMap.enabled = !isSoftwareGl && quality !== 'low';
     this.renderer.shadowMap.type = IS_MOBILE_DEVICE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
@@ -831,9 +908,9 @@ export class WorldManager {
     );
     this.camera.position.set(0, 3.8, -6.8);
 
-    // 3. Scene & Ultra-Clear Distant Horizon Fog
+    // 3. Scene & Ultra-Clear Distant Horizon Fog (0% haze inside 0-145m track corridor)
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2(0x93c5fd, 0.00095);
+    this.scene.fog = new THREE.Fog(0x93c5fd, 145, 500);
 
     // 4. Studio Environment Reflection Map via PMREMGenerator (guarded for strict WebGL drivers)
     try {
@@ -844,8 +921,8 @@ export class WorldManager {
       // Fallback lighting handles illumination cleanly without PMREM
     }
 
-    // 5. Balanced 3-Point Lighting Rig
-    this.dirLight = new THREE.DirectionalLight(0xfffaed, 2.55);
+    // 5. Crisp 3-Point Ultra-HD Lighting Rig
+    this.dirLight = new THREE.DirectionalLight(0xfffaed, 2.65);
     this.dirLight.position.set(25, 60, -20);
     this.dirLight.castShadow = !isSoftwareGl && quality !== 'low';
     this.dirLight.shadow.mapSize.width = quality === 'high' ? 2048 : 1024;
@@ -862,10 +939,10 @@ export class WorldManager {
     this.scene.add(this.dirLight);
     this.scene.add(this.dirLight.target);
 
-    this.hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x0369a1, 1.1);
+    this.hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x0369a1, 0.96);
     this.scene.add(this.hemiLight);
 
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.36);
     this.scene.add(ambientLight);
 
     // 6. Shared Geometries & High-Definition Crisp Textures/Materials
@@ -876,7 +953,11 @@ export class WorldManager {
     this.crystalCoreGeo = new THREE.SphereGeometry(0.22, 8, 8);
     this.orbGeo = new THREE.SphereGeometry(0.38, 12, 12);
     this.particleGeo = new THREE.OctahedronGeometry(0.15);
+    this.neonStreakGeo = new THREE.BoxGeometry(0.085, 0.085, 1.15);
     this.sparkRingGeo = new THREE.RingGeometry(0.35, 0.55, 24);
+    this.shockwaveTorusGeo = new THREE.TorusGeometry(1.0, 0.14, 10, 32);
+    this.shockwaveGroundRingGeo = new THREE.RingGeometry(0.65, 1.05, 32);
+    this.shockwaveHaloGeo = new THREE.RingGeometry(0.32, 0.92, 28);
     this.bladeWaveGeo = new THREE.TorusGeometry(0.75, 0.14, 8, 20, Math.PI);
     this.bladeWaveGeo.rotateX(Math.PI / 2);
 
@@ -891,6 +972,19 @@ export class WorldManager {
     this.speedPadGeo = new THREE.PlaneGeometry(2.4, 2.5);
     this.speedPadGeo.rotateX(-Math.PI / 2);
     this.jumpPadGeo = new THREE.CylinderGeometry(1.0, 1.2, 0.2, 16);
+    this.droneBodyGeo = new THREE.OctahedronGeometry(0.62, 0);
+    this.droneRingGeo = new THREE.TorusGeometry(0.88, 0.1, 8, 20);
+    this.droneWingGeo = new THREE.BoxGeometry(1.75, 0.12, 0.34);
+    this.pulsePillarGeo = new THREE.BoxGeometry(0.32, 2.5, 0.32);
+    this.pulseBeamGeo = new THREE.CylinderGeometry(0.11, 0.11, 2.5, 10);
+    this.pulseBeamGeo.rotateZ(Math.PI / 2);
+    this.pistonHeadGeo = new THREE.BoxGeometry(2.15, 1.85, 1.85);
+    this.pistonPadGeo = new THREE.RingGeometry(0.65, 1.05, 24);
+    this.pistonPadGeo.rotateX(-Math.PI / 2);
+    this.shockRingGeo = new THREE.TorusGeometry(1.22, 0.15, 10, 26);
+    this.mineCoreGeo = new THREE.IcosahedronGeometry(0.56, 0);
+    this.mineSpikeGeo = new THREE.OctahedronGeometry(0.92, 0);
+    this.surgeRingGeo = new THREE.TorusGeometry(1.36, 0.17, 10, 28);
     this.unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
     this.unitPlaneGeo = new THREE.PlaneGeometry(1, 1);
     this.unitPlaneGeo.rotateX(-Math.PI / 2);
@@ -1010,6 +1104,125 @@ export class WorldManager {
       emissiveIntensity: 0.78,
     });
 
+    this.redGlassPlatformMaterial = new THREE.MeshStandardMaterial({
+      color: 0xff1744,
+      emissive: 0xd50000,
+      emissiveIntensity: 0.95,
+      metalness: 0.15,
+      roughness: 0.08,
+      transparent: true,
+      opacity: 0.84,
+      depthWrite: true,
+    });
+
+    this.redGlassCurbMaterial = new THREE.MeshStandardMaterial({
+      color: 0xff0055,
+      emissive: 0xff0055,
+      emissiveIntensity: 1.25,
+      metalness: 0.85,
+      roughness: 0.12,
+    });
+
+    this.redGlassGridMaterial = new THREE.MeshBasicMaterial({
+      color: 0xff3366,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.45,
+    });
+
+    this.droneMaterial = new THREE.MeshStandardMaterial({
+      color: 0xf97316,
+      metalness: 0.82,
+      roughness: 0.18,
+      emissive: 0xdc2626,
+      emissiveIntensity: 0.92,
+    });
+
+    this.pulseBeamMaterial = new THREE.MeshBasicMaterial({
+      color: 0xf43f5e,
+      transparent: true,
+      opacity: 0.92,
+    });
+
+    this.pistonMaterial = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      metalness: 0.88,
+      roughness: 0.2,
+      emissive: 0xe11d48,
+      emissiveIntensity: 0.72,
+    });
+
+    this.shockRingMaterial = new THREE.MeshBasicMaterial({
+      color: 0xf43f5e,
+      transparent: true,
+      opacity: 0.9,
+    });
+
+    this.mineMaterial = new THREE.MeshStandardMaterial({
+      color: 0x7c3aed,
+      metalness: 0.75,
+      roughness: 0.18,
+      emissive: 0xd946ef,
+      emissiveIntensity: 0.95,
+    });
+
+    this.surgeRingMaterial = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.94,
+    });
+
+    this.portalVortexShaderMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uDashActive: { value: 0 },
+        uColor: { value: new THREE.Color(0x38bdf8) },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        uniform float uTime;
+        uniform float uDashActive;
+        void main() {
+          vUv = uv;
+          vec3 pos = position;
+          float r = length(uv - 0.5);
+          float angle = r * (4.0 + uDashActive * 8.0) - uTime * 3.5;
+          float s = sin(angle);
+          float c = cos(angle);
+          mat2 rot = mat2(c, -s, s, c);
+          vec2 centered = (uv - 0.5) * rot;
+          pos.xy += centered * sin(uTime * 4.0 + r * 12.0) * uDashActive * 0.25;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+        }
+      `,
+      fragmentShader: `
+        varying vec2 vUv;
+        uniform float uTime;
+        uniform float uDashActive;
+        uniform vec3 uColor;
+        void main() {
+          vec2 uv = vUv - 0.5;
+          float r = length(uv);
+          float angle = atan(uv.y, uv.x);
+          float swirl = angle + uTime * 3.0 - r * (7.0 + uDashActive * 9.0);
+          float pattern = sin(swirl * 6.0) * 0.5 + 0.5;
+          
+          float ca = uDashActive * 0.12;
+          float red = sin(swirl * 6.0 + ca) * 0.5 + 0.5;
+          float green = pattern;
+          float blue = cos(swirl * 6.0 - ca) * 0.5 + 0.5;
+          
+          vec3 col = mix(uColor, vec3(red, green, blue), 0.7 + uDashActive * 0.3);
+          float alpha = smoothstep(0.48, 0.05, r) * (0.88 + pattern * 0.12);
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
+      transparent: true,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+
     this.riftGateMaterial = new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
       transparent: true,
@@ -1035,7 +1248,11 @@ export class WorldManager {
       this.crystalCoreGeo,
       this.orbGeo,
       this.particleGeo,
+      this.neonStreakGeo,
       this.sparkRingGeo,
+      this.shockwaveTorusGeo,
+      this.shockwaveGroundRingGeo,
+      this.shockwaveHaloGeo,
       this.powerRingGeo,
       this.bladeWaveGeo,
       this.bladeCenterGeo,
@@ -1046,6 +1263,17 @@ export class WorldManager {
       this.rollerGeo,
       this.speedPadGeo,
       this.jumpPadGeo,
+      this.droneBodyGeo,
+      this.droneRingGeo,
+      this.droneWingGeo,
+      this.pulsePillarGeo,
+      this.pulseBeamGeo,
+      this.pistonHeadGeo,
+      this.pistonPadGeo,
+      this.shockRingGeo,
+      this.mineCoreGeo,
+      this.mineSpikeGeo,
+      this.surgeRingGeo,
       this.unitBoxGeo,
       this.unitPlaneGeo,
       this.unitConeGeo,
@@ -1064,6 +1292,15 @@ export class WorldManager {
       this.shieldPowerMaterial,
       this.multiplierPowerMaterial,
       this.hazardMaterial,
+      this.redGlassPlatformMaterial,
+      this.redGlassCurbMaterial,
+      this.redGlassGridMaterial,
+      this.droneMaterial,
+      this.pulseBeamMaterial,
+      this.pistonMaterial,
+      this.shockRingMaterial,
+      this.mineMaterial,
+      this.surgeRingMaterial,
       this.riftGateMaterial,
       this.laserBeamMaterial,
       this.speedPadMaterial,
@@ -1106,6 +1343,42 @@ export class WorldManager {
     }
     this.scene.add(this.particleInstanced);
 
+    // 7b. Single-Draw-Call Instanced Neon Ribbon Streak Pool (144 instances for hyper-speed motion trails)
+    const neonStreakMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.96,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.neonStreakInstanced = new THREE.InstancedMesh(
+      this.neonStreakGeo,
+      neonStreakMat,
+      NEON_STREAK_POOL_SIZE
+    );
+    this.neonStreakInstanced.frustumCulled = false;
+    this.neonStreakInstanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    for (let i = 0; i < NEON_STREAK_POOL_SIZE; i++) {
+      this.neonStreakInstanced.setMatrixAt(i, _zeroMatrix);
+      this.neonStreakInstanced.setColorAt(i, _pColor.setHex(0x22d3ee));
+      this.neonStreakPool.push({
+        index: i,
+        pos: new THREE.Vector3(),
+        rot: new THREE.Euler(),
+        vel: new THREE.Vector3(),
+        spin: new THREE.Vector3(),
+        scaleVec: new THREE.Vector3(1, 1, 1),
+        life: 0,
+        maxLife: 0.34,
+        gravity: 0,
+      });
+    }
+    this.neonStreakInstanced.instanceMatrix.needsUpdate = true;
+    if (this.neonStreakInstanced.instanceColor) {
+      this.neonStreakInstanced.instanceColor.needsUpdate = true;
+    }
+    this.scene.add(this.neonStreakInstanced);
+
     for (let i = 0; i < 16; i++) {
       const rMat = new THREE.MeshBasicMaterial({
         color: 0xfacc15,
@@ -1123,6 +1396,57 @@ export class WorldManager {
         life: 0,
         maxLife: 0.35,
         maxScale: 2.6,
+      });
+    }
+
+    // 7c. Multi-layered 3D Rift Dash Explosion Shockwave Pool
+    for (let i = 0; i < 6; i++) {
+      const group = new THREE.Group();
+      group.visible = false;
+
+      const torusMat = new THREE.MeshBasicMaterial({
+        color: 0x22d3ee,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const torusMesh = new THREE.Mesh(this.shockwaveTorusGeo, torusMat);
+      group.add(torusMesh);
+
+      const groundRingMat = new THREE.MeshBasicMaterial({
+        color: 0xe879f9,
+        transparent: true,
+        opacity: 0.88,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const groundRingMesh = new THREE.Mesh(this.shockwaveGroundRingGeo, groundRingMat);
+      groundRingMesh.rotation.x = -Math.PI / 2;
+      groundRingMesh.position.y = -0.58;
+      group.add(groundRingMesh);
+
+      const coreHaloMat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.95,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const coreHaloMesh = new THREE.Mesh(this.shockwaveHaloGeo, coreHaloMat);
+      group.add(coreHaloMesh);
+
+      this.scene.add(group);
+      this.dashShockwavePool.push({
+        group,
+        torusMesh,
+        groundRingMesh,
+        coreHaloMesh,
+        life: 0,
+        maxLife: 0.48,
+        maxScale: 5.5,
       });
     }
 
@@ -1148,54 +1472,57 @@ export class WorldManager {
       });
     }
 
-    // 8. Clouds Instancing (recycled infinitely)
+    // 8. Distant Lower Clouds Instancing (strictly outside track corridor & well below runway)
     const cloudGeo = new THREE.DodecahedronGeometry(9, 1);
     const cloudMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.9,
-      metalness: 0.05,
+      roughness: 0.88,
+      metalness: 0.04,
       transparent: true,
-      opacity: 0.75,
+      opacity: 0.72,
     });
     const cloudCount = 45;
     this.cloudsInstanced = new THREE.InstancedMesh(cloudGeo, cloudMat, cloudCount);
     this.cloudsInstanced.frustumCulled = false;
     for (let i = 0; i < cloudCount; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
       const data = {
-        x: (Math.random() - 0.5) * 320,
-        y: -16 - Math.random() * 45,
-        z: i * 18 - 40,
-        scale: 1.2 + Math.random() * 2.8,
+        x: side * (36 + Math.random() * 135),
+        y: -34 - Math.random() * 44,
+        z: i * 18 + 20,
+        scale: 1.2 + Math.random() * 2.1,
       };
       this.cloudData.push(data);
       _dummy.position.set(data.x, data.y, data.z);
-      _dummy.scale.set(data.scale * 1.8, data.scale * 0.75, data.scale * 1.8);
+      _dummy.scale.set(data.scale * 1.8, data.scale * 0.72, data.scale * 1.8);
       _dummy.updateMatrix();
       this.cloudsInstanced.setMatrixAt(i, _dummy.matrix);
     }
     this.cloudsInstanced.instanceMatrix.needsUpdate = true;
     this.scene.add(this.cloudsInstanced);
 
-    // 8b. Floating Mid-Sky & High-Canopy Cloud Wisps (never obscure active running lanes)
+    // 8b. Peripheral High-Canopy & Lateral Sky Wisps (never cross active track lanes or camera)
     const wispGeo = new THREE.SphereGeometry(1, 10, 6);
     this.cloudWispMat = new THREE.MeshBasicMaterial({
       color: 0xe0f2fe,
       transparent: true,
-      opacity: 0.24,
+      opacity: 0.14,
       depthWrite: false,
     });
-    const wispCount = 28;
+    const wispCount = 24;
     this.cloudWispsInstanced = new THREE.InstancedMesh(wispGeo, this.cloudWispMat, wispCount);
     this.cloudWispsInstanced.frustumCulled = false;
     for (let i = 0; i < wispCount; i++) {
-      const isHighCanopy = i % 4 === 0;
+      const isHighCanopy = i % 3 === 0;
       const side = i % 2 === 0 ? -1 : 1;
-      const x = isHighCanopy ? (Math.random() - 0.5) * 42 : side * (9.5 + Math.random() * 26);
-      const y = isHighCanopy ? 12.5 + Math.random() * 9.5 : 2.8 + Math.random() * 11.5;
-      const z = i * 9 - 20;
-      const sx = 3.2 + Math.random() * 4.4;
-      const sy = 0.42 + Math.random() * 0.48;
-      const sz = 6.5 + Math.random() * 8.5;
+      const x = isHighCanopy
+        ? (Math.random() - 0.5) * 64
+        : side * (22 + Math.random() * 34);
+      const y = isHighCanopy ? 21 + Math.random() * 11 : 3.5 + Math.random() * 11;
+      const z = i * 9 + 18;
+      const sx = 2.8 + Math.random() * 3.4;
+      const sy = 0.36 + Math.random() * 0.38;
+      const sz = 5.5 + Math.random() * 6.5;
       this.cloudWispData.push({
         x,
         y,
@@ -1203,12 +1530,12 @@ export class WorldManager {
         sx,
         sy,
         sz,
-        vx: (side * -1) * (0.4 + Math.random() * 0.65),
-        vz: 1.5 + Math.random() * 2.4,
+        vx: (side * -1) * (0.3 + Math.random() * 0.45),
+        vz: 1.4 + Math.random() * 2.0,
         phase: Math.random() * Math.PI * 2,
       });
       _dummy.position.set(x, y, z);
-      _dummy.rotation.set(0, (Math.random() - 0.5) * 0.25, 0);
+      _dummy.rotation.set(0, (Math.random() - 0.5) * 0.2, 0);
       _dummy.scale.set(sx, sy, sz);
       _dummy.updateMatrix();
       this.cloudWispsInstanced.setMatrixAt(i, _dummy.matrix);
@@ -1221,23 +1548,28 @@ export class WorldManager {
     this.buildDistantIslands();
     this.scene.add(this.floatingIslands);
 
-    // 10. Pooled Dynamic Weather Particle System (Zero-GC per frame)
+    // 10. Pooled Dynamic Weather Particle System (Zero-GC per frame, crisp circular sprite)
     this.weatherPositions = new Float32Array(WEATHER_PARTICLE_COUNT * 3);
     for (let i = 0; i < WEATHER_PARTICLE_COUNT; i++) {
-      this.weatherPositions[i * 3] = (Math.random() - 0.5) * 34;
-      this.weatherPositions[i * 3 + 1] = -2 + Math.random() * 20;
-      this.weatherPositions[i * 3 + 2] = -8 + Math.random() * 52;
+      const side = i % 2 === 0 ? -1 : 1;
+      this.weatherPositions[i * 3] = side * (3.8 + Math.random() * 16);
+      this.weatherPositions[i * 3 + 1] = 0.5 + Math.random() * 17;
+      this.weatherPositions[i * 3 + 2] = 4 + Math.random() * 44;
     }
     const weatherGeo = new THREE.BufferGeometry();
     weatherGeo.setAttribute(
       'position',
       new THREE.BufferAttribute(this.weatherPositions, 3)
     );
+    this.weatherSpriteTexture = this.createWeatherSpriteTexture();
     this.weatherMaterial = new THREE.PointsMaterial({
       color: 0xbae6fd,
-      size: 0.25,
+      map: this.weatherSpriteTexture,
+      size: 0.24,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.65,
+      alphaTest: 0.03,
+      blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     this.weatherPoints = new THREE.Points(weatherGeo, this.weatherMaterial);
@@ -1288,6 +1620,25 @@ export class WorldManager {
         // Ignore on drivers that defer compilation
       }
     }
+  }
+
+  private createWeatherSpriteTexture(): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 32;
+    canvas.height = 32;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const grad = ctx.createRadialGradient(16, 16, 1, 16, 16, 15);
+      grad.addColorStop(0, 'rgba(255,255,255,1)');
+      grad.addColorStop(0.45, 'rgba(255,255,255,0.75)');
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 32, 32);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
   }
 
   private createDeckSurfaceTextures(
@@ -1460,6 +1811,32 @@ export class WorldManager {
     this.sharpenPass = null;
   }
 
+  private computeHighPrecisionPixelRatio(
+    quality: GraphicQuality,
+    tier: 0 | 1 | 2,
+    width: number = typeof window !== 'undefined' ? window.innerWidth : 1280,
+    height: number = typeof window !== 'undefined' ? window.innerHeight : 720
+  ): number {
+    if (isSoftwareGl || typeof window === 'undefined') return 1;
+    const rawDpr = Number.isFinite(window.devicePixelRatio) ? window.devicePixelRatio : 1;
+    const cssPixels = Math.max(1, width) * Math.max(1, height);
+    const mobileHighCap = cssPixels > 480_000 ? 2.0 : 2.25;
+    const qualityMaxDpr = IS_MOBILE_DEVICE
+      ? quality === 'high'
+        ? mobileHighCap
+        : quality === 'medium'
+        ? 1.5
+        : 1.0
+      : quality === 'high'
+      ? 2.5
+      : quality === 'medium'
+      ? 1.65
+      : 1.0;
+    const tierMaxDpr = tier === 2 ? 1.2 : tier === 1 ? 1.55 : qualityMaxDpr;
+    const clamped = Math.max(1.0, Math.min(rawDpr, qualityMaxDpr, tierMaxDpr));
+    return Math.round(clamped * 100) / 100;
+  }
+
   private setupPostProcessing(width: number, height: number, quality: GraphicQuality) {
     if (isSoftwareGl || quality === 'low' || this.adaptivePerfTier >= 2) {
       this.disposeComposer();
@@ -1469,8 +1846,8 @@ export class WorldManager {
     if (this.composer) {
       if (this.sharpenPass) {
         this.sharpenPass.enabled = this.adaptivePerfTier === 0;
-        this.sharpenPass.uniforms.uSharpness.value = quality === 'high' ? 0.72 : 0.46;
-        this.sharpenPass.uniforms.uContrast.value = 1.06;
+        this.sharpenPass.uniforms.uSharpness.value = quality === 'high' ? 0.76 : 0.48;
+        this.sharpenPass.uniforms.uContrast.value = 1.05;
       }
       if (this.bloomPass) {
         this.bloomPass.enabled = true;
@@ -1483,7 +1860,7 @@ export class WorldManager {
       const safeH = Math.max(1, height);
       const pixelRatio = this.renderer.getPixelRatio();
 
-      // Hardware-safe MSAA WebGLRenderTarget (guarded for Android GPUs without HalfFloat renderbuffer support)
+      // Android-safe HalfFloat RenderTarget: skip MSAA FBO samples on mobile WebView drivers to eliminate driver black-screens while keeping full-DPR clarity
       let composer: EffectComposer;
       try {
         const isWebGL2 = Boolean(this.renderer.capabilities?.isWebGL2);
@@ -1492,8 +1869,8 @@ export class WorldManager {
           this.renderer.extensions.has('EXT_color_buffer_half_float');
         const maxSamples = this.renderer.capabilities?.maxSamples ?? 0;
         const targetSamples =
-          isWebGL2 && hasFloatColorBuffer && maxSamples > 0
-            ? Math.min(maxSamples, quality === 'high' && !IS_MOBILE_DEVICE ? 4 : 2)
+          !IS_MOBILE_DEVICE && isWebGL2 && hasFloatColorBuffer && maxSamples > 0
+            ? Math.min(maxSamples, quality === 'high' ? 4 : 2)
             : 0;
 
         if (isWebGL2 && hasFloatColorBuffer) {
@@ -1521,9 +1898,9 @@ export class WorldManager {
 
       const bloomPass = new UnrealBloomPass(
         new THREE.Vector2(safeW, safeH),
-        0.12, // Crisp selective glow at rest so hero armor & track edges remain razor-sharp
+        0.13,
         0.24,
-        0.92
+        0.91
       );
       composer.addPass(bloomPass);
 
@@ -1535,8 +1912,8 @@ export class WorldManager {
         Math.max(1, safeW * pixelRatio),
         Math.max(1, safeH * pixelRatio)
       );
-      sharpenPass.uniforms.uSharpness.value = quality === 'high' ? 0.72 : 0.46;
-      sharpenPass.uniforms.uContrast.value = 1.06;
+      sharpenPass.uniforms.uSharpness.value = quality === 'high' ? 0.76 : 0.48;
+      sharpenPass.uniforms.uContrast.value = 1.05;
       sharpenPass.enabled = this.adaptivePerfTier === 0;
       composer.addPass(sharpenPass);
 
@@ -1604,27 +1981,20 @@ export class WorldManager {
     return this.adaptivePerfTier;
   }
 
+  public getActiveLevelConfig(): LevelConfig | null {
+    return this.activeLevelConfig;
+  }
+
   private applyEffectiveRenderTuning() {
     const tier = this.adaptivePerfTier;
     const quality = this.qualitySetting;
     const lod = this.particleLodSetting;
 
-    // 1. Pixel ratio cap (crisp retina sharpness on mobile/desktop while keeping GPU fill-rate cool and smooth)
-    const qualityMaxDpr = IS_MOBILE_DEVICE
-      ? quality === 'high'
-        ? 1.75
-        : quality === 'medium'
-        ? 1.35
-        : 1.0
-      : quality === 'high'
-      ? 2.0
-      : quality === 'medium'
-      ? 1.5
-      : 1.0;
-    const tierMaxDpr = tier === 2 ? 1.1 : tier === 1 ? 1.35 : qualityMaxDpr;
-    this.renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, Math.min(qualityMaxDpr, tierMaxDpr))
-    );
+    const w = Math.max(1, this.renderer.domElement.clientWidth || window.innerWidth);
+    const h = Math.max(1, this.renderer.domElement.clientHeight || window.innerHeight);
+
+    // 1. High-Precision Pixel Ratio Clamping across Android & Desktop screens
+    this.renderer.setPixelRatio(this.computeHighPrecisionPixelRatio(quality, tier, w, h));
 
     // 2. Dynamic Particle LOD Scaler & weather vertex budget
     const autoHardwareFactor =
@@ -1678,8 +2048,6 @@ export class WorldManager {
     }
 
     // 4. Post-processing composer & sharpen pass tuning
-    const w = Math.max(1, this.renderer.domElement.clientWidth || window.innerWidth);
-    const h = Math.max(1, this.renderer.domElement.clientHeight || window.innerHeight);
     this.setupPostProcessing(w, h, quality);
   }
 
@@ -1715,12 +2083,19 @@ export class WorldManager {
   public resize(width: number, height: number) {
     const safeW = Math.max(1, width);
     const safeH = Math.max(1, height);
-    const pixelRatio = this.renderer.getPixelRatio();
+    const pixelRatio = this.computeHighPrecisionPixelRatio(
+      this.qualitySetting,
+      this.adaptivePerfTier,
+      safeW,
+      safeH
+    );
+    this.renderer.setPixelRatio(pixelRatio);
     this.camera.aspect = safeW / safeH;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(safeW, safeH);
     if (this.composer) {
       try {
+        this.composer.setPixelRatio(pixelRatio);
         this.composer.setSize(safeW, safeH);
       } catch {
         this.disposeComposer();
@@ -1744,22 +2119,26 @@ export class WorldManager {
   public renderFrame(isDashing: boolean, dt: number) {
     if (this.contextLost) return;
 
-    // Keep rendering path locked per device/tier instead of toggling mid-dash:
-    // Mobile and lower tiers run pure hardware MSAA renderer.render() continuously for zero-stutter 60fps clarity;
-    // Desktop High runs the CAS sharpen + bloom EffectComposer continuously without pipeline switching hitches.
+    const now = performance.now();
+    if (this.portalVortexShaderMat) {
+      this.portalVortexShaderMat.uniforms.uTime.value = now * 0.001;
+      this.portalVortexShaderMat.uniforms.uDashActive.value = isDashing ? 1.0 : 0.0;
+    }
+
+    // Android High and Desktop High/Medium run the Ultra-HD bloom + CAS sharpen pipeline continuously;
+    // Lower tiers or low-core hardware cleanly use direct hardware MSAA renderer.render() for locked 60fps.
     const shouldUseComposer =
       Boolean(this.composer && this.bloomPass) &&
       !isSoftwareGl &&
-      !IS_MOBILE_DEVICE &&
       !IS_LOW_HARDWARE_DEVICE &&
-      this.qualitySetting === 'high' &&
+      (this.qualitySetting === 'high' || (!IS_MOBILE_DEVICE && this.qualitySetting === 'medium')) &&
       this.adaptivePerfTier === 0;
 
     if (shouldUseComposer && this.composer && this.bloomPass) {
       try {
-        const targetBloom = isDashing ? 0.78 : 0.1;
-        const targetRadius = isDashing ? 0.58 : 0.24;
-        const targetThreshold = isDashing ? 0.5 : 0.92;
+        const targetBloom = isDashing ? 0.78 : 0.13;
+        const targetRadius = isDashing ? 0.54 : 0.24;
+        const targetThreshold = isDashing ? 0.52 : 0.91;
         this.currentBloomStrength = THREE.MathUtils.damp(
           this.currentBloomStrength,
           targetBloom,
@@ -1788,135 +2167,36 @@ export class WorldManager {
     this.renderer.render(this.scene, this.camera);
   }
 
-  private emitSparkRing(pos: THREE.Vector3, colorHex: number, maxScale: number = 2.8, duration: number = 0.36) {
-    const ring = this.sparkRingPool.find((r) => r.life <= 0);
-    if (!ring) return;
-    ring.life = duration;
-    ring.maxLife = duration;
-    ring.maxScale = maxScale;
-    ring.mesh.position.copy(pos);
-    ring.mesh.scale.setScalar(0.5);
-    (ring.mesh.material as THREE.MeshBasicMaterial).color.setHex(colorHex);
-    (ring.mesh.material as THREE.MeshBasicMaterial).opacity = 0.95;
-    ring.mesh.visible = true;
-    this.activeSparkRings.push(ring);
+  private emitSparkRing(
+    _pos: THREE.Vector3,
+    _colorHex: number,
+    _maxScale: number = 2.8,
+    _duration: number = 0.36
+  ) {
+    // Completely disabled round smoke / pollution ring animations
+    return;
   }
 
   // Spawn 3D sparkle burst at collected coin / crystal / gate position (InstancedMesh single draw call)
   public spawnPickupBurst(
-    pos: THREE.Vector3,
-    colorHex: number,
-    sparkCount: number = 10,
-    withRing: boolean = false,
-    ringColorHex?: number
+    _pos: THREE.Vector3,
+    _colorHex: number,
+    _sparkCount: number = 10,
+    _withRing: boolean = false,
+    _ringColorHex?: number
   ) {
-    const scaledCount = Math.max(2, Math.round(sparkCount * this.particleComplexityScale));
-    let spawned = 0;
-    _pColor.setHex(colorHex);
-    for (let i = 0; i < this.particlePool.length && spawned < scaledCount; i++) {
-      const p = this.particlePool[i];
-      if (p.life <= 0) {
-        const life = 0.38 + Math.random() * 0.2;
-        p.life = life;
-        p.maxLife = life;
-        p.gravity = 9 + Math.random() * 5;
-        p.pos.copy(pos);
-        p.rot.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
-        const s = 0.8 + Math.random() * 0.6;
-        p.scaleVec.set(s, s, s);
-
-        _pDummy.position.copy(p.pos);
-        _pDummy.rotation.copy(p.rot);
-        _pDummy.scale.copy(p.scaleVec);
-        _pDummy.updateMatrix();
-        this.particleInstanced.setMatrixAt(p.index, _pDummy.matrix);
-        this.particleInstanced.setColorAt(p.index, _pColor);
-
-        const angle = (spawned / scaledCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
-        const speed = 3.2 + Math.random() * 3.4;
-        p.vel.set(
-          Math.cos(angle) * speed,
-          2.8 + Math.random() * 4.2,
-          Math.sin(angle) * speed
-        );
-        p.spin.set(
-          (Math.random() - 0.5) * 14,
-          (Math.random() - 0.5) * 14,
-          (Math.random() - 0.5) * 14
-        );
-        this.activeParticles.push(p);
-        spawned++;
-      }
-    }
-
-    if (spawned > 0) {
-      this.particleInstanced.instanceMatrix.needsUpdate = true;
-      if (this.particleInstanced.instanceColor) {
-        this.particleInstanced.instanceColor.needsUpdate = true;
-      }
-    }
-
-    if (withRing && this.adaptivePerfTier < 2) {
-      this.emitSparkRing(pos, ringColorHex ?? colorHex, 2.8, 0.36);
-    }
+    // Completely disabled smoke / pollution puffs on collection
+    return;
   }
 
-  public spawnCoinSparks(pos: THREE.Vector3) {
-    this.spawnPickupBurst(pos, 0xfacc15, 10, true, 0xfef08a);
+  public spawnCoinSparks(_pos: THREE.Vector3) {
+    // Completely removed round smoke / pollution on coin collection
+    return;
   }
 
-  public spawnCrystalSparks(pos: THREE.Vector3) {
-    const palette = [0x38bdf8, 0xe879f9, 0xfde047, 0xa5f3fc];
-    const scaledCount = Math.max(6, Math.round(20 * this.particleComplexityScale));
-    let spawned = 0;
-    for (let i = 0; i < this.particlePool.length && spawned < scaledCount; i++) {
-      const p = this.particlePool[i];
-      if (p.life <= 0) {
-        const life = 0.42 + Math.random() * 0.24;
-        p.life = life;
-        p.maxLife = life;
-        p.gravity = 7.5 + Math.random() * 4.5;
-        p.pos.copy(pos);
-        p.rot.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
-        const s = 0.95 + Math.random() * 0.7;
-        p.scaleVec.set(s, s * 1.4, s);
-
-        _pColor.setHex(palette[spawned % palette.length]);
-        _pDummy.position.copy(p.pos);
-        _pDummy.rotation.copy(p.rot);
-        _pDummy.scale.copy(p.scaleVec);
-        _pDummy.updateMatrix();
-        this.particleInstanced.setMatrixAt(p.index, _pDummy.matrix);
-        this.particleInstanced.setColorAt(p.index, _pColor);
-
-        const angle = (spawned / scaledCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
-        const speed = 3.8 + Math.random() * 4.2;
-        p.vel.set(
-          Math.cos(angle) * speed,
-          3.4 + Math.random() * 4.8,
-          Math.sin(angle) * speed
-        );
-        p.spin.set(
-          (Math.random() - 0.5) * 18,
-          (Math.random() - 0.5) * 18,
-          (Math.random() - 0.5) * 18
-        );
-        this.activeParticles.push(p);
-        spawned++;
-      }
-    }
-
-    if (spawned > 0) {
-      this.particleInstanced.instanceMatrix.needsUpdate = true;
-      if (this.particleInstanced.instanceColor) {
-        this.particleInstanced.instanceColor.needsUpdate = true;
-      }
-    }
-
-    this.emitSparkRing(pos, 0xe879f9, 3.6, 0.38);
-    if (this.adaptivePerfTier < 2) {
-      this.emitSparkRing(pos, 0x38bdf8, 2.3, 0.26);
-    }
+  public spawnCrystalSparks(_pos: THREE.Vector3) {
+    // Completely removed round smoke / pollution on crystal collection
+    return;
   }
 
   public setTrailCosmetic(trail: TrailCosmetic) {
@@ -1932,6 +2212,7 @@ export class WorldManager {
     kind: 'run' | 'dash' | 'jump' | 'double_jump' | 'speed',
     isBurstStart: boolean = false
   ) {
+    if ((kind as string) === 'run') return;
     const trail = this.activeTrail;
     const colors = trail.colors.length > 0 ? trail.colors : [0x38bdf8, 0x22d3ee, 0xe0f2fe];
     const isRainbow = trail.style === 'rainbow';
@@ -2069,71 +2350,166 @@ export class WorldManager {
 
     if (kind === 'double_jump' && this.adaptivePerfTier < 2) {
       this.emitSparkRing(_trailCenter, trail.ringColor, 3.1, 0.34);
-    } else if (isBurstStart) {
+    } else if (isBurstStart && kind !== 'dash') {
       this.emitSparkRing(_trailCenter, trail.ringColor, 4.1, 0.36);
       if (this.adaptivePerfTier < 2) {
         this.emitSparkRing(_trailCenter, 0xffffff, 2.5, 0.25);
       }
     }
+
+    // Emit glowing additive neon ribbon streaks synchronized with active trail colors
+    const streakCount =
+      kind === 'dash'
+        ? isBurstStart
+          ? 14
+          : 5
+        : kind === 'speed'
+        ? 4
+        : kind === 'double_jump'
+        ? 8
+        : kind === 'jump'
+        ? 3
+        : 2;
+    this.spawnNeonStreakBurst(
+      _trailCenter,
+      colors,
+      streakCount,
+      kind === 'dash' ? 1.65 : kind === 'speed' ? 1.35 : 0.95,
+      kind === 'dash' ? 2.6 : kind === 'speed' ? 2.1 : 1.35
+    );
+
+    if (kind === 'dash' && isBurstStart) {
+      this.spawnRiftDashShockwave(_trailCenter, false);
+    }
   }
 
   /**
-   * High-impact electric 'energy crackle' effect during Rift Dash initiation and active sprint frames.
+   * Emits elongated additive-blended neon ribbon streaks for high-velocity trails & Rift Dashes.
    */
-  public spawnDashEnergyCrackle(heroPos: THREE.Vector3, isBurstStart: boolean = false) {
-    this.spawnTrailParticleBurst(heroPos, 'dash', isBurstStart);
-  }
-
-  /**
-   * Distinct multi-color 'spark burst' for Power-Up & Energy Orb pickups.
-   */
-  public spawnPowerupSparks(
-    pos: THREE.Vector3,
-    powerType: 'powerup_magnet' | 'powerup_shield' | 'powerup_multiplier' | 'energy'
+  private spawnNeonStreakBurst(
+    origin: THREE.Vector3,
+    colors: number[],
+    count: number,
+    speedMult: number,
+    stretchZ: number
   ) {
-    const palettes: Record<typeof powerType, { colors: number[]; ringOuter: number; ringInner: number; count: number }> = {
-      powerup_magnet: {
-        colors: [0xd946ef, 0xf0abfc, 0x38bdf8],
-        ringOuter: 0xd946ef,
-        ringInner: 0x38bdf8,
-        count: 18,
-      },
-      powerup_shield: {
-        colors: [0x34d399, 0x6ee7b7, 0xffffff],
-        ringOuter: 0x34d399,
-        ringInner: 0xa7f3d0,
-        count: 18,
-      },
-      powerup_multiplier: {
-        colors: [0xfbbf24, 0xfef08a, 0xf97316],
-        ringOuter: 0xfbbf24,
-        ringInner: 0xfef08a,
-        count: 22,
-      },
-      energy: {
-        colors: [0x22d3ee, 0xe0f2fe, 0x38bdf8],
-        ringOuter: 0x22d3ee,
-        ringInner: 0xe0f2fe,
-        count: 14,
-      },
-    };
-
-    const cfg = palettes[powerType];
-    const scaledCount = Math.max(4, Math.round(cfg.count * this.particleComplexityScale));
+    const scaled = Math.max(1, Math.round(count * this.particleComplexityScale));
     let spawned = 0;
-    for (let i = 0; i < this.particlePool.length && spawned < scaledCount; i++) {
+    for (let i = 0; i < this.neonStreakPool.length && spawned < scaled; i++) {
+      const s = this.neonStreakPool[i];
+      if (s.life <= 0) {
+        const life = 0.24 + Math.random() * 0.16;
+        s.life = life;
+        s.maxLife = life;
+        s.gravity = 0;
+
+        const wingSign = spawned % 2 === 0 ? -1 : 1;
+        s.pos.set(
+          origin.x + wingSign * (0.28 + Math.random() * 0.42),
+          origin.y + (Math.random() - 0.35) * 0.68,
+          origin.z - Math.random() * 0.45
+        );
+
+        const vx = wingSign * (1.2 + Math.random() * 2.4) * speedMult;
+        const vy = (Math.random() - 0.42) * 1.8 * speedMult;
+        const vz = (-9.5 - Math.random() * 6.5) * speedMult;
+        s.vel.set(vx, vy, vz);
+
+        const yaw = Math.atan2(vx, -vz);
+        const pitch = Math.atan2(vy, Math.hypot(vx, vz));
+        s.rot.set(pitch, yaw, 0);
+
+        const width = 0.72 + Math.random() * 0.65;
+        s.scaleVec.set(width, width, stretchZ * (0.85 + Math.random() * 0.6));
+        s.spin.set(0, 0, (Math.random() - 0.5) * 8);
+
+        const hex = colors[(this.trailHueCounter + spawned) % colors.length] ?? 0x22d3ee;
+        _pColor.setHex(hex);
+        _pDummy.position.copy(s.pos);
+        _pDummy.rotation.copy(s.rot);
+        _pDummy.scale.copy(s.scaleVec);
+        _pDummy.updateMatrix();
+        this.neonStreakInstanced.setMatrixAt(s.index, _pDummy.matrix);
+        this.neonStreakInstanced.setColorAt(s.index, _pColor);
+
+        this.activeNeonStreaks.push(s);
+        spawned++;
+      }
+    }
+
+    if (spawned > 0) {
+      this.neonStreakInstanced.instanceMatrix.needsUpdate = true;
+      if (this.neonStreakInstanced.instanceColor) {
+        this.neonStreakInstanced.instanceColor.needsUpdate = true;
+      }
+    }
+  }
+
+  /**
+   * Triggers a multi-layered 3D Rift Dash explosion shockwave: expanding neon plasma torus,
+   * horizontal ground shockwave blast ring, high-energy core halo, and radial neon shards.
+   */
+  public spawnRiftDashShockwave(pos: THREE.Vector3, isImpactExplosion: boolean = false) {
+    const trail = this.activeTrail;
+    const baseColors = trail.colors.length > 0 ? trail.colors : [0x22d3ee, 0x38bdf8, 0xe879f9];
+    const shockPalette = [0x22d3ee, 0xffffff, baseColors[0], 0xe879f9, baseColors[baseColors.length - 1]];
+
+    const sw = this.dashShockwavePool.find((item) => item.life <= 0);
+    if (sw) {
+      const duration = isImpactExplosion ? 0.54 : 0.44;
+      sw.life = duration;
+      sw.maxLife = duration;
+      sw.maxScale = isImpactExplosion ? 6.8 : 5.2;
+      sw.group.position.copy(pos);
+      if (isImpactExplosion) {
+        sw.group.position.y = Math.max(0.85, pos.y);
+      }
+      sw.group.scale.setScalar(0.55);
+      sw.group.visible = true;
+
+      const primaryHex = isImpactExplosion ? 0x38bdf8 : trail.ringColor || 0x22d3ee;
+      const secondaryHex = isImpactExplosion ? 0xfde047 : baseColors[1 % baseColors.length] || 0xe879f9;
+
+      const torusMat = sw.torusMesh.material as THREE.MeshBasicMaterial;
+      torusMat.color.setHex(primaryHex);
+      torusMat.opacity = 0.96;
+
+      const groundMat = sw.groundRingMesh.material as THREE.MeshBasicMaterial;
+      groundMat.color.setHex(secondaryHex);
+      groundMat.opacity = 0.88;
+
+      const haloMat = sw.coreHaloMesh.material as THREE.MeshBasicMaterial;
+      haloMat.color.setHex(0xffffff);
+      haloMat.opacity = 0.95;
+
+      this.activeDashShockwaves.push(sw);
+    }
+
+    this.emitSparkRing(pos, trail.ringColor || 0x22d3ee, isImpactExplosion ? 5.8 : 4.4, 0.4);
+    if (this.adaptivePerfTier < 2) {
+      this.emitSparkRing(pos, 0xffffff, isImpactExplosion ? 3.8 : 2.8, 0.28);
+    }
+
+    // Radial neon explosion shards
+    const burstCount = Math.max(8, Math.round((isImpactExplosion ? 34 : 24) * this.particleComplexityScale));
+    let spawned = 0;
+    for (let i = 0; i < this.particlePool.length && spawned < burstCount; i++) {
       const p = this.particlePool[i];
       if (p.life <= 0) {
-        const life = 0.42 + Math.random() * 0.24;
+        const life = 0.36 + Math.random() * 0.24;
         p.life = life;
         p.maxLife = life;
-        p.gravity = 7 + Math.random() * 4;
-        p.pos.copy(pos);
+        p.gravity = isImpactExplosion ? 4.5 : 1.5;
+        p.pos.set(
+          pos.x + (Math.random() - 0.5) * 0.45,
+          pos.y + (Math.random() - 0.3) * 0.55,
+          pos.z + (Math.random() - 0.5) * 0.45
+        );
         p.rot.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
-        const s = 1.05 + Math.random() * 0.65;
-        p.scaleVec.set(s, s * 1.35, s);
+        const s = (isImpactExplosion ? 1.25 : 0.95) + Math.random() * 0.65;
+        p.scaleVec.set(s, s * 1.3, s * 2.1);
 
-        _pColor.setHex(cfg.colors[spawned % cfg.colors.length]);
+        _pColor.setHex(shockPalette[spawned % shockPalette.length]);
         _pDummy.position.copy(p.pos);
         _pDummy.rotation.copy(p.rot);
         _pDummy.scale.copy(p.scaleVec);
@@ -2141,17 +2517,17 @@ export class WorldManager {
         this.particleInstanced.setMatrixAt(p.index, _pDummy.matrix);
         this.particleInstanced.setColorAt(p.index, _pColor);
 
-        const angle = (spawned / scaledCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
-        const speed = 3.8 + Math.random() * 4.4;
+        const angle = (spawned / burstCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.3;
+        const radialSpeed = (isImpactExplosion ? 8.2 : 6.4) + Math.random() * 4.5;
         p.vel.set(
-          Math.cos(angle) * speed,
-          3.4 + Math.random() * 4.8,
-          Math.sin(angle) * speed
+          Math.cos(angle) * radialSpeed,
+          (isImpactExplosion ? 3.2 : 1.2) + Math.sin(angle * 2) * 2.4 + Math.random() * 2.8,
+          Math.sin(angle) * radialSpeed + (isImpactExplosion ? 2.0 : -3.5)
         );
         p.spin.set(
-          (Math.random() - 0.5) * 18,
-          (Math.random() - 0.5) * 18,
-          (Math.random() - 0.5) * 18
+          (Math.random() - 0.5) * 26,
+          (Math.random() - 0.5) * 26,
+          (Math.random() - 0.5) * 26
         );
         this.activeParticles.push(p);
         spawned++;
@@ -2165,38 +2541,62 @@ export class WorldManager {
       }
     }
 
-    this.emitSparkRing(pos, cfg.ringOuter, 3.6, 0.4);
-    if (this.adaptivePerfTier < 2) {
-      this.emitSparkRing(pos, cfg.ringInner, 2.2, 0.28);
-    }
+    this.spawnNeonStreakBurst(
+      pos,
+      shockPalette,
+      isImpactExplosion ? 18 : 12,
+      isImpactExplosion ? 1.85 : 1.6,
+      isImpactExplosion ? 3.1 : 2.5
+    );
   }
 
   /**
-   * Explosive neon particle burst + concentric rings on 10x / 25x / 50x combo milestones.
+   * High-impact electric 'energy crackle' effect during Rift Dash initiation and active sprint frames.
    */
-  public spawnComboMilestoneBurst(pos: THREE.Vector3, tier: 10 | 25 | 50) {
+  public spawnDashEnergyCrackle(heroPos: THREE.Vector3, isBurstStart: boolean = false) {
+    this.spawnTrailParticleBurst(heroPos, 'dash', isBurstStart);
+  }
+
+  /**
+   * Distinct multi-color 'spark burst' for Power-Up & Energy Orb pickups.
+   */
+  public spawnPowerupSparks(
+    _pos: THREE.Vector3,
+    _powerType: 'powerup_magnet' | 'powerup_shield' | 'powerup_multiplier' | 'energy'
+  ) {
+    // Clean powerup collection without smoke, pollution or rings
+    return;
+  }
+
+  /**
+   * Explosive neon particle burst + concentric rings + streak trails on 10x / 15x / 25x / 50x combo milestones.
+   */
+  public spawnComboMilestoneBurst(pos: THREE.Vector3, tier: 10 | 15 | 25 | 50) {
     const palette =
       tier >= 50
         ? [0xfde047, 0xe879f9, 0x22d3ee, 0xf43f5e]
         : tier >= 25
         ? [0xe879f9, 0x38bdf8, 0xfbbf24]
+        : tier >= 15
+        ? [0xe879f9, 0x22d3ee, 0xfde047]
         : [0x22d3ee, 0x34d399, 0xbae6fd];
 
-    const rawCount = tier >= 50 ? 40 : tier >= 25 ? 28 : 20;
-    const scaledCount = Math.max(6, Math.round(rawCount * this.particleComplexityScale));
+    const rawCount = tier >= 50 ? 46 : tier >= 25 ? 34 : tier >= 15 ? 28 : 22;
+    const scaledCount = Math.max(8, Math.round(rawCount * this.particleComplexityScale));
     let spawned = 0;
 
     for (let i = 0; i < this.particlePool.length && spawned < scaledCount; i++) {
       const p = this.particlePool[i];
       if (p.life <= 0) {
-        const life = 0.48 + Math.random() * 0.26;
+        const life = (tier >= 15 ? 0.56 : 0.48) + Math.random() * 0.28;
         p.life = life;
         p.maxLife = life;
-        p.gravity = 6.5 + Math.random() * 4;
+        p.gravity = 6.2 + Math.random() * 4;
         p.pos.set(pos.x, pos.y + 0.9, pos.z);
         p.rot.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
-        const s = (tier >= 50 ? 1.45 : tier >= 25 ? 1.25 : 1.05) + Math.random() * 0.6;
-        p.scaleVec.set(s, s * 1.4, s);
+        const s =
+          (tier >= 50 ? 1.5 : tier >= 25 ? 1.32 : tier >= 15 ? 1.22 : 1.08) + Math.random() * 0.6;
+        p.scaleVec.set(s, s * 1.45, s);
 
         _pColor.setHex(palette[spawned % palette.length]);
         _pDummy.position.copy(p.pos);
@@ -2207,10 +2607,10 @@ export class WorldManager {
         this.particleInstanced.setColorAt(p.index, _pColor);
 
         const angle = (spawned / scaledCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.3;
-        const speed = (tier >= 50 ? 6.2 : 4.6) + Math.random() * 4.5;
+        const speed = (tier >= 50 ? 6.6 : tier >= 15 ? 5.5 : 4.6) + Math.random() * 4.5;
         p.vel.set(
           Math.cos(angle) * speed,
-          4.2 + Math.random() * 5.2,
+          4.4 + Math.random() * 5.4,
           Math.sin(angle) * speed + 2.5
         );
         p.spin.set(
@@ -2231,11 +2631,18 @@ export class WorldManager {
     }
 
     _trailCenter.set(pos.x, pos.y + 0.9, pos.z);
-    this.emitSparkRing(_trailCenter, palette[0], tier >= 50 ? 5.2 : 3.8, 0.42);
+    this.spawnNeonStreakBurst(
+      _trailCenter,
+      palette,
+      tier >= 50 ? 14 : tier >= 15 ? 10 : 6,
+      tier >= 15 ? 1.45 : 1.15,
+      tier >= 15 ? 4.2 : 3.2
+    );
+    this.emitSparkRing(_trailCenter, palette[0], tier >= 50 ? 5.6 : tier >= 15 ? 4.6 : 3.8, 0.44);
     if (this.adaptivePerfTier < 2) {
-      this.emitSparkRing(_trailCenter, palette[1], tier >= 50 ? 3.8 : 2.6, 0.3);
-      if (tier >= 25) {
-        this.emitSparkRing(_trailCenter, palette[2], 6.4, 0.52);
+      this.emitSparkRing(_trailCenter, palette[1], tier >= 50 ? 4.2 : tier >= 15 ? 3.4 : 2.6, 0.34);
+      if (tier >= 15) {
+        this.emitSparkRing(_trailCenter, palette[2], tier >= 25 ? 6.6 : 5.4, 0.52);
       }
     }
   }
@@ -2268,6 +2675,57 @@ export class WorldManager {
     }
   }
 
+  public spawnGlassShatterShards(pos: THREE.Vector3) {
+    const shardColors = [0xff1744, 0xff5252, 0xff8a80, 0xe11d48];
+    const targetCount = Math.max(6, Math.round(18 * this.particleComplexityScale));
+    let spawned = 0;
+    for (let i = 0; i < this.particlePool.length && spawned < targetCount; i++) {
+      const p = this.particlePool[i];
+      if (p.life <= 0) {
+        const life = 0.55 + Math.random() * 0.25;
+        p.life = life;
+        p.maxLife = life;
+        p.gravity = 18.0;
+        p.pos.set(
+          pos.x + (Math.random() - 0.5) * 6.5,
+          pos.y + (Math.random() - 0.3) * 0.4,
+          pos.z + (Math.random() - 0.5) * 10.0
+        );
+        p.rot.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+        p.scaleVec.set(
+          0.9 + Math.random() * 0.8,
+          0.25 + Math.random() * 0.25,
+          1.1 + Math.random() * 0.9
+        );
+        _pColor.setHex(shardColors[spawned % shardColors.length]);
+        _pDummy.position.copy(p.pos);
+        _pDummy.rotation.copy(p.rot);
+        _pDummy.scale.copy(p.scaleVec);
+        _pDummy.updateMatrix();
+        this.particleInstanced.setMatrixAt(p.index, _pDummy.matrix);
+        this.particleInstanced.setColorAt(p.index, _pColor);
+        p.vel.set(
+          (Math.random() - 0.5) * 6.5,
+          1.8 + Math.random() * 3.5,
+          (Math.random() - 0.5) * 5.0
+        );
+        p.spin.set(
+          (Math.random() - 0.5) * 14,
+          (Math.random() - 0.5) * 14,
+          (Math.random() - 0.5) * 14
+        );
+        this.activeParticles.push(p);
+        spawned++;
+      }
+    }
+    if (spawned > 0) {
+      this.particleInstanced.instanceMatrix.needsUpdate = true;
+      if (this.particleInstanced.instanceColor) {
+        this.particleInstanced.instanceColor.needsUpdate = true;
+      }
+    }
+  }
+
   private disposeCurrentBoss() {
     if (!this.boss) return;
     this.scene.remove(this.boss.group);
@@ -2276,7 +2734,19 @@ export class WorldManager {
       this.scene.remove(sw.mesh);
       this.disposeObject3D(sw.mesh);
     });
+    this.boss.counterOrbs.forEach((orb) => {
+      this.scene.remove(orb.mesh);
+      this.disposeObject3D(orb.mesh);
+    });
     this.boss = null;
+  }
+
+  public setDifficultyMode(mode: DifficultyMode) {
+    this.difficultyMode = mode;
+  }
+
+  public getDifficultyMode(): DifficultyMode {
+    return this.difficultyMode;
   }
 
   // Generate initial safe zone + lookahead chunks
@@ -2310,9 +2780,24 @@ export class WorldManager {
     this.tutorialGuides = [];
     this.finishPortal = null;
     this.activeLevelConfig = levelConfig;
-    this.adaptiveDensityFactor = Math.max(0.75, Math.min(1.3, adaptiveDensityFactor));
+    this.adaptiveDensityFactor = Math.max(0.75, Math.min(1.45, adaptiveDensityFactor));
     this.portalSpawned = false;
+    this.turboGauntletSpawned = false;
+    this.ambushSpawned = false;
+    this.nextEndlessTurboZ = 210;
+    this.nextEndlessAmbushZ = 320;
     this.spawnCounter = 0;
+    this.pendingWorldAlert =
+      levelConfig.id === 0
+        ? null
+        : {
+            title:
+              this.adaptiveDensityFactor > 1.15
+                ? '⚡ OVERDRIVE LAUNCH · PISTONS & DRONES ACTIVE!'
+                : '🚀 RIFT LAUNCH · SURGE RINGS & DRONES AHEAD!',
+            tone: this.adaptiveDensityFactor > 1.15 ? 'amber' : 'cyan',
+            id: Date.now(),
+          };
     this.levelRngState =
       levelConfig.id === ENDLESS_LEVEL_ID || levelConfig.id === BOSS_RUSH_LEVEL_ID
         ? ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0) || 1
@@ -2330,7 +2815,7 @@ export class WorldManager {
     this.skyUniforms.uLightningFlash.value = 0;
     this.weatherMaterial.opacity = 0;
 
-    // Reset active instanced particles, spark rings & blade waves
+    // Reset active instanced particles, neon ribbon trails, shockwaves, spark rings & blade waves
     if (this.activeParticles.length > 0) {
       for (const p of this.activeParticles) {
         p.life = 0;
@@ -2339,6 +2824,21 @@ export class WorldManager {
       this.activeParticles = [];
       this.particleInstanced.instanceMatrix.needsUpdate = true;
     }
+
+    if (this.activeNeonStreaks.length > 0) {
+      for (const s of this.activeNeonStreaks) {
+        s.life = 0;
+        this.neonStreakInstanced.setMatrixAt(s.index, _zeroMatrix);
+      }
+      this.activeNeonStreaks = [];
+      this.neonStreakInstanced.instanceMatrix.needsUpdate = true;
+    }
+
+    for (const sw of this.activeDashShockwaves) {
+      sw.life = 0;
+      sw.group.visible = false;
+    }
+    this.activeDashShockwaves = [];
 
     for (const r of this.activeSparkRings) {
       r.life = 0;
@@ -2352,18 +2852,18 @@ export class WorldManager {
       w.mesh.visible = false;
     }
 
-    // Reset distant scenery & cloud wisps Z positions cleanly
+    // Reset distant scenery & peripheral cloud wisps Z positions cleanly
     this.cloudData.forEach((c, i) => {
-      c.z = i * 18 - 40;
+      c.z = i * 18 + 20;
       _dummy.position.set(c.x, c.y, c.z);
-      _dummy.scale.set(c.scale * 1.8, c.scale * 0.75, c.scale * 1.8);
+      _dummy.scale.set(c.scale * 1.8, c.scale * 0.72, c.scale * 1.8);
       _dummy.updateMatrix();
       this.cloudsInstanced.setMatrixAt(i, _dummy.matrix);
     });
     this.cloudsInstanced.instanceMatrix.needsUpdate = true;
 
     this.cloudWispData.forEach((w, i) => {
-      w.z = i * 9 - 20;
+      w.z = i * 9 + 18;
       _dummy.position.set(w.x, w.y, w.z);
       _dummy.rotation.set(0, 0, 0);
       _dummy.scale.set(w.sx, w.sy, w.sz);
@@ -2376,7 +2876,7 @@ export class WorldManager {
       isl.position.z = i * 45;
     });
 
-    // Apply initial shader skybox, fog, and lighting colors
+    // Apply initial shader skybox, linear distant fog, and crisp lighting colors
     if (levelConfig.id === ENDLESS_LEVEL_ID) {
       const initialPreset = ENDLESS_ATMOSPHERES[0];
       this.currentAtmosphereLabel = initialPreset.label;
@@ -2392,9 +2892,10 @@ export class WorldManager {
       this.skyUniforms.uStarOpacity.value = initialPreset.starOpacity;
 
       this.scene.background = new THREE.Color(initialPreset.skyTop);
-      if (this.scene.fog instanceof THREE.FogExp2) {
+      if (this.scene.fog instanceof THREE.Fog) {
         this.scene.fog.color.setHex(initialPreset.fog);
-        this.scene.fog.density = initialPreset.fogDensity;
+        this.scene.fog.near = 145;
+        this.scene.fog.far = 500;
       }
       this.dirLight.color.setHex(initialPreset.sun);
       this.dirLight.intensity = initialPreset.dirIntensity;
@@ -2413,12 +2914,13 @@ export class WorldManager {
       this.skyUniforms.uStarOpacity.value = 0.12;
 
       this.scene.background = new THREE.Color(levelConfig.skyColors.top);
-      if (this.scene.fog instanceof THREE.FogExp2) {
+      if (this.scene.fog instanceof THREE.Fog) {
         this.scene.fog.color.set(levelConfig.skyColors.fog);
-        this.scene.fog.density = 0.00095;
+        this.scene.fog.near = 145;
+        this.scene.fog.far = 500;
       }
       this.dirLight.color.set(levelConfig.skyColors.sun);
-      this.dirLight.intensity = 2.55;
+      this.dirLight.intensity = 2.65;
       this.hemiLight.color.setHex(0xe0f2fe);
       this.hemiLight.groundColor.setHex(0x0369a1);
       this.weatherPoints.visible = false;
@@ -2449,33 +2951,71 @@ export class WorldManager {
       return;
     }
 
-    // --- Boss Rush Arena Start (id === BOSS_RUSH_LEVEL_ID) ---
-    if (levelConfig.id === BOSS_RUSH_LEVEL_ID) {
+    // --- Boss Rush & Elite Sky Boss Arena Start ---
+    if (levelConfig.id === BOSS_RUSH_LEVEL_ID || levelConfig.id === ELITE_BOSS_LEVEL_ID) {
       this.createPlatform(0, 0, 27.5, 9.2, 2, 95, false, false);
       this.spawnCoinLine(-2.6, 1.0, 12, 4);
       this.spawnCoinLine(2.6, 1.0, 12, 4);
       this.spawnEnergyOrb(0, 1.35, 18);
       this.spawnCrystal(0, 1.45, 36);
       this.nextSpawnZ = 75;
-      this.spawnBoss(0, 3, 22, BOSS_RUSH_LEVEL_ID, 1);
+      this.spawnBoss(0, 3, 22, levelConfig.id, 1);
       this.streamWorldAhead(0);
       return;
     }
 
-    // 1. GUARANTEED 75-METER SAFE STARTING RUNWAY (z = -20 to +75)
-    const safeStartLength = 95;
-    this.createPlatform(0, 0, 27.5, 8.6, 2, safeStartLength, false, false);
+    const isEasyLevelStart = levelConfig.id >= 1 && levelConfig.id <= 5;
+    if (isEasyLevelStart) {
+      const safeStartLength = 112;
+      this.createPlatform(0, 0, 36, 8.6, 2, safeStartLength, false, false);
+      this.spawnCoinLine(-2.6, 1.0, 15, 8);
+      this.spawnCoinLine(0, 1.0, 30, 8);
+      this.spawnCoinLine(2.6, 1.0, 45, 8);
+      this.spawnPowerUp(0, 1.38, 25, 'powerup_magnet');
+      this.spawnPowerUp(-2.6, 1.38, 60, 'powerup_magnet');
+      this.spawnPowerUp(2.6, 1.38, 85, 'powerup_magnet');
+      this.nextSpawnZ = 92;
+      this.streamWorldAhead(0);
+      return;
+    }
 
-    // Reachable Coins, Crystals & Intro Rift Orb on the safe starting runway
-    this.spawnCoinLine(0, 1.0, 10, 5);
-    this.spawnCoinArc(-2.6, 1.0, 28, 4);
-    this.spawnCoinArc(2.6, 1.0, 44, 4);
-    this.spawnCrystal(0, 1.35, 58);
-    this.spawnPowerUp(0, 1.4, 68, 'powerup_multiplier');
+    // 1. THRILLING OPENING RIFT LAUNCH GAUNTLET (z = -20 to +92)
+    // Immediate turbo launch pad, Hyper-Surge Ring, Sentinel Drone, Sky-Piston Slammer, Split Sky-Bridge & Rift Gate!
+    const safeStartLength = 112;
+    this.createPlatform(0, 0, 36, 8.6, 2, safeStartLength, false, false);
 
-    this.nextSpawnZ = 75;
+    // Instant starting Turbo Boost + Opening Hyper-Surge Ring (+45 Dash Energy + Speed Burst!)
+    this.spawnSpeedPad(0, 0.05, 12);
+    this.spawnCoinLine(0, 1.0, 16, 4);
+    this.spawnSurgeRing(0, 1.45, 24);
 
-    // 2. Stream initial lookahead chunks up to 220m
+    // Sweeping Sentinel Drone patrolling across center & side lanes + coin arcs
+    this.spawnSweeperDrone(0, 1.35, 34, 2.5, 2.45);
+    this.spawnCoinArc(-2.6, 1.0, 30, 3);
+    this.spawnCoinArc(2.6, 1.0, 30, 3);
+
+    // Rhythmic Sky-Piston Slammer guarding center + sweeping Shock Ring
+    this.spawnCrusherPiston(0, 44, 2.55);
+    this.spawnShockRing(-1.2, 1.35, 53, 2.2, 2.15);
+
+    // Split High Sky-Bridge Risk/Reward Route vs Ground Gauntlet (z = 51..74)
+    this.spawnJumpPad(-2.6, 0.05, 51);
+    this.createPlatform(-2.6, 2.5, 62, 2.6, 0.6, 14, false, false);
+    this.spawnSurgeRing(-2.6, 3.85, 59);
+    this.spawnCrystal(-2.6, 3.85, 65);
+    this.spawnRotatingBlade(0, 1.3, 58);
+    this.spawnLaserGrid(2.6, 1.4, 62);
+    this.spawnPlasmaMine(0, 1.35, 69, 2.5);
+    this.spawnPulseBarrier(2.6, 1.2, 72, 3.0);
+
+    // Closing Smashable Rift Gate & Multipliers before main level sectors
+    this.spawnEnergyOrb(-2.6, 1.35, 77);
+    this.spawnPowerUp(2.6, 1.4, 77, 'powerup_multiplier');
+    this.spawnRiftGate(0, 1.8, 84);
+
+    this.nextSpawnZ = 92;
+
+    // 2. Stream initial lookahead chunks up to 240m
     this.streamWorldAhead(0);
   }
 
@@ -2595,7 +3135,8 @@ export class WorldManager {
     const levelConfig = this.activeLevelConfig;
     const isEndless = levelConfig.id === ENDLESS_LEVEL_ID;
     const isBossRush = levelConfig.id === BOSS_RUSH_LEVEL_ID;
-    const isCampaignBossStage = !isEndless && !isBossRush && isBossLevel(levelConfig.id);
+    const isEliteBossStage = levelConfig.id === ELITE_BOSS_LEVEL_ID;
+    const isCampaignBossStage = !isEndless && !isBossRush && !isEliteBossStage && isBossLevel(levelConfig.id);
     const totalLength = levelConfig.trackLength;
     const lookaheadZ = heroZ + 170;
     const lanes: (-2.6 | 0 | 2.6)[] = [-2.6, 0, 2.6];
@@ -2616,10 +3157,11 @@ export class WorldManager {
     }
 
     while (this.nextSpawnZ < lookaheadZ) {
-      // Dedicated wide continuous boss pursuit deck during Boss Rush or active Boss Fight
-      if (isBossRush || (this.boss && this.boss.state.active)) {
+      // Dedicated wide continuous boss pursuit deck during Boss Rush, Elite Boss, or active Boss Fight
+      if (isBossRush || isEliteBossStage || (this.boss && this.boss.state.active)) {
         const segLen = 28;
-        this.createPlatform(0, 0, this.nextSpawnZ + segLen / 2, 9.2, 2, segLen, false, false);
+        const isRedGlassTile = isBossRush && this.spawnCounter % 4 === 3;
+        this.createPlatform(0, 0, this.nextSpawnZ + segLen / 2, isRedGlassTile ? 8.4 : 9.2, 2, segLen, isRedGlassTile, false);
         this.spawnCounter++;
         const pickupLane = lanes[this.spawnCounter % lanes.length];
         if (this.spawnCounter % 2 === 0) {
@@ -2670,18 +3212,140 @@ export class WorldManager {
 
       // --- Dynamic Distance-Based + Adaptive Difficulty + Campaign Stage Scaling ---
       const distanceMeters = Math.max(0, this.nextSpawnZ);
-      const campaignTierBoost =
-        !isEndless && levelConfig.id > 8
-          ? Math.min(2.0, Math.floor((levelConfig.id - 1) / 50) * 0.1)
-          : 0;
-      const tierSteps = Math.floor(distanceMeters / 500) + campaignTierBoost;
-      const adaptiveMult = this.adaptiveDensityFactor;
-      const obstacleFrequency = Math.min(0.97, (0.55 + tierSteps * 0.14) * adaptiveMult);
-      const extraObstacleChance = Math.min(0.8, (tierSteps * 0.18 + 0.08) * adaptiveMult);
-      const baseSegmentLen = Math.max(13, 24 - tierSteps * 2.0 - (adaptiveMult - 1) * 4);
-      const segmentLen = baseSegmentLen + this.nextRand() * 6;
+      const levelId = levelConfig.id;
+      const isEasyLevel = !isEndless && levelId >= 1 && levelId <= 5;
+
+      const campaignTierBoost = isEasyLevel
+        ? 0
+        : !isEndless && levelId >= 6
+        ? (levelId - 5) * 0.95 + 3.2
+        : 0;
+      const tierSteps = Math.floor(distanceMeters / 360) + campaignTierBoost;
+      const diffTuning = getDifficultyTuning(this.difficultyMode);
+      const adaptiveMult = this.adaptiveDensityFactor * diffTuning.densityMult;
+      const obstacleFrequency = isEasyLevel
+        ? diffTuning.id === 'extreme'
+          ? 0.45
+          : diffTuning.id === 'hard'
+          ? 0.25
+          : 0
+        : Math.min(1.0, (0.88 + tierSteps * 0.15) * adaptiveMult);
+      const extraObstacleChance = isEasyLevel
+        ? diffTuning.id === 'extreme'
+          ? 0.3
+          : diffTuning.id === 'hard'
+          ? 0.15
+          : 0
+        : Math.min(0.98, (0.72 + tierSteps * 0.18) * adaptiveMult);
+      const baseSegmentLen = isEasyLevel
+        ? Math.max(18.0, 25.0 - (diffTuning.densityMult - 1) * 6.5)
+        : Math.max(9.6, 16.5 - tierSteps * 1.8 - (adaptiveMult - 1) * 3.8);
+      const segmentLen = baseSegmentLen + this.nextRand() * 3.2;
+
+      // Stage 1 Mid-Track Event: Turbo Hyper-Surge Gauntlet (32% track / every 210m in Endless - Disabled on easy levels 1-5)
+      const triggerAdventureTurbo =
+        !isEasyLevel &&
+        !isEndless &&
+        !this.turboGauntletSpawned &&
+        totalLength > 210 &&
+        this.nextSpawnZ >= totalLength * 0.32 &&
+        this.nextSpawnZ < totalLength - 85;
+      const triggerEndlessTurbo = isEndless && this.nextSpawnZ >= this.nextEndlessTurboZ;
+
+      if (triggerAdventureTurbo || triggerEndlessTurbo) {
+        if (triggerAdventureTurbo) {
+          this.turboGauntletSpawned = true;
+        } else {
+          this.nextEndlessTurboZ += 210;
+        }
+        this.pendingWorldAlert = {
+          title: '⚡ TURBO GAUNTLET · SURGE RINGS & PISTONS!',
+          tone: 'amber',
+          id: Math.round(performance.now()) + this.spawnCounter + 1,
+        };
+        const turboLen = 38;
+        this.createPlatform(0, 0, this.nextSpawnZ + turboLen / 2, 8.6, 2, turboLen, false, false);
+        this.spawnCounter++;
+        this.spawnSpeedPad(0, 0.05, this.nextSpawnZ + 4);
+        this.spawnSurgeRing(0, 1.5, this.nextSpawnZ + 11);
+        this.spawnCrusherPiston(-2.6, this.nextSpawnZ + 19, 2.75 + tierSteps * 0.2);
+        this.spawnCrusherPiston(2.6, this.nextSpawnZ + 19, 2.75 + tierSteps * 0.2);
+        this.spawnJumpPad(0, 0.05, this.nextSpawnZ + 22);
+        this.spawnSurgeRing(0, 3.6, this.nextSpawnZ + 28);
+        this.spawnPulseBarrier(0, 1.2, this.nextSpawnZ + 32, 3.2);
+        this.spawnCrystal(0, 1.6, this.nextSpawnZ + 35);
+        this.nextSpawnZ += turboLen + 2.4;
+        continue;
+      }
+
+      // Stage 2 Mid-Track Climax Event: Elite Sentinel Ambush Wave (66% track / every 320m in Endless - Disabled on easy levels 1-5)
+      const triggerAdventureAmbush =
+        !isEasyLevel &&
+        !isEndless &&
+        !this.ambushSpawned &&
+        totalLength > 190 &&
+        this.nextSpawnZ >= totalLength * 0.66 &&
+        this.nextSpawnZ < totalLength - 65;
+      const triggerEndlessAmbush = isEndless && this.nextSpawnZ >= this.nextEndlessAmbushZ;
+
+      if (triggerAdventureAmbush || triggerEndlessAmbush) {
+        if (triggerAdventureAmbush) {
+          this.ambushSpawned = true;
+        } else {
+          this.nextEndlessAmbushZ += 320;
+        }
+        this.pendingWorldAlert = {
+          title: '⚠ ELITE AMBUSH · PISTONS, MINES & DRONES!',
+          tone: 'rose',
+          id: Math.round(performance.now()) + this.spawnCounter + 2,
+        };
+        const ambushLen = 40;
+        this.createPlatform(0, 0, this.nextSpawnZ + ambushLen / 2, 8.6, 2, ambushLen, false, false);
+        this.spawnCounter++;
+        this.spawnSweeperDrone(-1.3, 1.35, this.nextSpawnZ + 8, 2.6, 2.8 + tierSteps * 0.25);
+        this.spawnShockRing(0, 1.38, this.nextSpawnZ + 15, 2.4, 2.45 + tierSteps * 0.2);
+        this.spawnCrusherPiston(0, this.nextSpawnZ + 21, 2.9 + tierSteps * 0.22);
+        this.spawnPlasmaMine(-2.6, 1.35, this.nextSpawnZ + 23, 2.7);
+        this.spawnPulseBarrier(2.6, 1.2, this.nextSpawnZ + 24, 3.3);
+        this.spawnSweeperDrone(1.3, 1.35, this.nextSpawnZ + 30, 2.6, 3.1 + tierSteps * 0.25);
+        this.spawnRiftGate(0, 1.8, this.nextSpawnZ + 36);
+        this.spawnEnergyOrb(0, 1.35, this.nextSpawnZ + 12);
+        this.spawnCrystal(0, 1.55, this.nextSpawnZ + 32);
+        this.spawnCoinArc(0, 1.2, this.nextSpawnZ + 27, 4);
+        this.nextSpawnZ += ambushLen + 2.5;
+        continue;
+      }
 
       this.spawnCounter++;
+
+      if (isEasyLevel) {
+        const easySegLen = 25;
+        this.createPlatform(0, 0, this.nextSpawnZ + easySegLen / 2, 8.6, 2, easySegLen, false, false);
+        const lane = lanes[this.spawnCounter % lanes.length];
+        const altLane = lanes[(this.spawnCounter + 1) % lanes.length];
+        this.spawnCoinLine(lane, 1.0, this.nextSpawnZ + 4, 8);
+        this.spawnCoinLine(altLane, 1.0, this.nextSpawnZ + 12, 6);
+        if (this.spawnCounter % 2 === 0) {
+          this.spawnPowerUp(altLane, 1.38, this.nextSpawnZ + 15, 'powerup_magnet');
+        }
+        this.nextSpawnZ += easySegLen;
+        continue;
+      }
+
+      // Red Glass Collapsible Skybridge between major obstacle sections (Level 6+ & Endless)
+      if (!isEasyLevel && this.spawnCounter % 5 === 2) {
+        const redGlassLen = 18;
+        this.createPlatform(0, 0, this.nextSpawnZ + redGlassLen / 2, 8.4, 2, redGlassLen, true, false);
+        this.spawnCounter++;
+        if (this.nextRand() > 0.4) {
+          this.spawnSpeedPad(0, 0.05, this.nextSpawnZ + 3);
+        }
+        this.spawnCrystal(0, 1.5, this.nextSpawnZ + redGlassLen * 0.5);
+        this.spawnCoinLine(0, 1.0, this.nextSpawnZ + 5, 4);
+        this.nextSpawnZ += redGlassLen + 2.6;
+        continue;
+      }
+
       const theme = isEndless
         ? ([
             'sky_bridge',
@@ -2695,7 +3359,7 @@ export class WorldManager {
         : levelConfig.theme;
 
       if (theme === 'broken_island') {
-        const isMoving = this.nextRand() > 0.55;
+        const isMoving = this.nextRand() > 0.45;
         this.createPlatform(
           0,
           0,
@@ -2706,66 +3370,82 @@ export class WorldManager {
           false,
           isMoving,
           'x',
-          1.8,
-          1.5 + tierSteps * 0.15
+          1.85,
+          1.6 + tierSteps * 0.16
         );
 
-        if (this.nextRand() < obstacleFrequency) {
-          const chosenLane = lanes[Math.floor(this.nextRand() * lanes.length)];
-          this.spawnLaserGrid(chosenLane, 1.4, this.nextSpawnZ + segmentLen * 0.5);
-
+        const chosenLane = lanes[Math.floor(this.nextRand() * lanes.length)];
+        const safeLanes = lanes.filter((l) => l !== chosenLane);
+        if (this.spawnCounter % 4 === 0) {
+          this.spawnShockRing(chosenLane, 1.38, this.nextSpawnZ + segmentLen * 0.5, 2.2, 2.35 + tierSteps * 0.2);
+        } else if (this.spawnCounter % 4 === 2) {
+          this.spawnSweeperDrone(chosenLane, 1.35, this.nextSpawnZ + segmentLen * 0.5, 2.4, 2.4 + tierSteps * 0.2);
+        } else if (this.nextRand() < obstacleFrequency) {
+          this.spawnLaserGrid(chosenLane, 1.4, this.nextSpawnZ + segmentLen * 0.45);
           if (this.nextRand() < extraObstacleChance) {
-            const otherLanes = lanes.filter((l) => l !== chosenLane);
-            const secondLane = otherLanes[Math.floor(this.nextRand() * otherLanes.length)];
-            this.spawnRotatingBlade(secondLane, 1.35, this.nextSpawnZ + segmentLen * 0.8);
+            this.spawnPlasmaMine(safeLanes[0], 1.35, this.nextSpawnZ + segmentLen * 0.78, 2.4);
           }
-
-          const safeLanes = lanes.filter((l) => l !== chosenLane);
-          this.spawnCrystal(safeLanes[0], 1.5, this.nextSpawnZ + segmentLen * 0.5);
-        } else {
-          this.spawnCoinArc(0, 1.0, this.nextSpawnZ + 3, 4);
         }
-
-        this.nextSpawnZ += segmentLen + 3.5;
+        if (this.spawnCounter % 5 === 0) {
+          this.spawnSurgeRing(safeLanes[safeLanes.length - 1], 1.45, this.nextSpawnZ + segmentLen * 0.35);
+        }
+        this.spawnCrystal(safeLanes[0], 1.5, this.nextSpawnZ + segmentLen * 0.5);
+        this.spawnCoinArc(safeLanes[safeLanes.length - 1], 1.1, this.nextSpawnZ + 3, 4);
+        this.nextSpawnZ += segmentLen + 3.1;
       } else if (theme === 'ancient_temple') {
-        const isCollapse = this.nextRand() > 0.55;
+        const isCollapse = this.nextRand() > 0.44;
         this.createPlatform(0, 0, this.nextSpawnZ + segmentLen / 2, 8.2, 2, segmentLen, isCollapse);
 
         const bladeLane = lanes[Math.floor(this.nextRand() * lanes.length)];
-        if (this.nextRand() < obstacleFrequency) {
-          this.spawnRotatingBlade(bladeLane, 1.35, this.nextSpawnZ + segmentLen * 0.5);
-        }
-
         const openLanes = lanes.filter((l) => l !== bladeLane);
         const coinLane = openLanes[Math.floor(this.nextRand() * openLanes.length)];
+
+        if (this.spawnCounter % 4 === 0) {
+          this.spawnPulseBarrier(bladeLane, 1.15, this.nextSpawnZ + segmentLen * 0.52, 2.95);
+        } else if (this.spawnCounter % 4 === 2) {
+          this.spawnCrusherPiston(bladeLane, this.nextSpawnZ + segmentLen * 0.5, 2.55 + tierSteps * 0.18);
+        } else if (this.nextRand() < obstacleFrequency) {
+          this.spawnRotatingBlade(bladeLane, 1.35, this.nextSpawnZ + segmentLen * 0.5);
+        }
+        if (this.nextRand() < extraObstacleChance) {
+          this.spawnSpikedRoller(openLanes[0] === 0 ? 1.4 : 0, 1.25, this.nextSpawnZ + segmentLen * 0.78);
+        }
 
         if (this.nextRand() > 0.45) {
           this.spawnSpeedPad(coinLane, 0.05, this.nextSpawnZ + 3);
         }
-
-        if (this.nextRand() < 0.3 + tierSteps * 0.08) {
-          this.spawnRiftGate(0, 1.8, this.nextSpawnZ + segmentLen * 0.85);
-          this.spawnEnergyOrb(coinLane, 1.3, this.nextSpawnZ + segmentLen * 0.3);
+        if (this.nextRand() < 0.38 + tierSteps * 0.08) {
+          this.spawnRiftGate(0, 1.8, this.nextSpawnZ + segmentLen * 0.88);
+          this.spawnEnergyOrb(coinLane, 1.3, this.nextSpawnZ + segmentLen * 0.25);
         }
-
         this.spawnCoinLine(coinLane, 1.0, this.nextSpawnZ + 5, 4);
         this.nextSpawnZ += segmentLen + 2;
       } else if (theme === 'crystal_cave') {
         this.createPlatform(0, 0, this.nextSpawnZ + segmentLen / 2, 8.2, 2, segmentLen, false);
 
         const safeLane = lanes[Math.floor(this.nextRand() * lanes.length)];
-        if (this.nextRand() < obstacleFrequency) {
-          const rollerX = safeLane === 0 ? 2.0 : safeLane === -2.6 ? 1.3 : -1.3;
-          this.spawnSpikedRoller(rollerX, 1.25, this.nextSpawnZ + segmentLen * 0.5);
+        const otherLane = lanes.filter((l) => l !== safeLane)[0];
+        if (this.spawnCounter % 3 === 1) {
+          // Elevated Sky-Bridge path above spiked roller & surge ring reward
+          this.spawnJumpPad(safeLane, 0.05, this.nextSpawnZ + 3.2);
+          this.createPlatform(safeLane, 2.5, this.nextSpawnZ + segmentLen * 0.62, 2.5, 0.55, segmentLen * 0.55, false, false);
+          this.spawnSurgeRing(safeLane, 3.8, this.nextSpawnZ + segmentLen * 0.45);
+          this.spawnCrystal(safeLane, 3.85, this.nextSpawnZ + segmentLen * 0.68);
+          this.spawnSpikedRoller(0, 1.25, this.nextSpawnZ + segmentLen * 0.55);
+        } else {
+          if (this.nextRand() < obstacleFrequency) {
+            const rollerX = safeLane === 0 ? 2.0 : safeLane === -2.6 ? 1.3 : -1.3;
+            this.spawnSpikedRoller(rollerX, 1.25, this.nextSpawnZ + segmentLen * 0.48);
+          }
+          if (this.spawnCounter % 3 === 2) {
+            this.spawnPlasmaMine(otherLane, 1.35, this.nextSpawnZ + segmentLen * 0.66, 2.6);
+          } else if (this.nextRand() < extraObstacleChance) {
+            this.spawnSweeperDrone(0, 1.35, this.nextSpawnZ + segmentLen * 0.76, 2.4, 2.55 + tierSteps * 0.2);
+          }
+          this.spawnCrystal(safeLane, 1.5, this.nextSpawnZ + segmentLen * 0.5);
         }
-
-        if (this.nextRand() > 0.5) {
-          this.spawnJumpPad(safeLane, 0.05, this.nextSpawnZ + 3);
-        }
-
-        this.spawnCrystal(safeLane, 1.5, this.nextSpawnZ + segmentLen * 0.5);
         this.spawnCoinLine(safeLane, 1.0, this.nextSpawnZ + 2, 3);
-        this.nextSpawnZ += segmentLen + 2.5;
+        this.nextSpawnZ += segmentLen + 2.4;
       } else if (theme === 'neon_citadel') {
         this.createPlatform(0, 0, this.nextSpawnZ + segmentLen / 2, 8.4, 2, segmentLen, false);
 
@@ -2774,15 +3454,19 @@ export class WorldManager {
 
         this.spawnSpeedPad(safeLane, 0.05, this.nextSpawnZ + 3.2);
         this.spawnCoinLine(safeLane, 1.0, this.nextSpawnZ + 6, 4);
-        this.spawnLaserGrid(hazardLanes[0], 1.4, this.nextSpawnZ + segmentLen * 0.45);
-        if (this.nextRand() < 0.72) {
+        this.spawnPulseBarrier(hazardLanes[0], 1.2, this.nextSpawnZ + segmentLen * 0.45, 3.05);
+        if (this.nextRand() < 0.82) {
           this.spawnLaserGrid(hazardLanes[1], 1.4, this.nextSpawnZ + segmentLen * 0.65);
         }
-        if (this.spawnCounter % 2 === 0) {
+        if (this.spawnCounter % 3 === 0) {
+          this.spawnShockRing(0, 1.38, this.nextSpawnZ + segmentLen * 0.78, 2.3, 2.5);
+          this.spawnSurgeRing(safeLane, 1.45, this.nextSpawnZ + segmentLen * 0.3);
+        } else if (this.spawnCounter % 2 === 0) {
           this.spawnRiftGate(0, 1.8, this.nextSpawnZ + segmentLen * 0.85);
           this.spawnEnergyOrb(safeLane, 1.35, this.nextSpawnZ + segmentLen * 0.25);
         } else {
-          this.spawnCrystal(safeLane, 1.5, this.nextSpawnZ + segmentLen * 0.75);
+          this.spawnSweeperDrone(0, 1.35, this.nextSpawnZ + segmentLen * 0.76, 2.5, 2.75);
+          this.spawnCrystal(safeLane, 1.5, this.nextSpawnZ + segmentLen * 0.55);
         }
 
         this.nextSpawnZ += segmentLen + 2.2;
@@ -2793,19 +3477,20 @@ export class WorldManager {
         const openLane = lanes[Math.floor(this.nextRand() * lanes.length)];
         const dangerLanes = lanes.filter((l) => l !== openLane);
 
-        this.spawnRotatingBlade(dangerLanes[0], 1.35, this.nextSpawnZ + segmentLen * 0.45);
-        if (this.nextRand() < 0.68) {
-          this.spawnRotatingBlade(dangerLanes[1], 1.35, this.nextSpawnZ + segmentLen * 0.72);
+        this.spawnCrusherPiston(dangerLanes[0], this.nextSpawnZ + segmentLen * 0.45, 2.75 + tierSteps * 0.2);
+        if (this.nextRand() < 0.78) {
+          this.spawnSweeperDrone(dangerLanes[1], 1.35, this.nextSpawnZ + segmentLen * 0.72, 2.5, 2.85);
         }
         if (this.nextRand() > 0.45) {
           this.spawnJumpPad(openLane, 0.05, this.nextSpawnZ + 2.8);
+          this.spawnSurgeRing(openLane, 3.25, this.nextSpawnZ + 6.5);
           this.spawnCoinArc(openLane, 1.8, this.nextSpawnZ + 5, 4);
         } else {
           this.spawnCoinLine(openLane, 1.0, this.nextSpawnZ + 4, 4);
         }
         this.spawnCrystal(openLane, 1.5, this.nextSpawnZ + segmentLen * 0.65);
 
-        this.nextSpawnZ += segmentLen + 2.6;
+        this.nextSpawnZ += segmentLen + 2.5;
       } else if (theme === 'omega_zenith') {
         const isMoving = this.spawnCounter % 3 === 1;
         this.createPlatform(
@@ -2826,36 +3511,58 @@ export class WorldManager {
         const blocked = lanes.filter((l) => l !== heroLane);
 
         this.spawnSpeedPad(heroLane, 0.05, this.nextSpawnZ + 2.5);
-        this.spawnRotatingBlade(blocked[0], 1.35, this.nextSpawnZ + segmentLen * 0.4);
-        this.spawnLaserGrid(blocked[1], 1.4, this.nextSpawnZ + segmentLen * 0.62);
+        this.spawnPulseBarrier(blocked[0], 1.2, this.nextSpawnZ + segmentLen * 0.4, 3.25);
+        this.spawnCrusherPiston(blocked[1], this.nextSpawnZ + segmentLen * 0.56, 3.0);
+        this.spawnShockRing(0, 1.38, this.nextSpawnZ + segmentLen * 0.72, 2.5, 2.8);
         if (this.spawnCounter % 2 === 1) {
           this.spawnRiftGate(0, 1.8, this.nextSpawnZ + segmentLen * 0.86);
           this.spawnEnergyOrb(heroLane, 1.35, this.nextSpawnZ + segmentLen * 0.22);
+        } else {
+          this.spawnSurgeRing(heroLane, 1.5, this.nextSpawnZ + segmentLen * 0.35);
         }
         this.spawnCrystal(heroLane, 1.5, this.nextSpawnZ + segmentLen * 0.55);
         this.spawnCoinArc(heroLane, 1.2, this.nextSpawnZ + 4, 4);
 
-        this.nextSpawnZ += segmentLen + 3.0;
+        this.nextSpawnZ += segmentLen + 2.8;
       } else {
+        // 'sky_bridge': Richer multi-hazard runs with Pistons, Shock Rings, Plasma Mines, Drones & Sky Bridges
         this.createPlatform(0, 0, this.nextSpawnZ + segmentLen / 2, 8.2, 2, segmentLen, false);
 
-        if (this.nextRand() < obstacleFrequency) {
-          const obsLane = lanes[Math.floor(this.nextRand() * lanes.length)];
-          this.spawnRotatingBlade(obsLane, 1.35, this.nextSpawnZ + segmentLen * 0.5);
+        const obsLane = lanes[Math.floor(this.nextRand() * lanes.length)];
+        const freeLanes = lanes.filter((l) => l !== obsLane);
 
-          if (this.nextRand() < extraObstacleChance) {
-            const remaining = lanes.filter((l) => l !== obsLane);
-            this.spawnLaserGrid(remaining[0], 1.4, this.nextSpawnZ + segmentLen * 0.8);
-          }
-
-          const freeLanes = lanes.filter((l) => l !== obsLane);
+        if (this.spawnCounter % 5 === 1) {
+          this.spawnCrusherPiston(obsLane, this.nextSpawnZ + segmentLen * 0.48, 2.55 + tierSteps * 0.18);
+          this.spawnPlasmaMine(freeLanes[0], 1.35, this.nextSpawnZ + segmentLen * 0.72, 2.4);
+          this.spawnCoinLine(freeLanes[freeLanes.length - 1], 1.0, this.nextSpawnZ + 4, 4);
+          this.spawnCrystal(freeLanes[freeLanes.length - 1], 1.45, this.nextSpawnZ + segmentLen * 0.65);
+        } else if (this.spawnCounter % 5 === 2) {
+          this.spawnShockRing(0, 1.38, this.nextSpawnZ + segmentLen * 0.5, 2.4, 2.35 + tierSteps * 0.18);
+          this.spawnSurgeRing(freeLanes[0], 1.45, this.nextSpawnZ + segmentLen * 0.25);
           this.spawnCoinLine(freeLanes[0], 1.0, this.nextSpawnZ + 4, 4);
-          if (this.nextRand() > 0.4) {
-            this.spawnCrystal(freeLanes[freeLanes.length - 1], 1.4, this.nextSpawnZ + segmentLen * 0.5);
+          this.spawnCrystal(freeLanes[freeLanes.length - 1], 1.45, this.nextSpawnZ + segmentLen * 0.65);
+        } else if (this.spawnCounter % 5 === 3) {
+          this.spawnJumpPad(freeLanes[0], 0.05, this.nextSpawnZ + 3.2);
+          this.createPlatform(freeLanes[0], 2.4, this.nextSpawnZ + segmentLen * 0.62, 2.6, 0.55, segmentLen * 0.52, false, false);
+          this.spawnSurgeRing(freeLanes[0], 3.7, this.nextSpawnZ + segmentLen * 0.48);
+          this.spawnCrystal(freeLanes[0], 3.75, this.nextSpawnZ + segmentLen * 0.7);
+          this.spawnPulseBarrier(obsLane, 1.2, this.nextSpawnZ + segmentLen * 0.45, 2.95);
+          this.spawnRotatingBlade(freeLanes[freeLanes.length - 1], 1.35, this.nextSpawnZ + segmentLen * 0.7);
+        } else if (this.nextRand() < obstacleFrequency) {
+          this.spawnRotatingBlade(obsLane, 1.35, this.nextSpawnZ + segmentLen * 0.45);
+          if (this.nextRand() < extraObstacleChance) {
+            this.spawnLaserGrid(freeLanes[0], 1.4, this.nextSpawnZ + segmentLen * 0.78);
           }
+          if (this.spawnCounter % 2 === 0) {
+            this.spawnRiftGate(0, 1.8, this.nextSpawnZ + segmentLen * 0.9);
+            this.spawnEnergyOrb(freeLanes[freeLanes.length - 1], 1.35, this.nextSpawnZ + segmentLen * 0.25);
+          }
+          this.spawnCoinLine(freeLanes[0], 1.0, this.nextSpawnZ + 4, 4);
+          this.spawnCrystal(freeLanes[freeLanes.length - 1], 1.45, this.nextSpawnZ + segmentLen * 0.55);
         } else {
+          this.spawnSweeperDrone(0, 1.35, this.nextSpawnZ + segmentLen * 0.5, 2.4, 2.4);
           this.spawnCoinArc(0, 1.0, this.nextSpawnZ + 4, 4);
-          this.spawnCrystal(0, 1.4, this.nextSpawnZ + segmentLen * 0.6);
+          this.spawnCrystal(0, 1.45, this.nextSpawnZ + segmentLen * 0.6);
         }
 
         this.nextSpawnZ += segmentLen + 2;
@@ -2931,7 +3638,7 @@ export class WorldManager {
 
     const topMesh = new THREE.Mesh(
       this.unitBoxGeo,
-      isCollapsible ? this.hazardMaterial : this.stoneMaterial
+      isCollapsible ? this.redGlassPlatformMaterial : this.stoneMaterial
     );
     topMesh.scale.set(w, 0.4, d);
     topMesh.position.y = y;
@@ -2939,27 +3646,46 @@ export class WorldManager {
     topMesh.receiveShadow = true;
     group.add(topMesh);
 
-    const leftCurb = new THREE.Mesh(this.unitBoxGeo, this.curbMaterial);
-    leftCurb.scale.set(0.3, 0.25, d);
-    leftCurb.position.set(-w / 2 + 0.15, y + 0.2, 0);
-    group.add(leftCurb);
+    if (isCollapsible) {
+      // High-tech red glass glowing neon curbs with warning border
+      const leftCurb = new THREE.Mesh(this.unitBoxGeo, this.redGlassCurbMaterial);
+      leftCurb.scale.set(0.32, 0.28, d);
+      leftCurb.position.set(-w / 2 + 0.16, y + 0.22, 0);
+      group.add(leftCurb);
 
-    const rightCurb = new THREE.Mesh(this.unitBoxGeo, this.curbMaterial);
-    rightCurb.scale.set(0.3, 0.25, d);
-    rightCurb.position.set(w / 2 - 0.15, y + 0.2, 0);
-    group.add(rightCurb);
+      const rightCurb = new THREE.Mesh(this.unitBoxGeo, this.redGlassCurbMaterial);
+      rightCurb.scale.set(0.32, 0.28, d);
+      rightCurb.position.set(w / 2 - 0.16, y + 0.22, 0);
+      group.add(rightCurb);
 
-    const leftLine = new THREE.Mesh(this.unitPlaneGeo, this.laneMarkerMaterial);
-    leftLine.scale.set(0.12, 1, d);
-    leftLine.position.set(-1.3, y + 0.21, 0);
-    group.add(leftLine);
+      // Warning lattice mesh beneath translucent red glass slab
+      const gridMesh = new THREE.Mesh(this.unitBoxGeo, this.redGlassGridMaterial);
+      gridMesh.scale.set(w * 0.94, 0.36, d * 0.98);
+      gridMesh.position.set(0, y - 0.02, 0);
+      group.add(gridMesh);
+    } else {
+      const leftCurb = new THREE.Mesh(this.unitBoxGeo, this.curbMaterial);
+      leftCurb.scale.set(0.3, 0.25, d);
+      leftCurb.position.set(-w / 2 + 0.15, y + 0.2, 0);
+      group.add(leftCurb);
 
-    const rightLine = new THREE.Mesh(this.unitPlaneGeo, this.laneMarkerMaterial);
-    rightLine.scale.set(0.12, 1, d);
-    rightLine.position.set(1.3, y + 0.21, 0);
-    group.add(rightLine);
+      const rightCurb = new THREE.Mesh(this.unitBoxGeo, this.curbMaterial);
+      rightCurb.scale.set(0.3, 0.25, d);
+      rightCurb.position.set(w / 2 - 0.15, y + 0.2, 0);
+      group.add(rightCurb);
 
-    const baseMesh = new THREE.Mesh(this.unitConeGeo, this.stoneMaterial);
+      const leftLine = new THREE.Mesh(this.unitPlaneGeo, this.laneMarkerMaterial);
+      leftLine.scale.set(0.12, 1, d);
+      leftLine.position.set(-1.3, y + 0.21, 0);
+      group.add(leftLine);
+
+      const rightLine = new THREE.Mesh(this.unitPlaneGeo, this.laneMarkerMaterial);
+      rightLine.scale.set(0.12, 1, d);
+      rightLine.position.set(1.3, y + 0.21, 0);
+      group.add(rightLine);
+    }
+
+    const baseMesh = new THREE.Mesh(this.unitConeGeo, isCollapsible ? this.hazardMaterial : this.stoneMaterial);
     baseMesh.scale.set(w, h, w);
     baseMesh.position.set(0, y - h * 1.5, 0);
     group.add(baseMesh);
@@ -2982,7 +3708,7 @@ export class WorldManager {
       isCollapsible,
       collapseTimer: 0,
       isCollapsed: false,
-      isMoving,
+      isMoving: Boolean(isMoving),
       moveAxis,
       moveRange,
       moveSpeed,
@@ -3284,6 +4010,213 @@ export class WorldManager {
     });
   }
 
+  public spawnSweeperDrone(
+    x: number,
+    y: number,
+    z: number,
+    motionRange: number = 2.5,
+    motionSpeed: number = 2.4
+  ) {
+    const group = new THREE.Group();
+    const core = new THREE.Mesh(this.droneBodyGeo, this.droneMaterial);
+    const ring = new THREE.Mesh(this.droneRingGeo, this.crystalCoreMat);
+    const wings = new THREE.Mesh(this.droneWingGeo, this.hazardMaterial);
+    group.add(core);
+    group.add(ring);
+    group.add(wings);
+
+    group.position.set(x, y, z);
+    this.scene.add(group);
+
+    const halfSize = new THREE.Vector3(0.85, 0.72, 0.75);
+    this.obstacles.push({
+      id: `drone_${this.spawnCounter}_${z}`,
+      z,
+      type: 'sweeper_drone',
+      mesh: group,
+      box: new THREE.Box3().setFromCenterAndSize(
+        new THREE.Vector3(x, y, z),
+        new THREE.Vector3(1.7, 1.44, 1.5)
+      ),
+      rotationSpeed: 5.5,
+      isActive: true,
+      baseX: x,
+      baseY: y,
+      motionRange,
+      motionSpeed,
+      motionPhase: (this.spawnCounter * 1.15) % (Math.PI * 2),
+      boxHalfSize: halfSize,
+    });
+  }
+
+  public spawnPulseBarrier(
+    x: number,
+    y: number,
+    z: number,
+    motionSpeed: number = 3.0
+  ) {
+    const group = new THREE.Group();
+    const leftPost = new THREE.Mesh(this.pulsePillarGeo, this.stoneMaterial);
+    leftPost.position.x = -1.25;
+    const rightPost = new THREE.Mesh(this.pulsePillarGeo, this.stoneMaterial);
+    rightPost.position.x = 1.25;
+    const beam = new THREE.Mesh(this.pulseBeamGeo, this.pulseBeamMaterial);
+    group.add(leftPost);
+    group.add(rightPost);
+    group.add(beam);
+
+    group.position.set(x, y, z);
+    this.scene.add(group);
+
+    const halfSize = new THREE.Vector3(1.2, 0.28, 0.35);
+    this.obstacles.push({
+      id: `pulse_${this.spawnCounter}_${z}`,
+      z,
+      type: 'pulse_barrier',
+      mesh: group,
+      box: new THREE.Box3().setFromCenterAndSize(
+        new THREE.Vector3(x, y, z),
+        new THREE.Vector3(2.4, 0.56, 0.7)
+      ),
+      isActive: true,
+      baseX: x,
+      baseY: y,
+      motionRange: 0.68,
+      motionSpeed,
+      motionPhase: (this.spawnCounter * 0.9) % (Math.PI * 2),
+      boxHalfSize: halfSize,
+    });
+  }
+
+  public spawnCrusherPiston(x: number, z: number, motionSpeed: number = 2.55) {
+    const group = new THREE.Group();
+    const headMesh = new THREE.Mesh(this.pistonHeadGeo, this.pistonMaterial);
+    headMesh.position.y = 2.6;
+    const warningPad = new THREE.Mesh(this.pistonPadGeo, this.pulseBeamMaterial);
+    warningPad.position.y = 0.06;
+    group.add(headMesh);
+    group.add(warningPad);
+
+    group.position.set(x, 0, z);
+    this.scene.add(group);
+
+    const halfSize = new THREE.Vector3(1.02, 0.9, 0.9);
+    this.obstacles.push({
+      id: `piston_${this.spawnCounter}_${z}`,
+      z,
+      type: 'crusher_piston',
+      mesh: group,
+      box: new THREE.Box3().setFromCenterAndSize(
+        new THREE.Vector3(x, 2.6, z),
+        new THREE.Vector3(2.04, 1.8, 1.8)
+      ),
+      isActive: true,
+      baseX: x,
+      baseY: 2.35,
+      motionRange: 1.42,
+      motionSpeed,
+      motionPhase: (this.spawnCounter * 1.35) % (Math.PI * 2),
+      boxHalfSize: halfSize,
+    });
+  }
+
+  public spawnShockRing(
+    x: number,
+    y: number,
+    z: number,
+    motionRange: number = 2.3,
+    motionSpeed: number = 2.35
+  ) {
+    const group = new THREE.Group();
+    const ring = new THREE.Mesh(this.shockRingGeo, this.shockRingMaterial);
+    const core = new THREE.Mesh(this.droneBodyGeo, this.hazardMaterial);
+    group.add(ring);
+    group.add(core);
+
+    group.position.set(x, y, z);
+    this.scene.add(group);
+
+    const halfSize = new THREE.Vector3(1.12, 1.12, 0.42);
+    this.obstacles.push({
+      id: `shock_ring_${this.spawnCounter}_${z}`,
+      z,
+      type: 'shock_ring',
+      mesh: group,
+      box: new THREE.Box3().setFromCenterAndSize(
+        new THREE.Vector3(x, y, z),
+        new THREE.Vector3(2.24, 2.24, 0.84)
+      ),
+      rotationSpeed: 4.8,
+      isActive: true,
+      baseX: x,
+      baseY: y,
+      motionRange,
+      motionSpeed,
+      motionPhase: (this.spawnCounter * 0.85) % (Math.PI * 2),
+      boxHalfSize: halfSize,
+    });
+  }
+
+  public spawnPlasmaMine(x: number, y: number, z: number, motionSpeed: number = 2.6) {
+    const group = new THREE.Group();
+    const core = new THREE.Mesh(this.mineCoreGeo, this.mineMaterial);
+    const spikes = new THREE.Mesh(this.mineSpikeGeo, this.hazardMaterial);
+    group.add(core);
+    group.add(spikes);
+
+    group.position.set(x, y, z);
+    this.scene.add(group);
+
+    const halfSize = new THREE.Vector3(0.72, 0.72, 0.72);
+    this.obstacles.push({
+      id: `plasma_mine_${this.spawnCounter}_${z}`,
+      z,
+      type: 'plasma_mine',
+      mesh: group,
+      box: new THREE.Box3().setFromCenterAndSize(
+        new THREE.Vector3(x, y, z),
+        new THREE.Vector3(1.44, 1.44, 1.44)
+      ),
+      rotationSpeed: 5.2,
+      isActive: true,
+      baseX: x,
+      baseY: y,
+      motionRange: 0.45,
+      motionSpeed,
+      motionPhase: (this.spawnCounter * 1.1) % (Math.PI * 2),
+      boxHalfSize: halfSize,
+    });
+  }
+
+  public spawnSurgeRing(x: number, y: number, z: number) {
+    const group = new THREE.Group();
+    const ring = new THREE.Mesh(this.surgeRingGeo, this.surgeRingMaterial);
+    const innerOrb = new THREE.Mesh(this.orbGeo, this.multiplierPowerMaterial);
+    innerOrb.scale.setScalar(0.55);
+    group.add(ring);
+    group.add(innerOrb);
+
+    group.position.set(x, y, z);
+    this.scene.add(group);
+
+    const halfSize = new THREE.Vector3(1.38, 1.38, 0.75);
+    this.obstacles.push({
+      id: `surge_ring_${this.spawnCounter}_${z}`,
+      z,
+      type: 'surge_ring',
+      mesh: group,
+      box: new THREE.Box3().setFromCenterAndSize(
+        new THREE.Vector3(x, y, z),
+        new THREE.Vector3(2.76, 2.76, 1.5)
+      ),
+      rotationSpeed: 3.4,
+      isActive: true,
+      baseX: x,
+      baseY: y,
+      boxHalfSize: halfSize,
+    });
+  }
+
   public createFinishPortal(x: number, y: number, z: number) {
     const group = new THREE.Group();
 
@@ -3304,13 +4237,7 @@ export class WorldManager {
     group.add(ring2);
 
     const vortexGeo = new THREE.CircleGeometry(2.5, 32);
-    const vortexMat = new THREE.MeshBasicMaterial({
-      color: 0x0284c7,
-      transparent: true,
-      opacity: 0.85,
-      side: THREE.DoubleSide,
-    });
-    const vortex = new THREE.Mesh(vortexGeo, vortexMat);
+    const vortex = new THREE.Mesh(vortexGeo, this.portalVortexShaderMat);
     group.add(vortex);
 
     group.position.set(x, y + 2.5, z);
@@ -3323,7 +4250,7 @@ export class WorldManager {
     );
   }
 
-  // --- Multi-Phase Elemental Boss Encounter (Campaign every 5 levels & Nonstop Boss Rush) ---
+  // --- Multi-Phase Elemental & Elite Sky Boss Encounter ---
   public spawnBoss(
     x: number,
     y: number,
@@ -3334,13 +4261,16 @@ export class WorldManager {
     this.disposeCurrentBoss();
 
     const isBossRush = levelId === BOSS_RUSH_LEVEL_ID;
-    const archetypeIndex = isBossRush
+    const isEliteStage = levelId === ELITE_BOSS_LEVEL_ID;
+    const archetypeIndex = isEliteStage
+      ? 5
+      : isBossRush
       ? bossNumber - 1
       : levelId === 8
       ? 4
       : Math.max(0, Math.floor(levelId / 5) - 1);
     const spec = getBossArchetype(archetypeIndex);
-    const isOmega = spec.element === 'omega' || levelId === 8 || (!isBossRush && levelId % 10 === 0);
+    const isElite = isEliteStage || spec.element === 'celestial' || spec.element === 'omega' || bossNumber >= 2 || (!isBossRush && levelId % 10 === 0);
 
     const group = new THREE.Group();
 
@@ -3348,7 +4278,7 @@ export class WorldManager {
     const bodyMat = new THREE.MeshStandardMaterial({
       color: spec.bodyHex,
       emissive: spec.emissiveHex,
-      emissiveIntensity: 0.45,
+      emissiveIntensity: isElite ? 0.65 : 0.45,
       metalness: 0.85,
       roughness: 0.22,
     });
@@ -3356,13 +4286,49 @@ export class WorldManager {
     bodyMesh.castShadow = true;
     group.add(bodyMesh);
 
-    const coreGeo = new THREE.OctahedronGeometry(1.2);
+    const coreGeo = new THREE.OctahedronGeometry(1.25);
     const coreMesh = new THREE.Mesh(
       coreGeo,
       new THREE.MeshBasicMaterial({ color: spec.coreHex })
     );
     coreMesh.position.set(0, 0, -1.9);
     group.add(coreMesh);
+
+    let crownRing: THREE.Mesh | undefined;
+    let leftWing: THREE.Mesh | undefined;
+    let rightWing: THREE.Mesh | undefined;
+
+    if (isElite) {
+      const crownGeo = new THREE.TorusGeometry(3.85, 0.16, 10, 36);
+      const crownMat = new THREE.MeshStandardMaterial({
+        color: spec.coreHex,
+        emissive: spec.shockwaveHex,
+        emissiveIntensity: 0.9,
+        metalness: 0.9,
+        roughness: 0.15,
+      });
+      crownRing = new THREE.Mesh(crownGeo, crownMat);
+      crownRing.rotation.x = Math.PI / 5;
+      group.add(crownRing);
+
+      const wingGeo = new THREE.BoxGeometry(3.4, 0.95, 0.36);
+      const wingMat = new THREE.MeshStandardMaterial({
+        color: 0x0f172a,
+        emissive: spec.emissiveHex,
+        emissiveIntensity: 0.72,
+        metalness: 0.78,
+        roughness: 0.28,
+      });
+      leftWing = new THREE.Mesh(wingGeo, wingMat);
+      leftWing.position.set(-4.3, 1.3, 0.6);
+      leftWing.rotation.z = 0.45;
+      group.add(leftWing);
+
+      rightWing = new THREE.Mesh(wingGeo, wingMat);
+      rightWing.position.set(4.3, 1.3, 0.6);
+      rightWing.rotation.z = -0.45;
+      group.add(rightWing);
+    }
 
     const handGeo = new THREE.BoxGeometry(1.4, 1.2, 1.8);
     const leftHand = new THREE.Group();
@@ -3377,7 +4343,7 @@ export class WorldManager {
     rightHand.position.set(4.5, -1.0, 0);
     group.add(rightHand);
 
-    if (isOmega) {
+    if (isElite) {
       group.scale.setScalar(1.22);
     }
 
@@ -3400,26 +4366,66 @@ export class WorldManager {
       shockwaves.push({
         mesh: swMesh,
         radius: 0.5,
-        maxRadius: isOmega ? 22 : 19,
+        maxRadius: isElite ? 22 : 19,
         active: false,
       });
     }
 
-    const hp = isBossRush
-      ? Math.round(280 * (1 + (bossNumber - 1) * 0.22))
-      : (isOmega ? 420 : 280) + Math.min(340, Math.floor(Math.max(0, levelId - 5) / 35) * 14);
+    // Interactive Counter-Orb Projectile Pool (Slashing launches orb back into the boss!)
+    const counterOrbs: BossCounterOrb[] = [];
+    const counterOrbCoreGeo = new THREE.SphereGeometry(0.56, 14, 14);
+    const counterOrbRingGeo = new THREE.TorusGeometry(0.92, 0.1, 8, 24);
+    for (let i = 0; i < 4; i++) {
+      const orbGroup = new THREE.Group();
+      orbGroup.visible = false;
+      const orbCoreMat = new THREE.MeshBasicMaterial({
+        color: 0xfde047,
+      });
+      const orbRingMat = new THREE.MeshBasicMaterial({
+        color: 0x22d3ee,
+        transparent: true,
+        opacity: 0.92,
+        side: THREE.DoubleSide,
+      });
+      const orbCoreMesh = new THREE.Mesh(counterOrbCoreGeo, orbCoreMat);
+      const orbRingMesh = new THREE.Mesh(counterOrbRingGeo, orbRingMat);
+      orbGroup.add(orbCoreMesh);
+      orbGroup.add(orbRingMesh);
+      this.scene.add(orbGroup);
+      counterOrbs.push({
+        mesh: orbGroup,
+        coreMesh: orbCoreMesh,
+        ringMesh: orbRingMesh,
+        pos: new THREE.Vector3(),
+        active: false,
+        reflected: false,
+        speed: 24,
+      });
+    }
 
-    const bossName = isBossRush
-      ? `Guardian #${bossNumber} · ${spec.title}`
+    const hp = isEliteStage
+      ? 560
+      : isBossRush
+      ? Math.round(280 * (1 + (bossNumber - 1) * 0.22))
+      : (isElite ? 440 : 280) + Math.min(340, Math.floor(Math.max(0, levelId - 5) / 35) * 14);
+
+    const bossName = isEliteStage
+      ? `ELITE · ${spec.title}`
+      : isBossRush
+      ? `${isElite ? 'ELITE ' : ''}Guardian #${bossNumber} · ${spec.title}`
       : `${spec.title} · Stage ${levelId}`;
 
     this.boss = {
       group,
       bodyMesh,
       coreMesh,
+      crownRing,
+      leftWing,
+      rightWing,
       leftHand,
       rightHand,
       shockwaves,
+      counterOrbs,
       handSlamTimer: 0,
       salvoCount: 0,
       archetypeIndex,
@@ -3434,20 +4440,55 @@ export class WorldManager {
         maxPhases: 3,
         element: spec.element,
         bossNumber,
-        attackPatternLabel: 'Phase 1 · Shockwave & Laser Lock',
+        attackPatternLabel: isElite
+          ? 'Phase 1 · Laser Matrix & Counter-Orbs'
+          : 'Phase 1 · Shockwave & Laser Lock',
         attackTimer: 0.8,
         isStunned: false,
         stunTimer: 0,
+        isElite,
+        counterOrbsActive: 0,
+        counteredHits: 0,
       },
     };
+  }
+
+  public spawnCounterOrb(laneX: number, y: number, z: number, speed: number = 23) {
+    if (!this.boss) return;
+    const orb = this.boss.counterOrbs.find((o) => !o.active);
+    if (!orb) return;
+    orb.active = true;
+    orb.reflected = false;
+    orb.speed = speed;
+    orb.pos.set(laneX, y, z);
+    orb.mesh.position.copy(orb.pos);
+    orb.mesh.scale.setScalar(1.0);
+    (orb.coreMesh.material as THREE.MeshBasicMaterial).color.setHex(0xfde047);
+    (orb.ringMesh.material as THREE.MeshBasicMaterial).color.setHex(0x22d3ee);
+    orb.mesh.visible = true;
   }
 
   public spawnNextBossRushGuardian(heroZ: number, bossNumber: number) {
     this.ensureSafePlatformAt(heroZ + 8);
     this.spawnBoss(0, 3, heroZ + 18, BOSS_RUSH_LEVEL_ID, bossNumber);
     soundManager.playBossSpawn();
+    this.pendingWorldAlert = {
+      title: `⚔ GUARDIAN #${bossNumber} AWAKENS · ESCALATING LASER MATRIX!`,
+      tone: 'rose',
+      id: Math.round(performance.now()) + bossNumber,
+    };
     if (this.boss) {
       this.spawnBossHitExplosion(this.boss.group.position, this.boss.coreColorHex, false);
+    }
+  }
+
+  public spawnBossDefeatBountyBurst(heroPos: THREE.Vector3, bossNumber: number) {
+    this.spawnPickupBurst(heroPos, 0x38bdf8, 28, true, 0xfde047);
+    this.spawnCoinArc(0, 1.3, heroPos.z + 5, 5);
+    this.spawnCrystal(0, 1.5, heroPos.z + 12);
+    if (bossNumber % 2 === 0) {
+      this.spawnCrystal(-2.6, 1.5, heroPos.z + 15);
+      this.spawnCrystal(2.6, 1.5, heroPos.z + 15);
     }
   }
 
@@ -3550,8 +4591,8 @@ export class WorldManager {
       this.weatherMaterial.opacity = THREE.MathUtils.lerp(this.weatherMaterial.opacity, opacity, fadeRate);
     }
 
-    const minZ = heroZ - 8;
-    const maxZ = heroZ + 44;
+    const minZ = heroZ + 3.5;
+    const maxZ = heroZ + 48;
     const arr = this.weatherPositions;
     const activeCount = Math.min(WEATHER_PARTICLE_COUNT, this.activeWeatherCount);
 
@@ -3583,14 +4624,18 @@ export class WorldManager {
 
       if (arr[idx + 1] < -2) {
         arr[idx + 1] = 17 + Math.random() * 3;
-        arr[idx] = (Math.random() - 0.5) * 34;
+        arr[idx] = (i % 2 === 0 ? -1 : 1) * (3.8 + Math.random() * 16);
       } else if (arr[idx + 1] > 19) {
-        arr[idx + 1] = -1.5;
-        arr[idx] = (Math.random() - 0.5) * 34;
+        arr[idx + 1] = 0.5;
+        arr[idx] = (i % 2 === 0 ? -1 : 1) * (3.8 + Math.random() * 16);
       }
 
-      if (arr[idx] < -18) arr[idx] = 18;
-      if (arr[idx] > 18) arr[idx] = -18;
+      // Keep central runner sightline corridor crystal-clear during active weather
+      if (arr[idx] > -3.6 && arr[idx] < 3.6 && arr[idx + 1] < 8.5) {
+        arr[idx] = arr[idx] >= 0 ? 3.8 : -3.8;
+      }
+      if (arr[idx] < -21) arr[idx] = -4.2;
+      if (arr[idx] > 21) arr[idx] = 4.2;
 
       if (arr[idx + 2] < minZ) {
         arr[idx + 2] = maxZ - Math.random() * 6;
@@ -3669,10 +4714,10 @@ export class WorldManager {
         this.skyUniforms.uHorizonColor.value.lerp(_targetHorizonColor.setHex(0xa21caf), dt * 0.9);
         this.skyUniforms.uSunColor.value.lerp(_targetSunColor.setHex(0x67e8f9), dt * 0.9);
         this.skyUniforms.uStarOpacity.value = THREE.MathUtils.lerp(this.skyUniforms.uStarOpacity.value, 0.9, dt * 0.9);
-        if (this.scene.fog instanceof THREE.FogExp2) {
+        if (this.scene.fog instanceof THREE.Fog) {
           this.scene.fog.color.lerp(_targetFogColor.setHex(0x581c87), dt * 0.8);
         }
-        this.updateWeatherParticles(dt, heroZ, now, 'nebula', 0xe879f9, 0.38, 0.88);
+        this.updateWeatherParticles(dt, heroZ, now, 'nebula', 0xe879f9, 0.3, 0.72);
       }
     } else if (this.dynamicWeather === 'Thunderstorm') {
       this.currentWeatherType = 'rain';
@@ -3808,7 +4853,7 @@ export class WorldManager {
     if (this.scene.background instanceof THREE.Color) {
       this.scene.background.lerp(_targetSkyColor, blend);
     }
-    if (this.scene.fog instanceof THREE.FogExp2) {
+    if (this.scene.fog instanceof THREE.Fog) {
       this.scene.fog.color.lerp(_targetFogColor, blend);
     }
     this.dirLight.color.lerp(_targetSunColor, blend);
@@ -3900,14 +4945,12 @@ export class WorldManager {
     if (this.scene.background instanceof THREE.Color) {
       this.scene.background.lerp(_targetSkyColor, blend);
     }
-    if (this.scene.fog instanceof THREE.FogExp2) {
+    if (this.scene.fog instanceof THREE.Fog) {
       _targetFogColor.setHex(targetFogHex);
       this.scene.fog.color.lerp(_targetFogColor, blend);
-      this.scene.fog.density = THREE.MathUtils.lerp(
-        this.scene.fog.density,
-        preset.fogDensity,
-        blend
-      );
+      this.scene.fog.near = 145;
+      const targetFar = preset.weather === 'rain' ? 430 : 500;
+      this.scene.fog.far = THREE.MathUtils.lerp(this.scene.fog.far, targetFar, blend);
     }
 
     this.dirLight.color.lerp(_targetSunColor, blend);
@@ -3981,7 +5024,7 @@ export class WorldManager {
       guide.rotation.y += dt * 1.1;
     }
 
-    // Recycle lower clouds ahead
+    // Recycle distant lower clouds ahead (strictly outside central track view)
     let cloudChanged = false;
     for (let i = 0; i < this.cloudData.length; i++) {
       const c = this.cloudData[i];
@@ -3989,7 +5032,7 @@ export class WorldManager {
         c.z += 45 * 18;
         _dummy.position.set(c.x, c.y, c.z);
         _dummy.rotation.set(0, 0, 0);
-        _dummy.scale.set(c.scale * 1.8, c.scale * 0.75, c.scale * 1.8);
+        _dummy.scale.set(c.scale * 1.8, c.scale * 0.72, c.scale * 1.8);
         _dummy.updateMatrix();
         this.cloudsInstanced.setMatrixAt(i, _dummy.matrix);
         cloudChanged = true;
@@ -3999,22 +5042,35 @@ export class WorldManager {
       this.cloudsInstanced.instanceMatrix.needsUpdate = true;
     }
 
-    // Drift & recycle mid-sky & high-canopy floating cloud wisps smoothly with zero allocations
-    const windSpeedX = this.dynamicWeather === 'Thunderstorm' ? 1.8 : 0.75;
+    // Drift & recycle peripheral sky wisps cleanly outside the running corridor
+    const windSpeedX = this.dynamicWeather === 'Thunderstorm' ? 1.5 : 0.65;
     for (let i = 0; i < this.cloudWispData.length; i++) {
       const w = this.cloudWispData[i];
       w.x += w.vx * windSpeedX * dt;
       w.z += w.vz * dt;
-      if (w.x > 42) w.x = -42;
-      else if (w.x < -42) w.x = 42;
-      if (w.z < heroZ - 26) {
-        w.z += this.cloudWispData.length * 9;
-      } else if (w.z > heroZ + 225) {
+      if (w.y < 19.5) {
+        // Keep mid-altitude wisps strictly in far left/right scenic lanes (never crossing track center)
+        if (w.x > -20 && w.x < 20) {
+          w.x = w.vx >= 0 ? 22 : -22;
+        } else if (w.x > 56) {
+          w.x = 22;
+          w.vx = -Math.abs(w.vx);
+        } else if (w.x < -56) {
+          w.x = -22;
+          w.vx = Math.abs(w.vx);
+        }
+      } else {
+        if (w.x > 52) w.x = -52;
+        else if (w.x < -52) w.x = 52;
+      }
+      if (w.z < heroZ + 8) {
+        w.z += this.cloudWispData.length * 9 + 14;
+      } else if (w.z > heroZ + 240) {
         w.z -= this.cloudWispData.length * 9;
       }
-      const bobY = w.y + Math.sin(now * 0.95 + w.phase) * 0.35;
+      const bobY = w.y + Math.sin(now * 0.95 + w.phase) * 0.3;
       _dummy.position.set(w.x, bobY, w.z);
-      _dummy.rotation.set(0, Math.sin(now * 0.2 + w.phase) * 0.08, 0);
+      _dummy.rotation.set(0, Math.sin(now * 0.2 + w.phase) * 0.06, 0);
       _dummy.scale.set(w.sx, w.sy, w.sz);
       _dummy.updateMatrix();
       this.cloudWispsInstanced.setMatrixAt(i, _dummy.matrix);
@@ -4036,10 +5092,10 @@ export class WorldManager {
     this.cloudWispMat.color.lerp(_targetSkyColor.setHex(wispColorHex), Math.min(1, dt * 3.5));
     this.cloudWispMat.opacity =
       this.lightningFlashIntensity > 0.18
-        ? 0.42
+        ? 0.26
         : this.dynamicWeather === 'Thunderstorm'
-        ? 0.32
-        : 0.22;
+        ? 0.19
+        : 0.13;
 
     // Recycle distant floating islands ahead
     for (const isl of this.distantIslands) {
@@ -4080,6 +5136,55 @@ export class WorldManager {
       this.particleInstanced.instanceMatrix.needsUpdate = true;
     }
 
+    // 2b. Update hyper-speed Neon Ribbon Streaks (Single InstancedMesh update pass)
+    if (this.activeNeonStreaks.length > 0) {
+      for (let i = this.activeNeonStreaks.length - 1; i >= 0; i--) {
+        const s = this.activeNeonStreaks[i];
+        s.life -= dt;
+        if (s.life <= 0) {
+          this.neonStreakInstanced.setMatrixAt(s.index, _zeroMatrix);
+          this.activeNeonStreaks.splice(i, 1);
+        } else {
+          s.pos.addScaledVector(s.vel, dt);
+          s.rot.z += s.spin.z * dt;
+          const alpha = Math.max(0.05, s.life / s.maxLife);
+          _pDummy.position.copy(s.pos);
+          _pDummy.rotation.copy(s.rot);
+          _pDummy.scale.set(
+            s.scaleVec.x * alpha,
+            s.scaleVec.y * alpha,
+            s.scaleVec.z * (0.55 + alpha * 0.8)
+          );
+          _pDummy.updateMatrix();
+          this.neonStreakInstanced.setMatrixAt(s.index, _pDummy.matrix);
+        }
+      }
+      this.neonStreakInstanced.instanceMatrix.needsUpdate = true;
+    }
+
+    // 2c. Update multi-layered 3D Rift Dash Explosion Shockwaves
+    for (let i = this.activeDashShockwaves.length - 1; i >= 0; i--) {
+      const sw = this.activeDashShockwaves[i];
+      sw.life -= dt;
+      if (sw.life <= 0) {
+        sw.group.visible = false;
+        this.activeDashShockwaves.splice(i, 1);
+      } else {
+        const progress = 1 - sw.life / sw.maxLife;
+        const eased = 1 - Math.pow(1 - progress, 2.6);
+        const scale = 0.65 + eased * sw.maxScale;
+        sw.group.scale.setScalar(scale);
+        sw.group.position.z += dt * 4.5;
+        sw.torusMesh.rotation.z += dt * 5.2;
+
+        const fade = Math.max(0, 1 - progress);
+        (sw.torusMesh.material as THREE.MeshBasicMaterial).opacity = fade * 0.92;
+        (sw.groundRingMesh.material as THREE.MeshBasicMaterial).opacity = fade * 0.85;
+        (sw.coreHaloMesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - progress * 1.65);
+        sw.coreHaloMesh.scale.setScalar(0.8 + progress * 0.9);
+      }
+    }
+
     for (let i = this.activeSparkRings.length - 1; i >= 0; i--) {
       const r = this.activeSparkRings[i];
       r.life -= dt;
@@ -4095,7 +5200,7 @@ export class WorldManager {
       }
     }
 
-    // 3. Animate obstacles
+    // 3. Animate obstacles (including patrolling Sweeper Drones & oscillating Pulse Barriers)
     for (const obs of this.obstacles) {
       if (!obs.isActive) continue;
       if (obs.type === 'blade') {
@@ -4104,6 +5209,89 @@ export class WorldManager {
         obs.mesh.rotation.x += dt * (obs.rotationSpeed || 5);
       } else if (obs.type === 'rift_gate') {
         obs.mesh.position.y = 1.8 + Math.sin(now * 3 + obs.z * 0.1) * 0.12;
+      } else if (obs.type === 'sweeper_drone') {
+        const patrolX =
+          Math.sin(now * (obs.motionSpeed || 2.4) + (obs.motionPhase || 0)) *
+          (obs.motionRange || 2.5);
+        const hoverY = (obs.baseY ?? 1.35) + Math.sin(now * 4.5 + obs.z * 0.2) * 0.16;
+        obs.mesh.position.x = patrolX;
+        obs.mesh.position.y = hoverY;
+        obs.mesh.rotation.y += dt * (obs.rotationSpeed || 5.2);
+        if (obs.boxHalfSize) {
+          obs.box.min.set(
+            patrolX - obs.boxHalfSize.x,
+            hoverY - obs.boxHalfSize.y,
+            obs.z - obs.boxHalfSize.z
+          );
+          obs.box.max.set(
+            patrolX + obs.boxHalfSize.x,
+            hoverY + obs.boxHalfSize.y,
+            obs.z + obs.boxHalfSize.z
+          );
+        }
+      } else if (obs.type === 'pulse_barrier') {
+        const pulseY =
+          (obs.baseY ?? 1.2) +
+          Math.sin(now * (obs.motionSpeed || 3.0) + (obs.motionPhase || 0)) *
+            (obs.motionRange || 0.68);
+        const beamChild = obs.mesh.children[2];
+        if (beamChild) {
+          beamChild.position.y = pulseY - (obs.baseY ?? 1.2);
+        }
+        if (obs.boxHalfSize) {
+          const cx = obs.baseX ?? obs.mesh.position.x;
+          obs.box.min.set(cx - obs.boxHalfSize.x, pulseY - obs.boxHalfSize.y, obs.z - obs.boxHalfSize.z);
+          obs.box.max.set(cx + obs.boxHalfSize.x, pulseY + obs.boxHalfSize.y, obs.z + obs.boxHalfSize.z);
+        }
+      } else if (obs.type === 'crusher_piston') {
+        const pistonY =
+          (obs.baseY ?? 2.35) +
+          Math.sin(now * (obs.motionSpeed || 2.55) + (obs.motionPhase || 0)) *
+            (obs.motionRange || 1.42);
+        const headChild = obs.mesh.children[0];
+        if (headChild) {
+          headChild.position.y = pistonY;
+        }
+        const padChild = obs.mesh.children[1];
+        if (padChild) {
+          const warningScale = pistonY < 1.85 ? 1.32 : 0.88;
+          padChild.scale.setScalar(warningScale);
+        }
+        if (obs.boxHalfSize) {
+          const cx = obs.baseX ?? obs.mesh.position.x;
+          obs.box.min.set(cx - obs.boxHalfSize.x, pistonY - obs.boxHalfSize.y, obs.z - obs.boxHalfSize.z);
+          obs.box.max.set(cx + obs.boxHalfSize.x, pistonY + obs.boxHalfSize.y, obs.z + obs.boxHalfSize.z);
+        }
+      } else if (obs.type === 'shock_ring') {
+        const ringX =
+          (obs.baseX ?? 0) +
+          Math.sin(now * (obs.motionSpeed || 2.35) + (obs.motionPhase || 0)) *
+            (obs.motionRange || 2.3);
+        const clampedX = Math.max(-2.7, Math.min(2.7, ringX));
+        const ringY = obs.baseY ?? 1.38;
+        obs.mesh.position.x = clampedX;
+        obs.mesh.rotation.z += dt * (obs.rotationSpeed || 4.8);
+        if (obs.boxHalfSize) {
+          obs.box.min.set(clampedX - obs.boxHalfSize.x, ringY - obs.boxHalfSize.y, obs.z - obs.boxHalfSize.z);
+          obs.box.max.set(clampedX + obs.boxHalfSize.x, ringY + obs.boxHalfSize.y, obs.z + obs.boxHalfSize.z);
+        }
+      } else if (obs.type === 'plasma_mine') {
+        const mineY =
+          (obs.baseY ?? 1.35) +
+          Math.sin(now * (obs.motionSpeed || 2.6) + (obs.motionPhase || 0)) *
+            (obs.motionRange || 0.45);
+        obs.mesh.position.y = mineY;
+        obs.mesh.rotation.y += dt * (obs.rotationSpeed || 5.2);
+        obs.mesh.rotation.x += dt * 2.1;
+        if (obs.boxHalfSize) {
+          const cx = obs.baseX ?? obs.mesh.position.x;
+          obs.box.min.set(cx - obs.boxHalfSize.x, mineY - obs.boxHalfSize.y, obs.z - obs.boxHalfSize.z);
+          obs.box.max.set(cx + obs.boxHalfSize.x, mineY + obs.boxHalfSize.y, obs.z + obs.boxHalfSize.z);
+        }
+      } else if (obs.type === 'surge_ring') {
+        obs.mesh.rotation.z += dt * (obs.rotationSpeed || 3.4);
+        const pulse = 1 + Math.sin(now * 5 + obs.z * 0.1) * 0.08;
+        obs.mesh.scale.setScalar(pulse);
       }
     }
 
@@ -4121,11 +5309,14 @@ export class WorldManager {
 
       if (p.isCollapsible && p.collapseTimer && p.collapseTimer > 0) {
         p.collapseTimer -= dt;
-        p.mesh.position.x = (Math.random() - 0.5) * 0.2;
+        p.mesh.position.x = (Math.random() - 0.5) * 0.22;
+        p.mesh.position.y = (Math.random() - 0.5) * 0.08;
         if (p.collapseTimer <= 0) {
           p.isCollapsed = true;
-          p.mesh.position.y -= dt * 22;
+          p.mesh.position.y -= dt * 26;
           p.box.makeEmpty();
+          soundManager.playGlassShatter();
+          this.spawnGlassShatterShards(p.mesh.position);
         }
       }
     }
@@ -4141,15 +5332,27 @@ export class WorldManager {
       const b = this.boss;
       const spec = getBossArchetype(b.archetypeIndex);
 
-      // Keep Boss hovering menacingly ahead of runner across Boss Rush / Campaign Boss Gauntlet
+      // Keep Boss hovering menacingly ahead of runner across Boss Rush / Elite Boss / Campaign Boss Gauntlet
       const targetBossZ = heroZ + 13.5;
       b.group.position.z = THREE.MathUtils.damp(b.group.position.z, targetBossZ, 12, dt);
       b.group.position.x = Math.sin(now * (0.9 + b.state.phase * 0.35)) * 2.3;
       b.group.position.y = 6.2 + Math.sin(now * 2.1) * 0.65;
       b.bodyMesh.rotation.y += dt * (0.55 + b.state.phase * 0.25);
+      if (b.crownRing) {
+        b.crownRing.rotation.z += dt * (1.2 + b.state.phase * 0.45);
+        b.crownRing.rotation.y += dt * 0.6;
+      }
+      if (b.leftWing && b.rightWing) {
+        const flap = Math.sin(now * 4.2) * 0.14;
+        b.leftWing.rotation.z = 0.45 + flap;
+        b.rightWing.rotation.z = -0.45 - flap;
+      }
 
-      // Update Boss Rush sky aura smoothly to match current Elemental Guardian
-      if (this.activeLevelConfig?.id === BOSS_RUSH_LEVEL_ID) {
+      // Update Boss Rush / Elite sky aura smoothly to match current Elemental Guardian
+      if (
+        this.activeLevelConfig?.id === BOSS_RUSH_LEVEL_ID ||
+        this.activeLevelConfig?.id === ELITE_BOSS_LEVEL_ID
+      ) {
         const blend = Math.min(1, dt * 1.8);
         this.skyUniforms.uTopColor.value.lerp(_targetSkyColor.setHex(spec.skyTopHex), blend);
         this.skyUniforms.uHorizonColor.value.lerp(
@@ -4199,13 +5402,25 @@ export class WorldManager {
         b.coreMesh.scale.setScalar(1.0);
         b.state.attackPatternLabel =
           b.state.phase === 3
-            ? 'Phase 3 · Overheat Finale'
+            ? b.state.isElite
+              ? 'Phase 3 · Laser Matrix + Dual Counter'
+              : 'Phase 3 · Overheat Finale'
             : b.state.phase === 2
-            ? 'Phase 2 · Dual Hazard Barrage'
+            ? b.state.isElite
+              ? 'Phase 2 · Staggered Lasers & Counter'
+              : 'Phase 2 · Dual Hazard Barrage'
+            : b.state.isElite
+            ? 'Phase 1 · Laser Dodge & Sword Parry'
             : 'Phase 1 · Shockwave & Laser Lock';
 
         b.state.attackTimer += dt;
-        const attackInterval = b.state.phase === 3 ? 1.95 : b.state.phase === 2 ? 2.45 : 3.0;
+        const isBossRushMode = this.activeLevelConfig?.id === BOSS_RUSH_LEVEL_ID;
+        const bossNum = b.state.bossNumber || 1;
+        const rushCadenceBoost = isBossRushMode ? Math.min(0.85, (bossNum - 1) * 0.12) : 0;
+        const projFreqMult = getDifficultyTuning(this.difficultyMode).projectileFreqMult;
+        const baseBossInterval =
+          (b.state.phase === 3 ? 1.85 : b.state.phase === 2 ? 2.35 : 2.85) - rushCadenceBoost;
+        const attackInterval = Math.max(0.75, baseBossInterval / projFreqMult);
         if (b.state.attackTimer >= attackInterval) {
           b.state.attackTimer = 0;
           b.salvoCount += 1;
@@ -4224,31 +5439,58 @@ export class WorldManager {
             freeSw.mesh.position.set(b.group.position.x, 0.25, b.group.position.z - 2.5);
           }
 
-          // Spawn Phase-Unique Arena Hazards safely 26m ahead with guaranteed open escape route
+          // Spawn Multi-Phase Laser Grid Dodges & Counter-Orb Strikes with guaranteed open corridor
           const lanes: (-2.6 | 0 | 2.6)[] = [-2.6, 0, 2.6];
           const safeLane = lanes[(b.salvoCount + Math.floor(this.nextRand() * 3)) % lanes.length];
           const dangerLanes = lanes.filter((l) => l !== safeLane);
-          const hazardZ = heroZ + 28;
+          const hazardZ = heroZ + 29;
           this.spawnCounter++;
+          const orbSpeedScale = 0.86 + 0.14 * projFreqMult;
 
           if (b.state.phase === 1) {
-            // Phase 1: Single targeted hazard + clear lane coins
-            if (b.salvoCount % 2 === 0) {
+            if (b.salvoCount % 2 === 0 || b.state.isElite || (isBossRushMode && bossNum >= 2)) {
               this.spawnLaserGrid(dangerLanes[0], 1.4, hazardZ);
+              if ((isBossRushMode && bossNum >= 3) || projFreqMult >= 1.45) {
+                this.spawnRotatingBlade(dangerLanes[1], 1.3, hazardZ + 2.0);
+              }
             } else {
               this.spawnRotatingBlade(dangerLanes[0], 1.3, hazardZ);
             }
             this.spawnEnergyOrb(safeLane, 1.35, hazardZ);
+            if (b.state.isElite || b.salvoCount % 2 === 1 || isBossRushMode || projFreqMult >= 1.4) {
+              const orbSpeed = Math.min(34, (22 + (bossNum - 1) * 0.8) * orbSpeedScale);
+              this.spawnCounterOrb(safeLane, 1.35, b.group.position.z - 1.5, orbSpeed);
+            }
           } else if (b.state.phase === 2) {
-            // Phase 2: Dual-lane hazard barrage leaving 1 open speed lane
+            // Phase 2: Dual-lane staggered Laser Matrix leaving 1 clear dodge corridor + Counter-Orb
             this.spawnLaserGrid(dangerLanes[0], 1.4, hazardZ);
-            this.spawnRotatingBlade(dangerLanes[1], 1.3, hazardZ + 1.5);
+            if (b.state.isElite || isBossRushMode || projFreqMult >= 1.4) {
+              this.spawnLaserGrid(dangerLanes[1], 1.4, hazardZ + (isBossRushMode ? 1.8 : 2.2));
+            } else {
+              this.spawnRotatingBlade(dangerLanes[1], 1.3, hazardZ + 1.5);
+            }
+            if ((isBossRushMode && bossNum >= 2 && b.salvoCount % 2 === 0) || projFreqMult >= 1.8) {
+              this.spawnSweeperDrone(0, 1.35, hazardZ + 4.5, 2.4, 2.6);
+            }
             this.spawnCoinLine(safeLane, 1.0, hazardZ - 1, 3);
+            const orbSpeed = Math.min(36, (24 + (bossNum - 1) * 0.9) * orbSpeedScale);
+            this.spawnCounterOrb(safeLane, 1.35, b.group.position.z - 1.5, orbSpeed);
           } else {
-            // Phase 3: Overheat gauntlet + periodic core overheat stun window!
-            this.spawnSpikedRoller(safeLane === 0 ? 1.8 : 0, 1.25, hazardZ);
-            this.spawnRotatingBlade(dangerLanes[0], 1.3, hazardZ + 4);
+            // Phase 3: Interlocking Laser Grid Matrix + Twin Counter-Orbs + Overheat Core Stun
+            this.spawnLaserGrid(dangerLanes[0], 1.4, hazardZ);
+            this.spawnLaserGrid(dangerLanes[1], 1.4, hazardZ + 3.0);
+            if ((isBossRushMode && bossNum >= 2) || projFreqMult >= 1.45) {
+              this.spawnPulseBarrier(dangerLanes[0], 1.2, hazardZ + 5.2, 3.2);
+            }
+            if (b.salvoCount % 2 === 0) {
+              this.spawnSpikedRoller(safeLane === 0 ? 1.8 : 0, 1.25, hazardZ + 6.2);
+            }
             this.spawnEnergyOrb(safeLane, 1.35, hazardZ - 4);
+            const orbSpeed = Math.min(38, (26 + (bossNum - 1) * 1.0) * orbSpeedScale);
+            this.spawnCounterOrb(safeLane, 1.35, b.group.position.z - 1.2, orbSpeed);
+            if (b.state.isElite || (isBossRushMode && bossNum >= 2) || projFreqMult >= 1.45) {
+              this.spawnCounterOrb(dangerLanes[0], 1.35, b.group.position.z + 2.2, orbSpeed - 1);
+            }
             if (b.salvoCount % 3 === 0) {
               b.state.isStunned = true;
               b.state.stunTimer = 2.4;
@@ -4283,8 +5525,20 @@ export class WorldManager {
     this.scene.remove(this.particleInstanced);
     (this.particleInstanced.material as THREE.Material).dispose();
     this.particleInstanced.dispose();
+
+    this.scene.remove(this.neonStreakInstanced);
+    (this.neonStreakInstanced.material as THREE.Material).dispose();
+    this.neonStreakInstanced.dispose();
+
     this.sparkRingPool.forEach((r) => {
+      this.scene.remove(r.mesh);
       (r.mesh.material as THREE.Material).dispose();
+    });
+    this.dashShockwavePool.forEach((sw) => {
+      this.scene.remove(sw.group);
+      (sw.torusMesh.material as THREE.Material).dispose();
+      (sw.groundRingMesh.material as THREE.Material).dispose();
+      (sw.coreHaloMesh.material as THREE.Material).dispose();
     });
     this.bladeWaves.forEach((w) => {
       this.scene.remove(w.mesh);
@@ -4301,6 +5555,7 @@ export class WorldManager {
     (this.skyDome.material as THREE.ShaderMaterial).dispose();
     this.weatherPoints.geometry.dispose();
     this.weatherMaterial.dispose();
+    this.weatherSpriteTexture?.dispose();
     this.stoneDeckTexture?.dispose();
     this.stoneBumpTexture?.dispose();
     this.stoneRoughTexture?.dispose();

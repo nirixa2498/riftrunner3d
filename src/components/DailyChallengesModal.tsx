@@ -21,6 +21,7 @@ import {
   Lock,
   Medal,
   RefreshCw,
+  Search,
   Shield,
   Sparkles,
   Trophy,
@@ -498,7 +499,16 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
   const supplyBoosterMeta =
     PRE_RUN_BOOSTERS.find((b) => b.id === supplyStatus.boosterId) || PRE_RUN_BOOSTERS[0];
   const [activeTab, setActiveTab] = useState<'quests' | 'achievements' | 'streak' | 'archive'>('quests');
-  const [taskFilter, setTaskFilter] = useState<'all' | 'active' | 'claimable' | 'completed'>('all');
+  const [taskFilter, setTaskFilter] = useState<
+    'all' | 'uncompleted' | 'active' | 'claimable' | 'completed'
+  >('all');
+  const [questSearchQuery, setQuestSearchQuery] = useState('');
+  const [questCategoryFilter, setQuestCategoryFilter] = useState<
+    'all' | 'mobility' | 'loot' | 'combat'
+  >('all');
+  const [bountyFilter, setBountyFilter] = useState<
+    'all' | 'uncompleted' | 'claimable' | 'claimed'
+  >('all');
   const [burstMap, setBurstMap] = useState<Record<string, number>>({});
   const [showStreakCalendarPopup, setShowStreakCalendarPopup] = useState(false);
   const [selectedCalendarDay, setSelectedCalendarDay] = useState<number>(
@@ -539,21 +549,86 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
   const weeklyStreakInfo = getWeeklyStreakMultiplier(dailyState.weeklyCompletionStreak || 0);
   const dailyQuestStreakDays = dailyState.dailyQuestStreak || 0;
   const claimedDailyQuestStreakTiers = dailyState.claimedDailyQuestStreakTiers || [];
-  const matchesTaskFilter = (ch: DailyChallenge) => {
-    if (taskFilter === 'active') return ch.progress < ch.target && !ch.claimed;
-    if (taskFilter === 'claimable') return ch.progress >= ch.target && !ch.claimed;
-    if (taskFilter === 'completed') return ch.claimed;
+
+  const normalizedSearch = questSearchQuery.trim().toLowerCase();
+  const matchesQuestSearch = (item: {
+    title: string;
+    description: string;
+    metric: string;
+    seasonName?: string;
+    rewardArmorName?: string;
+  }) => {
+    if (!normalizedSearch) return true;
+    const haystack = [
+      item.title,
+      item.description,
+      item.metric.replace(/_/g, ' '),
+      item.seasonName || '',
+      item.rewardArmorName || '',
+    ]
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(normalizedSearch);
+  };
+
+  const matchesQuestCategory = (metric: string) => {
+    if (questCategoryFilter === 'mobility') {
+      return ['distance', 'jumps', 'slides', 'dashes'].includes(metric);
+    }
+    if (questCategoryFilter === 'loot') {
+      return ['coins', 'crystals'].includes(metric);
+    }
+    if (questCategoryFilter === 'combat') {
+      return ['obstacles_cleared', 'max_combo'].includes(metric);
+    }
     return true;
   };
-  const filteredDailyChallenges = dailyState.challenges.filter(matchesTaskFilter);
-  const filteredMiniMissions = miniMissions.filter(matchesTaskFilter);
+
+  const matchesTaskFilter = (item: { progress: number; target: number; claimed: boolean }) => {
+    if (taskFilter === 'uncompleted') return !item.claimed;
+    if (taskFilter === 'active') return item.progress < item.target && !item.claimed;
+    if (taskFilter === 'claimable') return item.progress >= item.target && !item.claimed;
+    if (taskFilter === 'completed') return item.claimed;
+    return true;
+  };
+
+  const filteredDailyChallenges = dailyState.challenges.filter(
+    (ch) =>
+      matchesTaskFilter(ch) &&
+      matchesQuestCategory(ch.metric) &&
+      matchesQuestSearch(ch)
+  );
+  const filteredMiniMissions = miniMissions.filter(
+    (mm) =>
+      matchesTaskFilter(mm) &&
+      matchesQuestCategory(mm.metric) &&
+      matchesQuestSearch(mm)
+  );
+  const matchingTab1WeeklyBounties = weeklyBounties.filter(
+    (wb) =>
+      matchesTaskFilter(wb) &&
+      matchesQuestCategory(wb.metric) &&
+      matchesQuestSearch(wb)
+  );
   const allQuestsList = [...dailyState.challenges, ...miniMissions];
   const taskFilterCounts = {
     all: allQuestsList.length,
+    uncompleted: allQuestsList.filter((c) => !c.claimed).length,
     active: allQuestsList.filter((c) => c.progress < c.target && !c.claimed).length,
     claimable: allQuestsList.filter((c) => c.progress >= c.target && !c.claimed).length,
     completed: allQuestsList.filter((c) => c.claimed).length,
   };
+
+  const filteredWeeklyBounties = weeklyBounties.filter((wb) => {
+    const isArmorOwned = unlockedArmors.includes(wb.rewardArmorId);
+    const isClaimed = wb.claimed || isArmorOwned;
+    const isReady = wb.progress >= wb.target && !isClaimed;
+    if (bountyFilter === 'uncompleted' && isClaimed) return false;
+    if (bountyFilter === 'claimable' && !isReady) return false;
+    if (bountyFilter === 'claimed' && !isClaimed) return false;
+    return matchesQuestSearch(wb);
+  });
+
   const missionHistory = dailyState.missionHistory || [];
   const unclaimedHistoryCount = missionHistory.filter((h) => !h.claimed).length;
   const totalHistoryCoins = missionHistory
@@ -1262,40 +1337,97 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
               </div>
             )}
 
-            {/* Task Status Filter Toggle Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-slate-900/75 px-4 py-2.5">
-              <div className="flex items-center gap-2 text-xs font-cyber font-bold text-slate-300">
-                <Filter className="w-3.5 h-3.5 text-cyan-400" />
-                <span>Filter Quests &amp; Missions:</span>
+            {/* Dedicated Quest & Bounty Search + Filtering Bar */}
+            <div className="rounded-2xl border border-cyan-500/35 bg-slate-900/85 p-3.5 sm:p-4 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-cyan-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={questSearchQuery}
+                    onChange={(e) => setQuestSearchQuery(e.target.value)}
+                    placeholder="Search quests, mini-missions, or uncompleted bounties (e.g. jump, combo, coins)..."
+                    aria-label="Search quests and bounties"
+                    className="w-full pl-9 pr-9 py-2 rounded-xl bg-slate-950 border border-slate-700/80 focus:border-cyan-400 outline-none text-xs font-cyber text-white placeholder:text-slate-500 transition"
+                  />
+                  {questSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setQuestSearchQuery('')}
+                      aria-label="Clear quest search"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-white transition"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Category Focus */}
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  {(
+                    [
+                      { id: 'all', label: 'All Types' },
+                      { id: 'mobility', label: 'Mobility' },
+                      { id: 'loot', label: 'Coins & Gems' },
+                      { id: 'combat', label: 'Combo & Clear' },
+                    ] as const
+                  ).map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => {
+                        soundManager.playUiClick('tap');
+                        setQuestCategoryFilter(cat.id);
+                      }}
+                      className={`px-2.5 py-1.5 rounded-lg font-cyber font-bold text-[11px] transition whitespace-nowrap ${
+                        questCategoryFilter === cat.id
+                          ? 'bg-purple-500 text-white shadow-sm shadow-purple-500/30'
+                          : 'bg-slate-950 text-slate-400 hover:text-white border border-slate-800'
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(
-                  [
-                    { id: 'all', label: 'All' },
-                    { id: 'active', label: 'Active' },
-                    { id: 'claimable', label: 'Claimable' },
-                    { id: 'completed', label: 'Completed' },
-                  ] as const
-                ).map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => {
-                      soundManager.playUiClick('tap');
-                      setTaskFilter(f.id);
-                    }}
-                    className={`px-3 py-1 rounded-xl font-cyber font-bold text-xs transition flex items-center gap-1.5 whitespace-nowrap ${
-                      taskFilter === f.id
-                        ? f.id === 'claimable'
-                          ? 'bg-amber-400 text-slate-950 shadow-sm shadow-amber-400/30'
-                          : 'bg-cyan-400 text-slate-950 shadow-sm shadow-cyan-400/30'
-                        : 'bg-slate-950 text-slate-300 hover:text-white border border-slate-800'
-                    }`}
-                  >
-                    <span>{f.label}</span>
-                    <span className="text-[10px] opacity-80 tabular-nums">({taskFilterCounts[f.id]})</span>
-                  </button>
-                ))}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
+                <div className="flex items-center gap-2 text-xs font-cyber font-bold text-slate-300">
+                  <Filter className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>Filter Quests &amp; Bounties:</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'all', label: 'All' },
+                      { id: 'uncompleted', label: 'Uncompleted' },
+                      { id: 'active', label: 'In Progress' },
+                      { id: 'claimable', label: 'Claimable' },
+                      { id: 'completed', label: 'Completed' },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => {
+                        soundManager.playUiClick('tap');
+                        setTaskFilter(f.id);
+                      }}
+                      className={`px-3 py-1 rounded-xl font-cyber font-bold text-xs transition flex items-center gap-1.5 whitespace-nowrap ${
+                        taskFilter === f.id
+                          ? f.id === 'claimable'
+                            ? 'bg-amber-400 text-slate-950 shadow-sm shadow-amber-400/30'
+                            : f.id === 'uncompleted'
+                            ? 'bg-emerald-400 text-slate-950 shadow-sm shadow-emerald-400/30'
+                            : 'bg-cyan-400 text-slate-950 shadow-sm shadow-cyan-400/30'
+                          : 'bg-slate-950 text-slate-300 hover:text-white border border-slate-800'
+                      }`}
+                    >
+                      <span>{f.label}</span>
+                      <span className="text-[10px] opacity-80 tabular-nums">({taskFilterCounts[f.id]})</span>
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
@@ -1404,7 +1536,7 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
 
               {filteredMiniMissions.length === 0 ? (
                 <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5 text-center text-xs font-cyber text-slate-400">
-                  No mini-missions match the <strong className="text-fuchsia-300">{taskFilter}</strong> filter.
+                  No mini-missions match your current search/filter.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-3">
@@ -1423,6 +1555,43 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                 </div>
               )}
             </div>
+
+            {/* Matching Weekly Bounties surfaced directly when searching or filtering uncompleted */}
+            {(normalizedSearch.length > 0 || taskFilter === 'uncompleted' || taskFilter === 'claimable') &&
+              matchingTab1WeeklyBounties.length > 0 && (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-game font-bold text-lg text-pink-300 flex items-center gap-2">
+                      <Crown className="w-5 h-5 text-amber-400" />
+                      Matching Weekly Bounties ({matchingTab1WeeklyBounties.length})
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundManager.playUiClick('tab');
+                        setActiveTab('streak');
+                      }}
+                      className="text-xs font-cyber font-bold text-purple-300 hover:text-white underline underline-offset-4 transition"
+                    >
+                      View All in Streak &amp; Weekly →
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3">
+                    {matchingTab1WeeklyBounties.map((wb) => (
+                      <WeeklyBountyCard
+                        key={`tab1_${wb.id}`}
+                        bounty={wb}
+                        armorAlreadyOwned={unlockedArmors.includes(wb.rewardArmorId)}
+                        isBursting={Boolean(burstMap[`weekly_${wb.id}`])}
+                        onClaim={(id) => {
+                          triggerClaimBurst(`weekly_${id}`);
+                          onClaimWeeklyBounty(id);
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
           </>
         )}
 
@@ -2010,20 +2179,77 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-3">
-                {weeklyBounties.map((wb) => (
-                  <WeeklyBountyCard
-                    key={wb.id}
-                    bounty={wb}
-                    armorAlreadyOwned={unlockedArmors.includes(wb.rewardArmorId)}
-                    isBursting={Boolean(burstMap[`weekly_${wb.id}`])}
-                    onClaim={(id) => {
-                      triggerClaimBurst(`weekly_${id}`);
-                      onClaimWeeklyBounty(id);
-                    }}
+              {/* Weekly Bounty Filter & Search Bar */}
+              <div className="rounded-2xl border border-purple-500/35 bg-slate-900/80 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="relative flex-1">
+                  <Search className="w-3.5 h-3.5 text-purple-300 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={questSearchQuery}
+                    onChange={(e) => setQuestSearchQuery(e.target.value)}
+                    placeholder="Search weekly bounties or armor skins..."
+                    aria-label="Search weekly bounties"
+                    className="w-full pl-8 pr-8 py-1.5 rounded-xl bg-slate-950 border border-slate-700/80 focus:border-purple-400 outline-none text-xs font-cyber text-white placeholder:text-slate-500 transition"
                   />
-                ))}
+                  {questSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setQuestSearchQuery('')}
+                      aria-label="Clear bounty search"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-white"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  {(
+                    [
+                      { id: 'all', label: 'All' },
+                      { id: 'uncompleted', label: 'Uncompleted' },
+                      { id: 'claimable', label: 'Ready' },
+                      { id: 'claimed', label: 'Claimed' },
+                    ] as const
+                  ).map((bf) => (
+                    <button
+                      key={bf.id}
+                      type="button"
+                      onClick={() => {
+                        soundManager.playUiClick('tap');
+                        setBountyFilter(bf.id);
+                      }}
+                      className={`px-2.5 py-1 rounded-lg font-cyber font-bold text-[11px] transition whitespace-nowrap ${
+                        bountyFilter === bf.id
+                          ? 'bg-purple-400 text-slate-950'
+                          : 'bg-slate-950 text-slate-300 hover:text-white border border-slate-800'
+                      }`}
+                    >
+                      {bf.label}
+                    </button>
+                  ))}
+                </div>
               </div>
+
+              {filteredWeeklyBounties.length === 0 ? (
+                <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5 text-center text-xs font-cyber text-slate-400">
+                  No weekly bounties match your current filter or search.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-3">
+                  {filteredWeeklyBounties.map((wb) => (
+                    <WeeklyBountyCard
+                      key={wb.id}
+                      bounty={wb}
+                      armorAlreadyOwned={unlockedArmors.includes(wb.rewardArmorId)}
+                      isBursting={Boolean(burstMap[`weekly_${wb.id}`])}
+                      onClaim={(id) => {
+                        triggerClaimBurst(`weekly_${id}`);
+                        onClaimWeeklyBounty(id);
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
           </>
         )}

@@ -1,0 +1,217 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated player account record owning cloud save backups.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Player display name from Google profile."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160,
+          "description": "Verified player email address (strictly owner-readable)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp."
+        }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "CloudGameSave": {
+      "title": "CloudGameSave",
+      "description": "Cross-device synchronized Rift Runner 3D player progression snapshot.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "version": {
+          "type": "integer",
+          "description": "Save schema version."
+        },
+        "deviceName": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Human-readable label of the device that uploaded this backup."
+        },
+        "coins": {
+          "type": "integer",
+          "description": "Current Rift Coins balance."
+        },
+        "crystals": {
+          "type": "integer",
+          "description": "Current Rift Crystals balance."
+        },
+        "selectedHeroId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "unlockedHeroes": {
+          "type": "array"
+        },
+        "selectedTrailId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "unlockedTrails": {
+          "type": "array"
+        },
+        "selectedArmorId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "selectedSwordId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "unlockedArmors": {
+          "type": "array"
+        },
+        "unlockedSwords": {
+          "type": "array"
+        },
+        "upgrades": {
+          "type": "object"
+        },
+        "highestUnlockedLevel": {
+          "type": "integer"
+        },
+        "levelProgress": {
+          "type": "array"
+        },
+        "dailyChallenges": {
+          "type": "object"
+        },
+        "endlessHighScore": {
+          "type": "integer"
+        },
+        "endlessBestDistance": {
+          "type": "integer"
+        },
+        "bossRushHighScore": {
+          "type": "integer"
+        },
+        "bossRushBestCount": {
+          "type": "integer"
+        },
+        "totalRuns": {
+          "type": "integer"
+        },
+        "totalCrystalsCollected": {
+          "type": "integer"
+        },
+        "adsWatched": {
+          "type": "integer"
+        },
+        "lastFreeSpinDateKey": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "bonusSpinsAvailable": {
+          "type": "integer"
+        },
+        "multiplierTokens": {
+          "type": "integer",
+          "description": "Consumable 3x score multiplier tokens."
+        },
+        "recentPerformance": {
+          "type": "array"
+        },
+        "jitterHistory": {
+          "type": "array"
+        },
+        "tutorialCompleted": {
+          "type": "boolean"
+        },
+        "lastPassiveClaimAt": {
+          "type": "number"
+        },
+        "boosterInventory": {
+          "type": "object"
+        },
+        "academyStats": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "version",
+        "deviceName",
+        "coins",
+        "crystals",
+        "selectedHeroId",
+        "unlockedHeroes",
+        "selectedTrailId",
+        "unlockedTrails",
+        "selectedArmorId",
+        "selectedSwordId",
+        "unlockedArmors",
+        "unlockedSwords",
+        "upgrades",
+        "highestUnlockedLevel",
+        "levelProgress",
+        "dailyChallenges",
+        "endlessHighScore",
+        "endlessBestDistance",
+        "bossRushHighScore",
+        "bossRushBestCount",
+        "totalRuns",
+        "totalCrystalsCollected",
+        "adsWatched",
+        "lastFreeSpinDateKey",
+        "bonusSpinsAvailable",
+        "recentPerformance",
+        "jitterHistory",
+        "tutorialCompleted",
+        "lastPassiveClaimAt",
+        "boosterInventory",
+        "academyStats",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user identity profile document."
+    },
+    "/users/{userId}/cloudSaves/{saveId}": {
+      "schema": { "$ref": "#/entities/CloudGameSave" },
+      "description": "Owner-only cross-device Rift Runner 3D progression backup."
+    }
+  }
+}

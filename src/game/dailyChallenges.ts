@@ -512,6 +512,90 @@ const CHALLENGE_POOL_SKILLS: ChallengeTemplate[] = [
   },
 ];
 
+const CHALLENGE_POOL_DYNAMIC_BLITZ: ChallengeTemplate[] = [
+  {
+    id: 'dyn_prism_surge_12',
+    title: 'Prism Surge Sprint',
+    description: 'Harvest 12 Rift Crystals inside a single run for a high crystal payout',
+    metric: 'crystals',
+    target: 12,
+    rewardCoins: 190,
+    rewardCrystals: 26,
+    rewardBoosterId: 'magnet',
+    singleRun: true,
+  },
+  {
+    id: 'dyn_shockwave_dash_15',
+    title: 'Shockwave Overdrive',
+    description: 'Unleash 15 Neon Rift Dashes across today’s runs',
+    metric: 'dashes',
+    target: 15,
+    rewardCoins: 215,
+    rewardCrystals: 24,
+    rewardBoosterId: 'shield',
+  },
+  {
+    id: 'dyn_combo_cascade_20',
+    title: 'Neon Combo Cascade',
+    description: 'Build an unbroken 20x Combo Chain in a single run',
+    metric: 'max_combo',
+    target: 20,
+    rewardCoins: 225,
+    rewardCrystals: 25,
+    singleRun: true,
+  },
+  {
+    id: 'dyn_coin_slipstream_180',
+    title: 'Golden Slipstream',
+    description: 'Collect 180 Sky Coins inside one continuous run',
+    metric: 'coins',
+    target: 180,
+    rewardCoins: 205,
+    rewardCrystals: 22,
+    singleRun: true,
+  },
+  {
+    id: 'dyn_gauntlet_shatter_16',
+    title: 'Gauntlet Annihilator',
+    description: 'Clear or shatter 16 hazards in a single run',
+    metric: 'obstacles_cleared',
+    target: 16,
+    rewardCoins: 220,
+    rewardCrystals: 24,
+    rewardBoosterId: 'multiplier',
+    singleRun: true,
+  },
+  {
+    id: 'dyn_crystal_cyclone_45',
+    title: 'Crystal Cyclone',
+    description: 'Collect 45 Rift Crystals across any runs today',
+    metric: 'crystals',
+    target: 45,
+    rewardCoins: 250,
+    rewardCrystals: 32,
+    rewardBoosterId: 'magnet',
+  },
+  {
+    id: 'dyn_cloudbreak_jumps_28',
+    title: 'Cloudbreak Ascent',
+    description: 'Perform 28 Rift Jumps & double jumps across runs today',
+    metric: 'jumps',
+    target: 28,
+    rewardCoins: 185,
+    rewardCrystals: 20,
+  },
+  {
+    id: 'dyn_phantom_slides_12',
+    title: 'Phantom Drift Slide',
+    description: 'Execute 12 low tactical slides under sky hazards today',
+    metric: 'slides',
+    target: 12,
+    rewardCoins: 180,
+    rewardCrystals: 20,
+    rewardBoosterId: 'shield',
+  },
+];
+
 interface MiniMissionBlueprint {
   key: string;
   metric: DailyChallenge['metric'];
@@ -603,6 +687,26 @@ const MINI_MISSION_BLUEPRINTS: MiniMissionBlueprint[] = [
     buildDescription: (t) => `Trigger ${t} Rift Dashes during runs`,
     coinsPerUnit: 18,
     crystalsBase: 15,
+  },
+  {
+    key: 'mini_crystal_burst_run',
+    metric: 'crystals',
+    singleRun: true,
+    titles: ['Shard Cyclone', 'Crystal Nova Trial', 'Radiant Harvest'],
+    targets: [8, 12, 18],
+    buildDescription: (t) => `Harvest ${t} glowing crystals in a single run`,
+    coinsPerUnit: 12,
+    crystalsBase: 18,
+  },
+  {
+    key: 'mini_dash_shockwave_run',
+    metric: 'dashes',
+    singleRun: true,
+    titles: ['Shockwave Runner', 'Neon Warp Burst', 'Rift Pulse Trial'],
+    targets: [4, 7, 10],
+    buildDescription: (t) => `Unleash ${t} Rift Dashes in one run`,
+    coinsPerUnit: 22,
+    crystalsBase: 17,
   },
 ];
 
@@ -820,20 +924,29 @@ export function generateWeeklyBounties(weekKey: string): WeeklyBounty[] {
 
 export function generateDailyChallengesForDate(dateKey: string): DailyChallenge[] {
   const seed = hashDateKey(dateKey);
+  const rng1 = nextSeededInt(seed);
+  const rng2 = nextSeededInt(rng1);
+  const rng3 = nextSeededInt(rng2);
 
   const coinTemplate = CHALLENGE_POOL_COINS[seed % CHALLENGE_POOL_COINS.length];
-  const distTemplate = CHALLENGE_POOL_DISTANCE[(seed >> 1) % CHALLENGE_POOL_DISTANCE.length];
-  const skillIdx = (seed >> 2) % CHALLENGE_POOL_SKILLS.length;
-  const skillTemplate = CHALLENGE_POOL_SKILLS[skillIdx];
+  const distTemplate = CHALLENGE_POOL_DISTANCE[rng1 % CHALLENGE_POOL_DISTANCE.length];
 
-  // Rotate a distinct 4th bounty quest alongside coins, distance, and primary skill
-  let bonusIdx = (seed >> 3) % CHALLENGE_POOL_SKILLS.length;
-  if (bonusIdx === skillIdx) {
-    bonusIdx = (skillIdx + 1) % CHALLENGE_POOL_SKILLS.length;
-  }
-  const bonusTemplate = CHALLENGE_POOL_SKILLS[bonusIdx];
+  // Pick a dynamic blitz quest featuring strong crystal + coin rewards
+  const dynamicTemplate =
+    CHALLENGE_POOL_DYNAMIC_BLITZ[rng2 % CHALLENGE_POOL_DYNAMIC_BLITZ.length];
 
-  return [coinTemplate, distTemplate, skillTemplate, bonusTemplate].map((tpl) => ({
+  // Rotate a distinct 4th quest whose metric differs from the other 3 active quests
+  const combinedSkillPool = [...CHALLENGE_POOL_SKILLS, ...CHALLENGE_POOL_DYNAMIC_BLITZ];
+  const usedMetrics = new Set<DailyChallenge['metric']>([
+    coinTemplate.metric,
+    distTemplate.metric,
+    dynamicTemplate.metric,
+  ]);
+  const distinctCandidates = combinedSkillPool.filter((tpl) => !usedMetrics.has(tpl.metric));
+  const bonusPool = distinctCandidates.length > 0 ? distinctCandidates : combinedSkillPool;
+  const bonusTemplate = bonusPool[rng3 % bonusPool.length];
+
+  return [coinTemplate, distTemplate, dynamicTemplate, bonusTemplate].map((tpl) => ({
     ...tpl,
     id: `${dateKey}_${tpl.id}`,
     progress: 0,
@@ -1463,6 +1576,7 @@ function buildReplacementChallenge(
     ...CHALLENGE_POOL_COINS,
     ...CHALLENGE_POOL_DISTANCE,
     ...CHALLENGE_POOL_SKILLS,
+    ...CHALLENGE_POOL_DYNAMIC_BLITZ,
   ];
   const candidates = allTemplates.filter(
     (tpl) => !excludedTitles.has(tpl.title) && tpl.title !== targetTitle

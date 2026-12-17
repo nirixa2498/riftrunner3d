@@ -23,6 +23,10 @@ import {
   Zap,
   Flame,
   Bell,
+  Cloud,
+  Coins,
+  ArrowUp,
+  ArrowLeftRight,
 } from 'lucide-react';
 import {
   AudioEqualizerPreset,
@@ -48,6 +52,9 @@ interface SettingsModalProps {
   settings: UserSettings;
   onUpdateSettings: (updater: (prev: UserSettings) => UserSettings) => void;
   onOpenHudEditor?: () => void;
+  onOpenCloudSync?: () => void;
+  cloudUserEmail?: string | null;
+  cloudSyncStatus?: 'idle' | 'syncing' | 'synced' | 'error';
   onTriggerTestReminder?: () => void;
   onBack: () => void;
 }
@@ -131,6 +138,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings,
   onUpdateSettings,
   onOpenHudEditor,
+  onOpenCloudSync,
+  cloudUserEmail = null,
+  cloudSyncStatus = 'idle',
   onTriggerTestReminder,
   onBack,
 }) => {
@@ -478,6 +488,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         {activeTab === 'general' && (
           <>
+            {onOpenCloudSync && (
+              <div className="rounded-2xl border border-cyan-500/45 bg-gradient-to-r from-slate-900 via-cyan-950/35 to-slate-900 p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 text-cyan-300 font-cyber font-bold text-sm">
+                    <Cloud className="w-4 h-4 shrink-0" />
+                    <span>Cloud Save Synchronization</span>
+                  </div>
+                  <p className="text-[11px] font-cyber text-slate-300 mt-0.5 truncate">
+                    {cloudUserEmail
+                      ? `Connected as ${cloudUserEmail} (${cloudSyncStatus === 'synced' ? 'Backed up' : cloudSyncStatus})`
+                      : 'Sign in with Google to sync coins, levels, heroes & streaks across devices.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundManager.playUiClick('tap');
+                    onOpenCloudSync();
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 text-slate-950 font-game font-black text-xs uppercase tracking-wider hover:brightness-110 active:scale-95 transition whitespace-nowrap shrink-0"
+                >
+                  {cloudUserEmail ? 'Manage Sync' : 'Connect Cloud'}
+                </button>
+              </div>
+            )}
+
             {/* Graphics Quality & Dynamic Particle LOD */}
             <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
               <div>
@@ -600,6 +636,83 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               }
               className="w-full accent-cyan-400 h-1.5 bg-slate-950 rounded-lg cursor-pointer"
             />
+          </div>
+
+          {/* Individual Coin & Jump SFX Toggles */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-slate-800/70">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/75 p-3">
+              <div className="min-w-0">
+                <span className="flex items-center gap-1.5 text-amber-300 font-cyber font-bold text-xs">
+                  <Coins className="w-3.5 h-3.5 shrink-0" />
+                  Coin Pickup Sounds
+                </span>
+                <p className="text-[11px] text-slate-400 font-cyber mt-0.5 leading-snug">
+                  Play chime audio when collecting Sky Coins.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-label="Coin Pickup Sounds"
+                aria-checked={settings.coinSfxEnabled !== false}
+                onClick={() => {
+                  const next = settings.coinSfxEnabled === false;
+                  soundManager.setCoinSfxEnabled(next);
+                  onUpdateSettings((prev) => ({ ...prev, coinSfxEnabled: next }));
+                  if (next && !settings.isMuted) {
+                    soundManager.playCoin();
+                  }
+                }}
+                className={`relative w-12 h-6 rounded-full transition-colors border shrink-0 ${
+                  settings.coinSfxEnabled !== false
+                    ? 'bg-cyan-500 border-cyan-300'
+                    : 'bg-slate-800 border-slate-700'
+                }`}
+              >
+                <span
+                  className={`block w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                    settings.coinSfxEnabled !== false ? 'translate-x-7' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/75 p-3">
+              <div className="min-w-0">
+                <span className="flex items-center gap-1.5 text-emerald-300 font-cyber font-bold text-xs">
+                  <ArrowUp className="w-3.5 h-3.5 shrink-0" />
+                  Jump &amp; Double-Jump SFX
+                </span>
+                <p className="text-[11px] text-slate-400 font-cyber mt-0.5 leading-snug">
+                  Play boost synth audio on jumps and sky pads.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-label="Jump & Double-Jump SFX"
+                aria-checked={settings.jumpSfxEnabled !== false}
+                onClick={() => {
+                  const next = settings.jumpSfxEnabled === false;
+                  soundManager.setJumpSfxEnabled(next);
+                  onUpdateSettings((prev) => ({ ...prev, jumpSfxEnabled: next }));
+                  if (next && !settings.isMuted) {
+                    soundManager.playJump();
+                  }
+                }}
+                className={`relative w-12 h-6 rounded-full transition-colors border shrink-0 ${
+                  settings.jumpSfxEnabled !== false
+                    ? 'bg-cyan-500 border-cyan-300'
+                    : 'bg-slate-800 border-slate-700'
+                }`}
+              >
+                <span
+                  className={`block w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                    settings.jumpSfxEnabled !== false ? 'translate-x-7' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
           </div>
 
           {/* 8D Spatial Audio Toggle */}
@@ -887,6 +1000,43 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               }
               className="w-full accent-cyan-400 h-1.5 bg-slate-950 rounded-lg cursor-pointer"
             />
+          </div>
+
+          {/* Invert Touch Controls (Movement) Toggle */}
+          <div className="flex items-center justify-between pt-2 border-t border-slate-800/70 gap-4">
+            <div>
+              <span className="flex items-center gap-2 text-cyan-400 font-cyber font-bold text-sm">
+                <ArrowLeftRight className="w-4 h-4" />
+                Invert Touch Controls (Movement)
+              </span>
+              <p className="text-[11px] text-slate-400 font-cyber mt-0.5">
+                Swaps left and right touch swipe directions for horizontal lane movement.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-label="Invert Touch Controls (Movement)"
+              aria-checked={Boolean(settings.invertTouchControls)}
+              onClick={() => {
+                soundManager.playUiClick('tap');
+                onUpdateSettings((prev) => ({
+                  ...prev,
+                  invertTouchControls: !prev.invertTouchControls,
+                }));
+              }}
+              className={`relative w-12 h-6 rounded-full transition-colors border shrink-0 ${
+                settings.invertTouchControls
+                  ? 'bg-cyan-500 border-cyan-300'
+                  : 'bg-slate-800 border-slate-700'
+              }`}
+            >
+              <span
+                className={`block w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                  settings.invertTouchControls ? 'translate-x-7' : 'translate-x-1'
+                }`}
+              />
+            </button>
           </div>
 
           {/* FPS Counter Toggle */}

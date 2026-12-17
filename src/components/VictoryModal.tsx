@@ -5,7 +5,7 @@
 
 import React, { useEffect } from 'react';
 import confetti from 'canvas-confetti';
-import { Star, Play, RotateCcw, Layers, Sparkles, Gem, Award, Coins, Crown } from 'lucide-react';
+import { Star, Play, RotateCcw, Layers, Sparkles, Gem, Award, Coins, Crown, Zap } from 'lucide-react';
 import { PlayerStats, LevelConfig } from '../types/game';
 import { NativeAdPayload } from '../game/admob';
 import { NativeAdCard } from './NativeAdCard';
@@ -19,12 +19,14 @@ interface VictoryModalProps {
   isNewHighScore?: boolean;
   isNewBestDistance?: boolean;
   onDoubleCoins: () => void;
+  onTripleMegaBonus?: () => void;
   onNextLevel: () => void;
   onReplay: () => void;
   onLevelSelect: () => void;
   onLeaderboard: () => void;
   onHome: () => void;
   hasNextLevel: boolean;
+  onWatchFreeCrystals?: () => void;
   onNativeFallbackAction?: (action?: NativeAdPayload['fallbackAction']) => void;
 }
 
@@ -37,12 +39,14 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
   isNewHighScore = false,
   isNewBestDistance = false,
   onDoubleCoins,
+  onTripleMegaBonus,
   onNextLevel,
   onReplay,
   onLevelSelect,
   onLeaderboard,
   onHome,
   hasNextLevel,
+  onWatchFreeCrystals,
   onNativeFallbackAction,
 }) => {
   // Calculate stars
@@ -51,46 +55,69 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
   if (stats.crystals >= levelConfig.crystalTarget && elapsedSeconds <= levelConfig.parTime * 1.3) stars = 3;
 
   useEffect(() => {
-    // Confetti celebration burst + high-yield celebratory screen flash
+    // Confetti celebration burst + high-yield celebratory screen flash & particle bursts
     try {
       confetti({
-        particleCount: 110,
-        spread: 85,
-        origin: { y: 0.58 },
-        colors: ['#38bdf8', '#facc15', '#a855f7', '#34d399', '#f43f5e'],
+        particleCount: 130,
+        spread: 95,
+        origin: { y: 0.55 },
+        colors: ['#38bdf8', '#facc15', '#a855f7', '#34d399', '#f43f5e', '#ffffff'],
       });
       window.setTimeout(() => {
         confetti({
-          particleCount: 65,
+          particleCount: 75,
           angle: 60,
-          spread: 70,
-          origin: { x: 0.1, y: 0.6 },
-          colors: ['#fde047', '#22d3ee', '#f43f5e'],
+          spread: 75,
+          origin: { x: 0.08, y: 0.55 },
+          colors: ['#fde047', '#22d3ee', '#f43f5e', '#e879f9'],
         });
         confetti({
-          particleCount: 65,
+          particleCount: 75,
           angle: 120,
-          spread: 70,
-          origin: { x: 0.9, y: 0.6 },
-          colors: ['#34d399', '#e879f9', '#facc15'],
+          spread: 75,
+          origin: { x: 0.92, y: 0.55 },
+          colors: ['#34d399', '#e879f9', '#facc15', '#38bdf8'],
         });
-      }, 200);
+      }, 220);
     } catch {
       // safe fallback
     }
   }, []);
 
+  const isHighDifficulty = levelConfig.id >= 6 || levelConfig.id < 0;
+
   return (
-    <div className="absolute inset-0 z-40 bg-slate-950/88 backdrop-blur-none flex items-center justify-center p-3 sm:p-4 select-none pointer-events-auto">
-      <div className="relative w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-2xl border border-cyan-500/60 bg-slate-900/95 p-4 sm:p-6 shadow-2xl flex flex-col items-center text-center overflow-hidden">
-        <div aria-hidden="true" className="absolute inset-0 pointer-events-none animate-claim-halo bg-gradient-to-r from-amber-400/20 via-cyan-400/20 to-emerald-400/20 z-0" />
+    <div className="absolute inset-0 z-40 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 select-none pointer-events-auto overflow-hidden">
+      {/* Celebratory Screen Flash Effect */}
+      <div className="absolute inset-0 bg-cyan-400/10 pointer-events-none animate-pulse duration-500 z-0" />
+
+      {/* Sparkling Particle Bursts Overlay */}
+      <div className="absolute inset-0 pointer-events-none overflow-hidden z-0">
+        {[...Array(12)].map((_, i) => (
+          <div
+            key={i}
+            className="absolute animate-ping text-amber-300 opacity-75"
+            style={{
+              top: `${15 + (i * 7) % 75}%`,
+              left: `${10 + (i * 17) % 80}%`,
+              animationDuration: `${1.2 + (i % 3) * 0.6}s`,
+              animationDelay: `${(i * 0.2) % 1}s`,
+            }}
+          >
+            <Sparkles className="w-4 h-4" />
+          </div>
+        ))}
+      </div>
+
+      <div className="relative w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-2xl border border-cyan-400/80 bg-slate-900/98 p-4 sm:p-6 shadow-2xl flex flex-col items-center text-center z-10">
+        <div aria-hidden="true" className="absolute inset-0 pointer-events-none animate-claim-halo bg-gradient-to-r from-amber-400/25 via-cyan-400/25 to-emerald-400/25 z-0" />
         {/* Victory Badge */}
-        <div className="w-12 h-12 rounded-full bg-gradient-to-tr from-amber-500 to-yellow-300 p-1 shadow-lg shadow-amber-500/40 flex items-center justify-center text-slate-950 mb-2">
+        <div className="w-12 h-12 rounded-full bg-gradient-to-tr from-amber-500 to-yellow-300 p-1 shadow-lg shadow-amber-500/40 flex items-center justify-center text-slate-950 mb-2 animate-bounce">
           <Award className="w-7 h-7" />
         </div>
 
         <span className="text-[11px] font-cyber text-cyan-300 font-bold uppercase tracking-widest mb-0.5">
-          Level Complete
+          {isHighDifficulty ? '⚡ Elite Hardcore Victory ⚡' : 'Level Complete'}
         </span>
         <h2 className="font-game font-extrabold text-2xl sm:text-3xl text-white mb-0.5">
           VICTORY!
@@ -147,13 +174,36 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
         {/* Action Buttons */}
         <div className="flex flex-col gap-2 w-full">
           {canDoubleCoins && !doubleCoinsClaimed && stats.coins > 0 && (
+            <div className="grid grid-cols-1 gap-1.5 w-full">
+              {onTripleMegaBonus && (
+                <button
+                  type="button"
+                  onClick={onTripleMegaBonus}
+                  className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-400 via-fuchsia-400 to-cyan-400 text-slate-950 font-game font-black text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 hover:brightness-110 active:scale-95 transition shadow-lg shadow-amber-500/25 whitespace-nowrap"
+                >
+                  <Zap className="w-4 h-4 shrink-0" />
+                  3x Mega: +{stats.coins}c +15 Gems +1 Token
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onDoubleCoins}
+                className="w-full py-2 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 font-game font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 hover:brightness-110 active:scale-95 transition shadow-md shadow-amber-500/20 whitespace-nowrap"
+              >
+                <Coins className="w-4 h-4 shrink-0" />
+                Double Coins (+{stats.coins})
+              </button>
+            </div>
+          )}
+
+          {onWatchFreeCrystals && (
             <button
               type="button"
-              onClick={onDoubleCoins}
-              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 font-game font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 hover:brightness-110 active:scale-95 transition shadow-lg shadow-amber-500/25"
+              onClick={onWatchFreeCrystals}
+              className="w-full py-2 rounded-xl bg-cyan-950/90 border border-cyan-400/65 hover:border-cyan-300 text-cyan-100 font-game font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 hover:brightness-110 active:scale-95 transition whitespace-nowrap"
             >
-              <Coins className="w-4 h-4" />
-              Double Coins (+{stats.coins})
+              <Gem className="w-4 h-4 text-cyan-300 shrink-0" />
+              Claim +20 Free Crystals
             </button>
           )}
 

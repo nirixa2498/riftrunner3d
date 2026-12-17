@@ -38,9 +38,9 @@ export const ComboMeter: React.FC<ComboMeterProps> = ({
   useEffect(() => {
     const prev = prevComboRef.current;
     prevComboRef.current = comboCount;
-    if (comboCount > 10 && comboCount > prev) {
+    if (comboCount >= 10 && comboCount > prev) {
       setBurstKey((k) => k + 1);
-    } else if (comboCount <= 10 && burstKey !== 0) {
+    } else if (comboCount < 10 && burstKey !== 0) {
       setBurstKey(0);
     }
   }, [comboCount, burstKey]);
@@ -53,7 +53,7 @@ export const ComboMeter: React.FC<ComboMeterProps> = ({
   const timePercent = Math.round(timeFraction * 100);
   const isUrgent = timeFraction < 0.3;
 
-  const isHighCombo = comboCount > 10;
+  const isHighCombo = comboCount >= 10;
   const isSurge15 = comboCount >= 15;
   const isHyperCombo = comboCount >= 25;
   const isOmegaCombo = comboCount >= 50;

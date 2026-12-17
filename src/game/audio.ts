@@ -30,6 +30,8 @@ class GameAudioEngine {
   private reverbSendGain: GainNode | null = null;
   private masterGain: GainNode | null = null;
   private isMuted: boolean = false;
+  private coinSfxEnabled: boolean = true;
+  private jumpSfxEnabled: boolean = true;
   private spatial8dEnabled: boolean = true;
   private spatialPhase: number = 0;
   private sfxVol: number = 0.8;
@@ -210,6 +212,22 @@ class GameAudioEngine {
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.05);
     }
+  }
+
+  public setCoinSfxEnabled(enabled: boolean) {
+    this.coinSfxEnabled = enabled;
+  }
+
+  public isCoinSfxEnabled(): boolean {
+    return this.coinSfxEnabled;
+  }
+
+  public setJumpSfxEnabled(enabled: boolean) {
+    this.jumpSfxEnabled = enabled;
+  }
+
+  public isJumpSfxEnabled(): boolean {
+    return this.jumpSfxEnabled;
   }
 
   public setSfxVolume(vol: number) {
@@ -406,7 +424,7 @@ class GameAudioEngine {
   }
 
   public playJump() {
-    if (this.isMuted) return;
+    if (this.isMuted || !this.jumpSfxEnabled) return;
     this.initCtx();
     if (!this.ctx || !this.sfxGain) return;
 
@@ -429,7 +447,7 @@ class GameAudioEngine {
   }
 
   public playDoubleJump() {
-    if (this.isMuted) return;
+    if (this.isMuted || !this.jumpSfxEnabled) return;
     this.initCtx();
     if (!this.ctx || !this.sfxGain) return;
 
@@ -559,7 +577,7 @@ class GameAudioEngine {
   }
 
   public playCoin() {
-    if (this.isMuted) return;
+    if (this.isMuted || !this.coinSfxEnabled) return;
     this.initCtx();
     if (!this.ctx || !this.sfxGain) return;
 
@@ -633,6 +651,37 @@ class GameAudioEngine {
 
     osc.start(t);
     osc.stop(t + 0.23);
+  }
+
+  public playGlassShatter() {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx || !this.sfxGain) return;
+
+    const t = this.ctx.currentTime;
+    const osc1 = this.ctx.createOscillator();
+    const osc2 = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+
+    osc1.type = 'triangle';
+    osc1.frequency.setValueAtTime(2400, t);
+    osc1.frequency.exponentialRampToValueAtTime(340, t + 0.26);
+
+    osc2.type = 'sawtooth';
+    osc2.frequency.setValueAtTime(1550, t);
+    osc2.frequency.exponentialRampToValueAtTime(140, t + 0.24);
+
+    gain.gain.setValueAtTime(0.45, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+
+    osc1.connect(gain);
+    osc2.connect(gain);
+    gain.connect(this.sfxGain);
+
+    osc1.start(t);
+    osc2.start(t);
+    osc1.stop(t + 0.29);
+    osc2.stop(t + 0.29);
   }
 
   public playEnergyOrb() {
@@ -845,6 +894,29 @@ class GameAudioEngine {
     gain.connect(this.sfxGain);
     osc.start(t);
     osc.stop(t + 0.28);
+  }
+
+  public playSwordParry() {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx || !this.sfxGain) return;
+
+    const t = this.ctx.currentTime;
+    const freqs = [880, 1318.5, 1760];
+    freqs.forEach((f, idx) => {
+      const osc = this.ctx!.createOscillator();
+      const gain = this.ctx!.createGain();
+      osc.type = idx === 0 ? 'sawtooth' : 'triangle';
+      const startAt = t + idx * 0.025;
+      osc.frequency.setValueAtTime(f, startAt);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.45, startAt + 0.16);
+      gain.gain.setValueAtTime(idx === 0 ? 0.28 : 0.22, startAt);
+      gain.gain.exponentialRampToValueAtTime(0.001, startAt + 0.24);
+      osc.connect(gain);
+      gain.connect(this.sfxGain!);
+      osc.start(startAt);
+      osc.stop(startAt + 0.26);
+    });
   }
 
   public playBossDefeat() {

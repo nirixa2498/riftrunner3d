@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Sparkles,
   ShieldPlus,
@@ -14,6 +14,8 @@ import {
   Rocket,
   RotateCw,
   Gift,
+  Zap,
+  Crown,
 } from 'lucide-react';
 import { admobManager } from '../game/admob';
 
@@ -24,6 +26,9 @@ export type RewardedBonusType =
   | 'free_crystals'
   | 'headstart'
   | 'extra_spin'
+  | 'spin_double_boost'
+  | 'multiplier_token_bundle'
+  | 'triple_mega_bonus'
   | 'mystery_crate'
   | 'refresh_daily_quests';
 
@@ -35,6 +40,8 @@ interface RewardedBonusModalProps {
 }
 
 const BONUS_DURATION_SECONDS = 3;
+const NATIVE_AD_STALL_TIMEOUT_MS = 6500;
+const MANUAL_FALLBACK_SHOW_MS = 3500;
 
 export const RewardedBonusModal: React.FC<RewardedBonusModalProps> = ({
   rewardType,
@@ -45,46 +52,80 @@ export const RewardedBonusModal: React.FC<RewardedBonusModalProps> = ({
   const [secondsLeft, setSecondsLeft] = useState<number>(BONUS_DURATION_SECONDS);
   const [progress, setProgress] = useState<number>(0);
   const [awaitingNativeAd, setAwaitingNativeAd] = useState<boolean>(false);
+  const [showManualFallbackBtn, setShowManualFallbackBtn] = useState<boolean>(false);
   const completedRef = useRef<boolean>(false);
+  const fallbackTimerRef = useRef<number | undefined>(undefined);
+  const watchdogTimerRef = useRef<number | undefined>(undefined);
+  const manualBtnTimerRef = useRef<number | undefined>(undefined);
+
+  // Keep latest parent callbacks in refs so FPS/state updates in App never reset active ad playback!
+  const onCompleteRef = useRef(onComplete);
+  const onCancelRef = useRef(onCancel);
+  useEffect(() => {
+    onCompleteRef.current = onComplete;
+  }, [onComplete]);
+  useEffect(() => {
+    onCancelRef.current = onCancel;
+  }, [onCancel]);
+
+  const startWebFallbackTimer = useCallback(() => {
+    if (fallbackTimerRef.current !== undefined) return;
+    if (watchdogTimerRef.current !== undefined) {
+      window.clearTimeout(watchdogTimerRef.current);
+      watchdogTimerRef.current = undefined;
+    }
+    if (manualBtnTimerRef.current !== undefined) {
+      window.clearTimeout(manualBtnTimerRef.current);
+      manualBtnTimerRef.current = undefined;
+    }
+    setShowManualFallbackBtn(false);
+    setAwaitingNativeAd(false);
+    setSecondsLeft(BONUS_DURATION_SECONDS);
+    setProgress(0);
+
+    const start = performance.now();
+    const totalMs = BONUS_DURATION_SECONDS * 1000;
+
+    fallbackTimerRef.current = window.setInterval(() => {
+      const elapsed = performance.now() - start;
+      const pct = Math.min(100, (elapsed / totalMs) * 100);
+      const remaining = Math.max(0, Math.ceil((totalMs - elapsed) / 1000));
+      setProgress(pct);
+      setSecondsLeft(remaining);
+
+      if (elapsed >= totalMs && fallbackTimerRef.current !== undefined) {
+        window.clearInterval(fallbackTimerRef.current);
+        fallbackTimerRef.current = undefined;
+      }
+    }, 50);
+  }, []);
 
   useEffect(() => {
     completedRef.current = false;
-    let fallbackTimer: number | undefined;
-
-    const startWebFallbackTimer = () => {
-      if (fallbackTimer !== undefined) return;
-      setAwaitingNativeAd(false);
-      const start = performance.now();
-      const totalMs = BONUS_DURATION_SECONDS * 1000;
-
-      fallbackTimer = window.setInterval(() => {
-        const elapsed = performance.now() - start;
-        const pct = Math.min(100, (elapsed / totalMs) * 100);
-        const remaining = Math.max(0, Math.ceil((totalMs - elapsed) / 1000));
-        setProgress(pct);
-        setSecondsLeft(remaining);
-
-        if (elapsed >= totalMs && fallbackTimer !== undefined) {
-          window.clearInterval(fallbackTimer);
-          fallbackTimer = undefined;
-        }
-      }, 50);
-    };
+    setShowManualFallbackBtn(false);
 
     const unsubscribe = admobManager.subscribe((evt) => {
       if (completedRef.current) return;
       if (evt.type === 'rewarded_earned') {
         completedRef.current = true;
+        if (watchdogTimerRef.current !== undefined) {
+          window.clearTimeout(watchdogTimerRef.current);
+          watchdogTimerRef.current = undefined;
+        }
+        if (manualBtnTimerRef.current !== undefined) {
+          window.clearTimeout(manualBtnTimerRef.current);
+          manualBtnTimerRef.current = undefined;
+        }
         setProgress(100);
         setSecondsLeft(0);
         setAwaitingNativeAd(false);
-        onComplete();
+        onCompleteRef.current();
       } else if (evt.type === 'rewarded_failed') {
         // Offline or no-fill: switch seamlessly to Sponsor Fallback timer so user isn't blocked
         startWebFallbackTimer();
       } else if (evt.type === 'rewarded_closed') {
         if (!completedRef.current) {
-          onCancel();
+          onCancelRef.current();
         }
       }
     });
@@ -92,17 +133,38 @@ export const RewardedBonusModal: React.FC<RewardedBonusModalProps> = ({
     const nativeTriggered = admobManager.showRewardedAd(rewardType);
     if (nativeTriggered) {
       setAwaitingNativeAd(true);
+      manualBtnTimerRef.current = window.setTimeout(() => {
+        if (!completedRef.current) {
+          setShowManualFallbackBtn(true);
+        }
+      }, MANUAL_FALLBACK_SHOW_MS);
+
+      watchdogTimerRef.current = window.setTimeout(() => {
+        if (!completedRef.current) {
+          // Native ad activity failed to return or stalled; recover smoothly
+          startWebFallbackTimer();
+        }
+      }, NATIVE_AD_STALL_TIMEOUT_MS);
     } else {
       startWebFallbackTimer();
     }
 
     return () => {
       unsubscribe();
-      if (fallbackTimer !== undefined) {
-        window.clearInterval(fallbackTimer);
+      if (fallbackTimerRef.current !== undefined) {
+        window.clearInterval(fallbackTimerRef.current);
+        fallbackTimerRef.current = undefined;
+      }
+      if (watchdogTimerRef.current !== undefined) {
+        window.clearTimeout(watchdogTimerRef.current);
+        watchdogTimerRef.current = undefined;
+      }
+      if (manualBtnTimerRef.current !== undefined) {
+        window.clearTimeout(manualBtnTimerRef.current);
+        manualBtnTimerRef.current = undefined;
       }
     };
-  }, [onCancel, onComplete, rewardType]);
+  }, [rewardType, startWebFallbackTimer]);
 
   const isReady = !awaitingNativeAd && secondsLeft === 0 && progress >= 100;
 
@@ -126,17 +188,17 @@ export const RewardedBonusModal: React.FC<RewardedBonusModalProps> = ({
         };
       case 'free_coins':
         return {
-          title: 'Free +120 Sky Coins',
-          desc: 'Claim an instant Sponsor Treasury Drop of 120 Sky Coins for upgrades.',
-          cta: 'Claim +120 Coins',
+          title: 'Free +150 Sky Coins',
+          desc: 'Claim an instant Sponsor Treasury Drop of 150 Sky Coins for upgrades.',
+          cta: 'Claim +150 Coins',
           accentClass: 'bg-amber-500/20 border-amber-400/60 text-amber-300',
           icon: <Coins className="w-8 h-8" />,
         };
       case 'free_crystals':
         return {
-          title: 'Free +15 Rift Crystals',
+          title: 'Free +20 Rift Crystals',
           desc: 'Claim an instant Rift Crystal Cache to unlock legendary armor and blades.',
-          cta: 'Claim +15 Crystals',
+          cta: 'Claim +20 Crystals',
           accentClass: 'bg-cyan-500/20 border-cyan-400/60 text-cyan-300',
           icon: <Gem className="w-8 h-8" />,
         };
@@ -155,6 +217,30 @@ export const RewardedBonusModal: React.FC<RewardedBonusModalProps> = ({
           cta: 'Claim +1 Lucky Spin',
           accentClass: 'bg-purple-500/20 border-purple-400/60 text-purple-300',
           icon: <RotateCw className="w-8 h-8" />,
+        };
+      case 'spin_double_boost':
+        return {
+          title: '2x Wheel Jackpot Boost',
+          desc: 'Doubles your next Lucky Sky Wheel reward — win up to +600 Coins or +100 Rift Crystals!',
+          cta: 'Arm 2x Wheel Jackpot',
+          accentClass: 'bg-amber-500/25 border-amber-400/75 text-amber-300',
+          icon: <Zap className="w-8 h-8" />,
+        };
+      case 'multiplier_token_bundle':
+        return {
+          title: 'Multiplier Token Vault',
+          desc: 'Tiered Armory Sponsor Drop: +2 Multiplier Tokens & +250 Sky Coins for boosted crystal runs.',
+          cta: 'Claim +2 Tokens & +250c',
+          accentClass: 'bg-gradient-to-br from-fuchsia-500/25 to-amber-500/25 border-fuchsia-400/70 text-fuchsia-300',
+          icon: <Zap className="w-8 h-8" />,
+        };
+      case 'triple_mega_bonus':
+        return {
+          title: '3x Mega Post-Run Payout',
+          desc: `Claim +${coinsToDouble} Bonus Coins, +15 Rift Crystals, AND +1 Multiplier Token!`,
+          cta: 'Claim 3x Mega Payout',
+          accentClass: 'bg-gradient-to-br from-amber-500/30 to-cyan-500/25 border-amber-300/80 text-amber-200',
+          icon: <Crown className="w-8 h-8" />,
         };
       case 'mystery_crate':
         return {
@@ -180,7 +266,7 @@ export const RewardedBonusModal: React.FC<RewardedBonusModalProps> = ({
       <div className="w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-2xl border border-amber-500/60 bg-slate-900 p-5 sm:p-6 shadow-2xl flex flex-col items-center text-center relative">
         <button
           type="button"
-          onClick={onCancel}
+          onClick={() => onCancelRef.current()}
           aria-label="Cancel Bonus"
           className="absolute top-3.5 right-3.5 w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition"
         >
@@ -226,7 +312,11 @@ export const RewardedBonusModal: React.FC<RewardedBonusModalProps> = ({
 
         <button
           type="button"
-          onClick={onComplete}
+          onClick={() => {
+            if (!isReady || completedRef.current) return;
+            completedRef.current = true;
+            onCompleteRef.current();
+          }}
           disabled={!isReady}
           className={`w-full py-3.5 rounded-2xl font-game font-black text-sm uppercase tracking-wider flex items-center justify-center gap-2 transition ${
             isReady
@@ -246,6 +336,16 @@ export const RewardedBonusModal: React.FC<RewardedBonusModalProps> = ({
             </>
           )}
         </button>
+
+        {awaitingNativeAd && showManualFallbackBtn && (
+          <button
+            type="button"
+            onClick={startWebFallbackTimer}
+            className="mt-2.5 text-[11px] font-cyber font-bold text-cyan-300 hover:text-cyan-200 underline underline-offset-2"
+          >
+            Video taking too long? Switch to Instant Sponsor Ad
+          </button>
+        )}
       </div>
     </div>
   );

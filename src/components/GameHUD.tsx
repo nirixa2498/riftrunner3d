@@ -144,7 +144,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
       : Math.min(100, Math.floor((playerStats.distance / levelConfig.trackLength) * 100));
 
   const [activeMilestone, setActiveMilestone] = useState<{
-    count: 10 | 25 | 50;
+    count: 10 | 15 | 25 | 50;
     id: number;
   } | null>(null);
 
@@ -220,6 +220,28 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
     return () => window.clearTimeout(timer);
   }, [splitId, playerStats.lastSplitTime, gameState]);
 
+  const [activeWorldAlert, setActiveWorldAlert] = useState<{
+    title: string;
+    tone: 'cyan' | 'amber' | 'rose';
+    id: number;
+  } | null>(null);
+  const worldAlertId = playerStats.worldAlert?.id;
+  const worldAlertTitle = playerStats.worldAlert?.title;
+  const worldAlertTone = playerStats.worldAlert?.tone || 'cyan';
+
+  useEffect(() => {
+    if (!worldAlertId || !worldAlertTitle || gameState !== 'running') return;
+    setActiveWorldAlert({
+      title: worldAlertTitle,
+      tone: worldAlertTone,
+      id: worldAlertId,
+    });
+    const timer = window.setTimeout(() => {
+      setActiveWorldAlert((prev) => (prev?.id === worldAlertId ? null : prev));
+    }, 2900);
+    return () => window.clearTimeout(timer);
+  }, [worldAlertId, worldAlertTitle, worldAlertTone, gameState]);
+
   const triggerHudButtonFeedback = (kind: 'atmo' | 'mute' | 'pause') => {
     setHudPulseBtn(kind);
     window.setTimeout(() => {
@@ -263,6 +285,46 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
           }}
           className="fixed inset-0 pointer-events-none z-10 animate-flash-dash"
         />
+      )}
+
+      {/* High Combo Milestone Dazzling Screen Flash Overlay (10x / 15x / 25x / 50x) */}
+      {activeMilestone && gameState === 'running' && (
+        <div
+          key={`combo-flash-${activeMilestone.id}`}
+          aria-hidden="true"
+          style={{
+            background:
+              activeMilestone.count >= 25
+                ? 'radial-gradient(circle at center, rgba(250,204,21,0.16) 0%, rgba(232,121,249,0.22) 55%, rgba(244,63,94,0.34) 100%)'
+                : activeMilestone.count >= 15
+                ? 'radial-gradient(circle at center, rgba(250,204,21,0.14) 0%, rgba(232,121,249,0.22) 58%, rgba(34,211,238,0.32) 100%)'
+                : 'radial-gradient(circle at center, rgba(56,189,248,0.12) 0%, rgba(52,211,153,0.18) 60%, rgba(34,211,238,0.28) 100%)',
+            boxShadow:
+              activeMilestone.count >= 15
+                ? 'inset 0 0 110px rgba(232, 121, 249, 0.72), inset 0 0 55px rgba(253, 224, 71, 0.55)'
+                : 'inset 0 0 90px rgba(34, 211, 238, 0.68), inset 0 0 45px rgba(52, 211, 153, 0.45)',
+          }}
+          className="fixed inset-0 pointer-events-none z-20 animate-flash-combo-milestone"
+        />
+      )}
+
+      {/* --- Top-Edge World Launch / Sentinel Ambush Alert --- */}
+      {gameState === 'running' && activeWorldAlert && !bossState?.active && (
+        <div
+          key={activeWorldAlert.id}
+          className={`fixed top-[max(0.5rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-30 pointer-events-none px-3 py-1 rounded-xl border shadow-xl animate-milestone-pop flex items-center gap-1.5 whitespace-nowrap max-w-[90vw] ${
+            activeWorldAlert.tone === 'rose'
+              ? 'bg-rose-950/92 border-rose-400/85 text-rose-100 shadow-rose-500/35'
+              : activeWorldAlert.tone === 'amber'
+              ? 'bg-amber-950/92 border-amber-400/85 text-amber-100 shadow-amber-500/35'
+              : 'bg-cyan-950/92 border-cyan-400/85 text-cyan-100 shadow-cyan-500/35'
+          }`}
+        >
+          <Flame className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+          <span className="font-game font-black text-[10px] sm:text-xs tracking-wider uppercase truncate">
+            {activeWorldAlert.title}
+          </span>
+        </div>
       )}
 
       {/* --- Top-Edge Countdown Indicator (flush top edge so center 3D runner stays clear) --- */}
@@ -392,6 +454,8 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                       ? 'bg-gradient-to-r from-amber-500/95 via-fuchsia-600/95 to-rose-600/95 border-yellow-200 text-white shadow-[0_0_24px_rgba(250,204,21,0.75)]'
                       : activeMilestone.count >= 25
                       ? 'bg-gradient-to-r from-fuchsia-600/95 to-cyan-600/95 border-cyan-200 text-white shadow-[0_0_20px_rgba(217,70,239,0.65)]'
+                      : activeMilestone.count >= 15
+                      ? 'bg-gradient-to-r from-fuchsia-500/95 via-amber-400/95 to-cyan-400/95 border-yellow-200 text-slate-950 shadow-[0_0_22px_rgba(232,121,249,0.7)]'
                       : 'bg-gradient-to-r from-cyan-500/95 to-emerald-500/95 border-cyan-200 text-slate-950 shadow-[0_0_18px_rgba(34,211,238,0.6)]'
                   }`}
                 >
@@ -401,6 +465,8 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                       ? 'OMEGA!'
                       : activeMilestone.count >= 25
                       ? 'HYPER!'
+                      : activeMilestone.count >= 15
+                      ? 'NOVA FLASH!'
                       : 'SURGE!'}
                   </div>
                 </div>
@@ -485,6 +551,13 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                   <span>+{streakBonusPct}% Streak</span>
                 </div>
               )}
+
+              {playerStats.overdriveMode && (
+                <div className="flex items-center gap-1 px-2 py-1 rounded-xl bg-rose-950/92 border border-rose-400/80 text-rose-200 text-[10px] font-game font-black uppercase whitespace-nowrap shadow-[0_0_12px_rgba(244,63,94,0.4)]">
+                  <Zap className="w-3 h-3 text-amber-300" />
+                  <span>OVERDRIVE +35%</span>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -518,14 +591,18 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
             <div className="flex items-center justify-between w-full gap-2 mt-0.5 text-[9px] font-cyber font-bold uppercase tracking-wider">
               <span
                 className={
-                  bossState.isStunned
+                  (bossState.counterOrbsActive || 0) > 0
+                    ? 'text-emerald-300 animate-pulse'
+                    : bossState.isStunned
                     ? 'text-amber-300 animate-pulse'
                     : bossState.phase >= 3
                     ? 'text-fuchsia-300'
                     : 'text-cyan-300'
                 }
               >
-                {bossState.attackPatternLabel || `Phase ${bossState.phase}/${bossState.maxPhases || 3}`}
+                {(bossState.counterOrbsActive || 0) > 0
+                  ? '⚡ COUNTER ORB · SLASH TO PARRY!'
+                  : bossState.attackPatternLabel || `Phase ${bossState.phase}/${bossState.maxPhases || 3}`}
               </span>
               <span className="text-slate-300 tabular-nums shrink-0">
                 {isBossRush

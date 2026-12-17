@@ -7,6 +7,7 @@ import React, { useCallback, useRef, useState } from 'react';
 import {
   ArrowUp,
   Check,
+  Hand,
   Move,
   RotateCcw,
   Sliders,
@@ -18,6 +19,7 @@ import { CustomHudLayout, TouchButtonTransform } from '../types/game';
 import { DEFAULT_CUSTOM_HUD_LAYOUT } from '../game/storage';
 
 export type EditableHudButtonKey = 'jump' | 'dash' | 'slash';
+type PresetKey = 'right' | 'left' | 'split' | 'thumb_right' | 'thumb_left';
 
 interface HudLayoutEditorModalProps {
   initialLayout?: CustomHudLayout;
@@ -25,7 +27,17 @@ interface HudLayoutEditorModalProps {
   onCancel: () => void;
 }
 
-const PRESET_LAYOUTS: Record<'right' | 'left' | 'split', Omit<CustomHudLayout, 'enabled' | 'opacity'>> = {
+const PRESET_LAYOUTS: Record<PresetKey, Omit<CustomHudLayout, 'enabled' | 'opacity'>> = {
+  thumb_right: {
+    jump: { xPct: 86, yPct: 62, scale: 1.05 },
+    dash: { xPct: 88, yPct: 80, scale: 1.1 },
+    slash: { xPct: 75, yPct: 81, scale: 1.05 },
+  },
+  thumb_left: {
+    jump: { xPct: 14, yPct: 62, scale: 1.05 },
+    dash: { xPct: 12, yPct: 80, scale: 1.1 },
+    slash: { xPct: 25, yPct: 81, scale: 1.05 },
+  },
   right: {
     jump: { xPct: 90, yPct: 68, scale: 1.0 },
     dash: { xPct: 90, yPct: 84, scale: 1.05 },
@@ -72,9 +84,13 @@ export const HudLayoutEditorModal: React.FC<HudLayoutEditorModalProps> = ({
   });
 
   const [selectedBtn, setSelectedBtn] = useState<EditableHudButtonKey>('jump');
+  const [activePreset, setActivePreset] = useState<PresetKey | 'custom' | 'default'>(() =>
+    initialLayout?.enabled ? 'custom' : 'default'
+  );
 
   const updateButtonTransform = useCallback(
     (key: EditableHudButtonKey, updater: (prev: TouchButtonTransform) => TouchButtonTransform) => {
+      setActivePreset('custom');
       setDraft((prev) => ({
         ...prev,
         enabled: true,
@@ -153,8 +169,9 @@ export const HudLayoutEditorModal: React.FC<HudLayoutEditorModalProps> = ({
     }
   };
 
-  const applyPreset = (presetKey: 'right' | 'left' | 'split') => {
+  const applyPreset = (presetKey: PresetKey) => {
     const preset = PRESET_LAYOUTS[presetKey];
+    setActivePreset(presetKey);
     setDraft((prev) => ({
       ...prev,
       enabled: true,
@@ -164,7 +181,16 @@ export const HudLayoutEditorModal: React.FC<HudLayoutEditorModalProps> = ({
     }));
   };
 
+  const handleOneTapThumbSnap = () => {
+    const nextSide: PresetKey =
+      activePreset === 'thumb_right' || (activePreset !== 'thumb_left' && draft.jump.xPct >= 50)
+        ? 'thumb_left'
+        : 'thumb_right';
+    applyPreset(nextSide);
+  };
+
   const handleResetDefault = () => {
+    setActivePreset('default');
     setDraft({
       enabled: false,
       opacity: DEFAULT_CUSTOM_HUD_LAYOUT.opacity,
@@ -212,6 +238,32 @@ export const HudLayoutEditorModal: React.FC<HudLayoutEditorModalProps> = ({
       style={{ touchAction: 'none' }}
       className="fixed inset-0 z-50 bg-slate-950/60 select-none pointer-events-auto overflow-hidden"
     >
+      {/* Ergonomic Thumb-Zone Arc Visual Guides */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none fixed bottom-0 left-0 w-56 h-56 sm:w-72 sm:h-72 rounded-tr-full border-t-2 border-r-2 border-dashed transition ${
+          activePreset === 'thumb_left'
+            ? 'border-emerald-400/75 bg-emerald-500/10'
+            : 'border-slate-600/30 bg-slate-900/10'
+        } flex items-end justify-start p-3`}
+      >
+        <span className="text-[9px] font-cyber uppercase tracking-wider text-emerald-300/80">
+          Left Thumb Arc
+        </span>
+      </div>
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none fixed bottom-0 right-0 w-56 h-56 sm:w-72 sm:h-72 rounded-tl-full border-t-2 border-l-2 border-dashed transition ${
+          activePreset === 'thumb_right'
+            ? 'border-cyan-400/75 bg-cyan-500/10'
+            : 'border-slate-600/30 bg-slate-900/10'
+        } flex items-end justify-end p-3`}
+      >
+        <span className="text-[9px] font-cyber uppercase tracking-wider text-cyan-300/80">
+          Right Thumb Arc
+        </span>
+      </div>
+
       {/* Safe 3-Lane Guide Overlay */}
       <div className="pointer-events-none fixed inset-y-0 left-1/3 right-1/3 border-x border-dashed border-cyan-400/25 flex items-end justify-center pb-4">
         <span className="px-2.5 py-1 rounded-lg bg-slate-950/80 border border-slate-700/70 text-[10px] font-cyber uppercase tracking-wider text-slate-300">
@@ -258,6 +310,50 @@ export const HudLayoutEditorModal: React.FC<HudLayoutEditorModalProps> = ({
             </div>
           </div>
 
+          {/* One-Tap Ergonomic Thumb-Zone Snap Strip */}
+          <div className="rounded-xl border border-emerald-500/35 bg-gradient-to-r from-emerald-950/45 via-slate-900/90 to-cyan-950/45 p-2 flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={handleOneTapThumbSnap}
+              className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-game font-black text-[11px] uppercase tracking-wider flex items-center gap-1.5 hover:brightness-110 active:scale-95 transition whitespace-nowrap shadow-md shadow-emerald-500/20"
+            >
+              <Hand className="w-3.5 h-3.5" />
+              <span>
+                One-Tap Snap:{' '}
+                {activePreset === 'thumb_right'
+                  ? 'Switch to Left Thumb'
+                  : activePreset === 'thumb_left'
+                  ? 'Switch to Right Thumb'
+                  : 'Ergonomic Thumb Zone'}
+              </span>
+            </button>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => applyPreset('thumb_left')}
+                className={`px-2.5 py-1 rounded-lg border text-[10px] font-cyber font-bold transition whitespace-nowrap ${
+                  activePreset === 'thumb_left'
+                    ? 'bg-emerald-400 border-emerald-300 text-slate-950'
+                    : 'bg-slate-950 border-slate-700 hover:border-emerald-400 text-emerald-200'
+                }`}
+              >
+                Left Thumb Zone
+              </button>
+              <button
+                type="button"
+                onClick={() => applyPreset('thumb_right')}
+                className={`px-2.5 py-1 rounded-lg border text-[10px] font-cyber font-bold transition whitespace-nowrap ${
+                  activePreset === 'thumb_right'
+                    ? 'bg-cyan-400 border-cyan-300 text-slate-950'
+                    : 'bg-slate-950 border-slate-700 hover:border-cyan-400 text-cyan-200'
+                }`}
+              >
+                Right Thumb Zone
+              </button>
+            </div>
+          </div>
+
           {/* Button Target Tabs + Quick Alignment Presets */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
@@ -281,21 +377,33 @@ export const HudLayoutEditorModal: React.FC<HudLayoutEditorModalProps> = ({
               <button
                 type="button"
                 onClick={() => applyPreset('right')}
-                className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 hover:border-cyan-400 text-[10px] font-cyber font-bold text-slate-200 transition whitespace-nowrap"
+                className={`px-2 py-1 rounded-lg border text-[10px] font-cyber font-bold transition whitespace-nowrap ${
+                  activePreset === 'right'
+                    ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200'
+                    : 'bg-slate-900 border-slate-700 hover:border-cyan-400 text-slate-200'
+                }`}
               >
                 Right
               </button>
               <button
                 type="button"
                 onClick={() => applyPreset('left')}
-                className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 hover:border-cyan-400 text-[10px] font-cyber font-bold text-slate-200 transition whitespace-nowrap"
+                className={`px-2 py-1 rounded-lg border text-[10px] font-cyber font-bold transition whitespace-nowrap ${
+                  activePreset === 'left'
+                    ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200'
+                    : 'bg-slate-900 border-slate-700 hover:border-cyan-400 text-slate-200'
+                }`}
               >
                 Left
               </button>
               <button
                 type="button"
                 onClick={() => applyPreset('split')}
-                className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 hover:border-cyan-400 text-[10px] font-cyber font-bold text-slate-200 transition whitespace-nowrap"
+                className={`px-2 py-1 rounded-lg border text-[10px] font-cyber font-bold transition whitespace-nowrap ${
+                  activePreset === 'split'
+                    ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200'
+                    : 'bg-slate-900 border-slate-700 hover:border-cyan-400 text-slate-200'
+                }`}
               >
                 Split
               </button>

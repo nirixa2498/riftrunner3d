@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ExternalLink, Sparkles, Star } from 'lucide-react';
 import { admobManager, NativeAdPayload } from '../game/admob';
 
@@ -14,18 +14,20 @@ interface NativeAdCardProps {
   className?: string;
 }
 
-export const NativeAdCard: React.FC<NativeAdCardProps> = ({
+export const NativeAdCard: React.FC<NativeAdCardProps> = React.memo(({
   placement,
   compact = false,
   onFallbackAction,
   className = '',
 }) => {
-  const [ad, setAd] = useState<NativeAdPayload>(() => admobManager.requestNativeAd(placement));
+  const rotationOffsetRef = useRef<number>(0);
+  const [ad, setAd] = useState<NativeAdPayload>(() => admobManager.requestNativeAd(placement, 0));
   const [iconFailed, setIconFailed] = useState<boolean>(false);
 
   useEffect(() => {
     setIconFailed(false);
-    setAd(admobManager.requestNativeAd(placement));
+    admobManager.preloadBannerAndNative(placement);
+    setAd(admobManager.requestNativeAd(placement, rotationOffsetRef.current));
     const unsubscribe = admobManager.subscribe((evt) => {
       if (evt.type === 'native_loaded' && evt.ad) {
         setIconFailed(false);
@@ -41,9 +43,28 @@ export const NativeAdCard: React.FC<NativeAdCardProps> = ({
           isNativeAndroid: true,
           placement: evt.ad.placement || placement,
         });
+      } else if (evt.type === 'native_failed') {
+        setAd((prev) =>
+          prev.isNativeAndroid ? prev : admobManager.requestNativeAd(placement, rotationOffsetRef.current)
+        );
       }
     });
-    return unsubscribe;
+
+    const intervalMs = admobManager.isLowRamDevice() ? 24000 : 14000;
+    const rotateTimer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (admobManager.isGameplayActive()) return;
+      rotationOffsetRef.current += 1;
+      const nextOffset = rotationOffsetRef.current;
+      setAd((current) =>
+        current.isNativeAndroid ? current : admobManager.requestNativeAd(placement, nextOffset)
+      );
+    }, intervalMs);
+
+    return () => {
+      unsubscribe();
+      window.clearInterval(rotateTimer);
+    };
   }, [placement]);
 
   const handlePress = () => {
@@ -57,10 +78,10 @@ export const NativeAdCard: React.FC<NativeAdCardProps> = ({
   return (
     <div
       className={`rounded-xl border border-amber-500/35 bg-slate-950/90 ${
-        compact ? 'px-2.5 py-2' : 'p-3'
-      } text-left shadow-md ${className}`}
+        compact ? 'px-2.5 py-2 min-h-[54px]' : 'p-3 min-h-[70px]'
+      } text-left shadow-md flex items-center ${className}`}
     >
-      <div className="flex items-center justify-between gap-2.5">
+      <div className="flex items-center justify-between gap-2.5 w-full min-w-0">
         <div className="flex items-center gap-2.5 min-w-0">
           {ad.iconUrl && !iconFailed ? (
             <img
@@ -113,4 +134,4 @@ export const NativeAdCard: React.FC<NativeAdCardProps> = ({
       </div>
     </div>
   );
-};
+});

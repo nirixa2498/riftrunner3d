@@ -21,11 +21,14 @@ export type GameState =
   | 'analytics'
   | 'lucky_spin'
   | 'leaderboard'
-  | 'skill_academy';
+  | 'skill_academy'
+  | 'cloud_sync';
 
 export type PreRunBoosterId = 'shield' | 'magnet' | 'multiplier';
 
 export type GameMode = 'adventure' | 'endless' | 'boss_rush' | 'time_trial' | 'tutorial';
+
+export type DifficultyMode = 'easy' | 'medium' | 'hard' | 'extreme';
 
 export type GraphicQuality = 'low' | 'medium' | 'high';
 
@@ -62,7 +65,7 @@ export interface CustomHudLayout {
   slash: TouchButtonTransform;
 }
 
-export type BossElement = 'aether' | 'inferno' | 'tempest' | 'void' | 'omega';
+export type BossElement = 'aether' | 'inferno' | 'tempest' | 'void' | 'omega' | 'celestial';
 
 export type GameplayWeatherKind =
   | 'Clear Sky'
@@ -144,6 +147,8 @@ export interface PlayerStats {
   feverTimer: number;
   feverMaxTime: number;
   avgReactionMs: number;
+  difficulty?: DifficultyMode;
+  crystalScoreMultiplier?: number;
   atmosphereLabel?: string;
   weatherType?: string;
   dynamicWeather?: GameplayWeatherKind;
@@ -154,7 +159,7 @@ export interface PlayerStats {
   tutorialCompleted?: boolean;
   bossesDefeated?: number;
   lastComboMilestone?: {
-    count: 10 | 25 | 50;
+    count: 10 | 15 | 25 | 50;
     id: number;
   };
   lastNearMiss?: {
@@ -165,6 +170,12 @@ export interface PlayerStats {
   dashFlashAt?: number;
   lastSplitTime?: SplitTimeSnapshot;
   checkpointSplits?: number[];
+  overdriveMode?: boolean;
+  worldAlert?: {
+    title: string;
+    tone: 'cyan' | 'amber' | 'rose';
+    id: number;
+  } | null;
 }
 
 export type HeroArchetype = 'vanguard' | 'assassin' | 'seraph' | 'ronin';
@@ -300,16 +311,20 @@ export interface LevelProgress {
 }
 
 export interface UserSettings {
+  difficulty?: DifficultyMode;
   graphicsQuality: GraphicQuality;
   particleLod?: ParticleLodLevel;
   bgmVolume: number; // 0 to 1
   sfxVolume: number; // 0 to 1
   isMuted: boolean;
+  coinSfxEnabled?: boolean;
+  jumpSfxEnabled?: boolean;
   spatial8dAudio: boolean;
   vibrationEnabled: boolean;
   hapticIntensity: HapticIntensity;
   screenShakeIntensity: ScreenShakeIntensity;
   joystickSensitivity: number; // 0.5 to 2.0
+  invertTouchControls?: boolean;
   cameraFOV: number;
   showFPS: boolean;
   hudButtonsPosition?: HudButtonsPosition;
@@ -333,6 +348,9 @@ export interface BossState {
   attackTimer: number;
   isStunned: boolean;
   stunTimer: number;
+  isElite?: boolean;
+  counterOrbsActive?: number;
+  counteredHits?: number;
 }
 
 export type DailyChallengeMetric =
@@ -540,4 +558,6 @@ export interface LeaderboardEntry {
   maxCombo: number;
   armorId: string;
   recordedAt: string;
+  recordedDateKey?: string;
+  difficulty?: DifficultyMode;
 }

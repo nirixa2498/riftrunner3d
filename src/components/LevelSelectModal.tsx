@@ -16,23 +16,30 @@ import {
   ChevronRight,
   Compass,
   Search,
+  Crown,
 } from 'lucide-react';
 import {
   TOTAL_CAMPAIGN_LEVELS,
+  DIFFICULTY_MODES,
+  getDifficultyTuning,
+  getLevelDifficultyTier,
   getLevelsPage,
   isBossLevel,
 } from '../game/levels';
 import { getLevelProgressEntry, getTotalStarsEarned } from '../game/storage';
 import { NativeAdPayload } from '../game/admob';
 import { NativeAdCard } from './NativeAdCard';
-import { LevelProgress } from '../types/game';
+import { DifficultyMode, LevelProgress } from '../types/game';
 
 interface LevelSelectModalProps {
   progressList: LevelProgress[];
   highestUnlockedLevel: number;
+  difficulty?: DifficultyMode;
+  onChangeDifficulty?: (difficulty: DifficultyMode) => void;
   onSelectLevel: (levelId: number) => void;
   onSelectEndless: () => void;
   onSelectBossRush?: () => void;
+  onSelectEliteBoss?: () => void;
   onBack: () => void;
   onNativeFallbackAction?: (action?: NativeAdPayload['fallbackAction']) => void;
 }
@@ -44,20 +51,34 @@ const MILESTONE_LEVELS = [1, 100, 250, 500, 750, 1000];
 export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
   progressList,
   highestUnlockedLevel,
+  difficulty = 'medium',
+  onChangeDifficulty,
   onSelectLevel,
   onSelectEndless,
   onSelectBossRush,
+  onSelectEliteBoss,
   onBack,
   onNativeFallbackAction,
 }) => {
+  const activeDiffTuning = getDifficultyTuning(difficulty);
   const safeHighestUnlocked = Math.max(1, Math.min(TOTAL_CAMPAIGN_LEVELS, highestUnlockedLevel));
   const initialPage = Math.max(1, Math.min(TOTAL_PAGES, Math.ceil(safeHighestUnlocked / PAGE_SIZE)));
 
   const [currentPage, setCurrentPage] = useState<number>(initialPage);
+  const [difficultyFilter, setDifficultyFilter] = useState<'all' | 'easy' | 'hard'>('all');
   const [jumpInput, setJumpInput] = useState<string>('');
   const [highlightedLevelId, setHighlightedLevelId] = useState<number>(safeHighestUnlocked);
 
   const levelsOnPage = useMemo(() => getLevelsPage(currentPage, PAGE_SIZE), [currentPage]);
+  const displayedLevels = useMemo(() => {
+    if (difficultyFilter === 'easy') {
+      return levelsOnPage.filter((l) => l.id >= 1 && l.id <= 5);
+    }
+    if (difficultyFilter === 'hard') {
+      return levelsOnPage.filter((l) => l.id >= 6);
+    }
+    return levelsOnPage;
+  }, [difficultyFilter, levelsOnPage]);
   const totalStars = useMemo(() => getTotalStarsEarned(progressList), [progressList]);
 
   const startStage = (currentPage - 1) * PAGE_SIZE + 1;
@@ -68,6 +89,21 @@ export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
     const targetPage = Math.ceil(clamped / PAGE_SIZE);
     setCurrentPage(targetPage);
     setHighlightedLevelId(clamped);
+    if (difficultyFilter === 'easy' && clamped > 5) {
+      setDifficultyFilter('all');
+    } else if (difficultyFilter === 'hard' && clamped < 6) {
+      setDifficultyFilter('all');
+    }
+  };
+
+  const handleSelectDifficultyFilter = (next: 'all' | 'easy' | 'hard') => {
+    setDifficultyFilter(next);
+    if (next === 'easy') {
+      setCurrentPage(1);
+      setHighlightedLevelId(1);
+    } else if (next === 'hard' && currentPage === 1) {
+      setHighlightedLevelId(6);
+    }
   };
 
   const handleJumpSubmit = (e: React.FormEvent) => {
@@ -116,7 +152,18 @@ export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
+            {onSelectEliteBoss && (
+              <button
+                type="button"
+                onClick={onSelectEliteBoss}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-fuchsia-600 to-indigo-600 border border-fuchsia-300/75 text-white font-game font-bold text-xs sm:text-sm uppercase tracking-wider hover:brightness-110 active:scale-95 transition shadow-lg whitespace-nowrap shrink-0"
+              >
+                <Crown className="w-4 h-4 text-amber-200 shrink-0" />
+                <span>Elite Boss</span>
+              </button>
+            )}
+
             {onSelectBossRush && (
               <button
                 type="button"
@@ -137,6 +184,102 @@ export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
               <span>Endless Sky Void</span>
             </button>
           </div>
+        </div>
+
+        {/* Difficulty Mode Filters & 1-Tap Easy/Hard Launch */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 bg-slate-900/90 border border-slate-800 rounded-2xl p-2.5 sm:p-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => handleSelectDifficultyFilter('all')}
+              className={`px-3 py-1.5 rounded-xl border text-xs font-cyber font-bold transition whitespace-nowrap shrink-0 ${
+                difficultyFilter === 'all'
+                  ? 'bg-cyan-500 border-cyan-300 text-slate-950'
+                  : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-cyan-400 hover:text-white'
+              }`}
+            >
+              All Stages
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSelectDifficultyFilter('easy')}
+              className={`px-3 py-1.5 rounded-xl border text-xs font-cyber font-bold transition whitespace-nowrap shrink-0 ${
+                difficultyFilter === 'easy'
+                  ? 'bg-emerald-400 border-emerald-200 text-slate-950'
+                  : 'bg-emerald-950/50 border-emerald-500/50 text-emerald-200 hover:border-emerald-300'
+              }`}
+            >
+              Easy (1–5)
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSelectDifficultyFilter('hard')}
+              className={`px-3 py-1.5 rounded-xl border text-xs font-cyber font-bold transition whitespace-nowrap shrink-0 ${
+                difficultyFilter === 'hard'
+                  ? 'bg-rose-500 border-rose-300 text-white'
+                  : 'bg-rose-950/50 border-rose-500/50 text-rose-200 hover:border-rose-300'
+              }`}
+            >
+              Difficult (6+)
+            </button>
+
+            <div className="hidden sm:block h-5 w-[1px] bg-slate-700 mx-0.5" />
+
+            <button
+              type="button"
+              onClick={() => onSelectLevel(1)}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/70 text-emerald-200 hover:brightness-110 active:scale-95 text-xs font-game font-bold uppercase tracking-wider transition whitespace-nowrap shrink-0"
+            >
+              <Play className="w-3 h-3 fill-emerald-300 shrink-0" />
+              <span>Play Easy · Lvl 1</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectLevel(6)}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-500/25 border border-rose-400/75 text-rose-100 hover:brightness-110 active:scale-95 text-xs font-game font-bold uppercase tracking-wider transition whitespace-nowrap shrink-0"
+            >
+              <Swords className="w-3 h-3 text-amber-300 shrink-0" />
+              <span>Play Hard · Lvl 6</span>
+            </button>
+          </div>
+
+          {/* Explicit Run Difficulty Preset Selector */}
+          {onChangeDifficulty && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] font-cyber font-bold uppercase tracking-wider text-slate-400 mr-0.5 whitespace-nowrap">
+                Difficulty:
+              </span>
+              {DIFFICULTY_MODES.map((mode) => {
+                const isActive = difficulty === mode.id;
+                const activeCls =
+                  mode.id === 'easy'
+                    ? 'bg-emerald-400 border-emerald-200 text-slate-950'
+                    : mode.id === 'medium'
+                    ? 'bg-cyan-400 border-cyan-200 text-slate-950'
+                    : mode.id === 'hard'
+                    ? 'bg-amber-400 border-amber-200 text-slate-950'
+                    : 'bg-rose-500 border-rose-300 text-white';
+                return (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    onClick={() => onChangeDifficulty(mode.id)}
+                    title={mode.description}
+                    className={`px-2.5 py-1 rounded-xl border text-[11px] font-game font-bold uppercase tracking-wider transition whitespace-nowrap shrink-0 ${
+                      isActive
+                        ? activeCls
+                        : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-cyan-400 hover:text-white'
+                    }`}
+                  >
+                    {mode.label} · {mode.crystalScoreMult}x
+                  </button>
+                );
+              })}
+              <span className="text-[10px] font-cyber text-cyan-300/90 tabular-nums hidden xl:inline">
+                ({activeDiffTuning.speedMult}x Speed · {activeDiffTuning.projectileFreqMult}x Fire)
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Quick Controls Bar: Continue, Milestone Jumps & Jump-To-Level */}
@@ -241,11 +384,25 @@ export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
           </div>
         </div>
 
-        {/* 20-Level Paginated Grid */}
+        {/* Paginated Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 pb-4">
-          {levelsOnPage.map((level) => {
+          {displayedLevels.map((level) => {
             const prog = getLevelProgressEntry(progressList, safeHighestUnlocked, level.id);
+            const isCardUnlocked = prog.unlocked || level.id === 6;
             const boss = isBossLevel(level.id);
+            const tier = getLevelDifficultyTier(level.id);
+            const tierText =
+              tier === 'easy'
+                ? 'Easy · Coins & Magnet'
+                : tier === 'extreme'
+                ? 'Extreme · Gauntlet'
+                : 'Difficult · Red Glass';
+            const tierColor =
+              tier === 'easy'
+                ? 'text-emerald-300'
+                : tier === 'extreme'
+                ? 'text-amber-300'
+                : 'text-rose-300';
             const isHighlighted = level.id === highlightedLevelId;
             const formattedNum = String(level.id).padStart(level.id >= 1000 ? 4 : 3, '0');
 
@@ -253,7 +410,7 @@ export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
               <div
                 key={level.id}
                 className={`rounded-2xl border p-4 flex flex-col justify-between transition-all ${
-                  prog.unlocked
+                  isCardUnlocked
                     ? isHighlighted
                       ? 'bg-slate-900/95 border-cyan-400 ring-2 ring-cyan-400/35 shadow-lg shadow-cyan-950/60'
                       : 'bg-slate-900/85 border-slate-700/85 hover:border-cyan-400 hover:shadow-lg hover:shadow-cyan-950/50'
@@ -276,7 +433,7 @@ export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
                       )}
                     </span>
 
-                    {prog.unlocked && (
+                    {isCardUnlocked && (
                       <div className="flex items-center gap-0.5 shrink-0">
                         {[1, 2, 3].map((s) => (
                           <Star
@@ -290,6 +447,10 @@ export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
                         ))}
                       </div>
                     )}
+                  </div>
+
+                  <div className={`text-[10px] font-cyber font-bold uppercase tracking-wider mb-1 ${tierColor}`}>
+                    {tierText}
                   </div>
 
                   <h3 className="font-game font-bold text-base sm:text-lg text-white leading-snug">
@@ -317,7 +478,7 @@ export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
 
                 {/* Action Footer */}
                 <div className="pt-2.5 border-t border-slate-800 flex items-center justify-between gap-2">
-                  {prog.unlocked ? (
+                  {isCardUnlocked ? (
                     <>
                       <div className="text-[11px] font-cyber text-slate-400 tabular-nums">
                         Best: <strong className="text-amber-400">{prog.highScore}</strong>
@@ -325,7 +486,11 @@ export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
                       <button
                         type="button"
                         onClick={() => onSelectLevel(level.id)}
-                        className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 text-slate-950 font-game font-bold text-xs uppercase tracking-wider flex items-center gap-1.5 hover:brightness-110 active:scale-95 transition whitespace-nowrap shrink-0"
+                        className={`px-3.5 py-1.5 rounded-xl text-slate-950 font-game font-bold text-xs uppercase tracking-wider flex items-center gap-1.5 hover:brightness-110 active:scale-95 transition whitespace-nowrap shrink-0 ${
+                          tier === 'easy'
+                            ? 'bg-gradient-to-r from-emerald-400 to-cyan-400'
+                            : 'bg-gradient-to-r from-cyan-500 to-blue-600'
+                        }`}
                       >
                         <Play className="w-3.5 h-3.5 fill-slate-950 shrink-0" />
                         <span>Play</span>

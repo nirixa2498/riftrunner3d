@@ -19,7 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pages: read
+      pages: write
+      id-token: write
     outputs:
       pages_enabled: ${{ steps.check_pages.outputs.enabled }}
     steps:
@@ -32,7 +33,7 @@ jobs:
           node-version: "22"
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci || npm install
 
       - name: Typecheck TypeScript
         run: npm run lint
@@ -40,6 +41,7 @@ jobs:
       - name: Build production web game
         run: |
           npm run build
+          test -f dist/index.html
           touch dist/.nojekyll
           cp dist/index.html dist/404.html
 
@@ -50,9 +52,20 @@ jobs:
           path: "./dist"
           if-no-files-found: error
 
+      - name: Configure GitHub Pages
+        id: configure_pages
+        continue-on-error: true
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
       - name: Check if GitHub Pages is enabled for Actions
         id: check_pages
         run: |
+          if [ "${{ steps.configure_pages.outcome }}" = "success" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           BODY_FILE=$(mktemp)
           STATUS=$(curl -sS --max-time 10 -o "$BODY_FILE" -w "%{http_code}" \
             -H "Accept: application/vnd.github+json" \

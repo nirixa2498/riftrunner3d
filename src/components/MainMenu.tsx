@@ -35,10 +35,22 @@ import {
   Magnet,
   Zap,
   BrainCircuit,
+  Cloud,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { DailyChallengesState, GameMode, GameState, PreRunBoosterId } from '../types/game';
-import { BOSS_RUSH_LEVEL_ID } from '../game/levels';
+import {
+  DailyChallengesState,
+  DifficultyMode,
+  GameMode,
+  GameState,
+  PreRunBoosterId,
+} from '../types/game';
+import {
+  BOSS_RUSH_LEVEL_ID,
+  DIFFICULTY_MODES,
+  ELITE_BOSS_LEVEL_ID,
+  getDifficultyTuning,
+} from '../game/levels';
 import {
   LOGIN_STREAK_MILESTONES,
   getPassiveCoinBonusInfo,
@@ -115,6 +127,16 @@ interface MainMenuProps {
   armedBoosters?: PreRunBoosterId[];
   onToggleBooster?: (id: PreRunBoosterId) => void;
   onNativeFallbackAction?: (action?: NativeAdPayload['fallbackAction']) => void;
+  cloudConnected?: boolean;
+  cloudSyncStatus?: 'idle' | 'syncing' | 'synced' | 'error';
+  overdriveEnabled?: boolean;
+  onToggleOverdrive?: () => void;
+  difficulty?: DifficultyMode;
+  onChangeDifficulty?: (difficulty: DifficultyMode) => void;
+  multiplierTokens?: number;
+  useMultiplierToken?: boolean;
+  onToggleUseMultiplierToken?: () => void;
+  onWatchMultiplierTokenAd?: () => void;
 }
 
 const UnclaimedRewardButton: React.FC<{
@@ -182,7 +204,18 @@ export const MainMenu: React.FC<MainMenuProps> = React.memo(({
   armedBoosters = [],
   onToggleBooster,
   onNativeFallbackAction,
+  cloudConnected = false,
+  cloudSyncStatus = 'idle',
+  overdriveEnabled = false,
+  onToggleOverdrive,
+  difficulty = 'medium',
+  onChangeDifficulty,
+  multiplierTokens = 0,
+  useMultiplierToken = false,
+  onToggleUseMultiplierToken,
+  onWatchMultiplierTokenAd,
 }) => {
+  const activeDifficulty = getDifficultyTuning(difficulty);
   const [isQuestWidgetExpanded, setIsQuestWidgetExpanded] = useState(false);
   const [isSideTabOpen, setIsSideTabOpen] = useState(false);
   const [menuQuestTab, setMenuQuestTab] = useState<'quests' | 'bounties' | 'milestones'>('quests');
@@ -309,7 +342,7 @@ export const MainMenu: React.FC<MainMenuProps> = React.memo(({
   }, [dailyState, dailyBonusClaimed, dailyStreak]);
 
   return (
-    <div className="absolute inset-0 z-30 flex flex-col justify-between pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:px-6 sm:py-4 pointer-events-auto select-none overflow-y-auto bg-gradient-to-b from-slate-950/70 via-transparent to-slate-950/85">
+    <div className="absolute inset-0 z-30 flex flex-col justify-between pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(3.85rem,calc(env(safe-area-inset-bottom)+3.5rem))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:px-6 sm:pt-4 sm:pb-[4.25rem] pointer-events-auto select-none overflow-y-auto bg-gradient-to-b from-slate-950/70 via-transparent to-slate-950/85">
       {/* Glowing Milestone / Streak Reward Unlock Toast */}
       {unlockBanner && (
         <div
@@ -372,20 +405,20 @@ export const MainMenu: React.FC<MainMenuProps> = React.memo(({
               type="button"
               onClick={onWatchFreeCoinsAd}
               className="flex items-center gap-1 px-2 py-1 min-h-[32px] rounded-xl bg-emerald-950/85 border border-emerald-400/65 text-emerald-100 hover:border-emerald-300 active:scale-95 font-cyber font-bold text-[11px] shadow-md transition whitespace-nowrap shrink-0"
-              title="Claim +120 Free Coins"
+              title="Claim +150 Free Coins"
             >
               <Coins className="w-3 h-3 text-amber-300 shrink-0" />
-              <span>+120c</span>
+              <span>+150c</span>
             </button>
 
             <button
               type="button"
               onClick={onWatchFreeCrystalsAd}
               className="flex items-center gap-1 px-2 py-1 min-h-[32px] rounded-xl bg-cyan-950/85 border border-cyan-400/65 text-cyan-100 hover:border-cyan-300 active:scale-95 font-cyber font-bold text-[11px] shadow-md transition whitespace-nowrap shrink-0"
-              title="Claim +15 Free Crystals"
+              title="Claim +20 Free Crystals"
             >
               <Gem className="w-3 h-3 text-cyan-300 shrink-0" />
-              <span>+15g</span>
+              <span>+20g</span>
             </button>
 
             <button
@@ -397,6 +430,19 @@ export const MainMenu: React.FC<MainMenuProps> = React.memo(({
               <Gift className="w-3 h-3 text-amber-300 shrink-0" />
               <span className="hidden sm:inline">Crate</span>
             </button>
+
+            {onWatchMultiplierTokenAd && (
+              <button
+                type="button"
+                onClick={onWatchMultiplierTokenAd}
+                className="flex items-center gap-1 px-2 py-1 min-h-[32px] rounded-xl bg-gradient-to-r from-amber-950/90 to-rose-950/90 border border-amber-400/75 text-amber-100 hover:border-amber-200 active:scale-95 font-cyber font-bold text-[11px] shadow-md transition whitespace-nowrap shrink-0"
+                title="Claim +2 Multiplier Tokens & +250 Coins"
+              >
+                <Zap className="w-3 h-3 text-amber-300 shrink-0" />
+                <span className="tabular-nums">{multiplierTokens}</span>
+                <span className="text-amber-300">+2x</span>
+              </button>
+            )}
           </div>
 
           {/* Right Quick Utilities */}
@@ -434,6 +480,28 @@ export const MainMenu: React.FC<MainMenuProps> = React.memo(({
             >
               <BarChart2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               <span className="hidden md:inline">Stats</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('cloud_sync')}
+              className={`flex items-center gap-1 px-2 py-1 min-h-[32px] rounded-xl bg-slate-950/85 border text-[11px] font-cyber font-semibold hover:text-white active:scale-95 transition whitespace-nowrap shrink-0 ${
+                cloudConnected
+                  ? 'border-emerald-500/65 text-emerald-200 hover:border-emerald-300'
+                  : 'border-slate-700 text-slate-200 hover:border-cyan-400'
+              }`}
+              title="Cloud Save Backup & Cross-Device Sync"
+            >
+              <Cloud
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  cloudSyncStatus === 'syncing'
+                    ? 'text-cyan-300 animate-pulse'
+                    : cloudConnected
+                    ? 'text-emerald-400'
+                    : 'text-cyan-400'
+                }`}
+              />
+              <span className="hidden lg:inline">{cloudConnected ? 'Synced' : 'Cloud'}</span>
             </button>
 
             <button
@@ -769,50 +837,130 @@ export const MainMenu: React.FC<MainMenuProps> = React.memo(({
 
       {/* Bottom Perimeter Action Dock (Left: Play & Modes | Right: Compact Quests Widget + Spotlight) */}
       <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-1.5 sm:gap-2 w-full mt-auto shrink-0">
-        {/* Bottom-Left: Boosters + Primary Play + Navigation */}
+        {/* Bottom-Left: Difficulty + Boosters + Primary Play + Navigation */}
         <div className="flex flex-col items-start w-full sm:w-auto sm:max-w-xl order-1 min-w-0">
-          {/* Pre-Run Tactical Loadout Boosters */}
-          {onToggleBooster && (
-            <div className="flex flex-nowrap sm:flex-wrap items-center gap-1 sm:gap-1.5 mb-1 max-w-full overflow-x-auto [@media(max-height:420px)]:hidden">
-              <span className="text-[10px] font-cyber font-bold uppercase tracking-wider text-amber-300 mr-0.5 whitespace-nowrap hidden sm:inline">
-                Boosts:
+          {/* Explicit Difficulty Selector (Easy / Medium / Hard / Extreme) */}
+          {onChangeDifficulty && (
+            <div className="flex flex-nowrap sm:flex-wrap items-center gap-1 mb-1 max-w-full overflow-x-auto">
+              <span className="text-[10px] font-cyber font-bold uppercase tracking-wider text-slate-300 mr-0.5 whitespace-nowrap hidden sm:inline">
+                Mode:
               </span>
-              {PRE_RUN_BOOSTERS.map((booster) => {
-                const isArmed = armedBoosters.includes(booster.id);
-                const spentWithoutThis = PRE_RUN_BOOSTERS.filter(
-                  (b) => b.id !== booster.id && armedBoosters.includes(b.id)
-                ).reduce((s, b) => s + b.costCoins, 0);
-                const canAfford = coins - spentWithoutThis >= booster.costCoins;
-
+              {DIFFICULTY_MODES.map((mode) => {
+                const isActive = difficulty === mode.id;
+                const activeClasses =
+                  mode.id === 'easy'
+                    ? 'bg-emerald-400 border-emerald-200 text-slate-950 shadow-sm shadow-emerald-500/30'
+                    : mode.id === 'medium'
+                    ? 'bg-cyan-400 border-cyan-200 text-slate-950 shadow-sm shadow-cyan-500/30'
+                    : mode.id === 'hard'
+                    ? 'bg-amber-400 border-amber-200 text-slate-950 shadow-sm shadow-amber-500/30'
+                    : 'bg-rose-500 border-rose-200 text-white shadow-sm shadow-rose-500/40';
                 return (
                   <button
-                    key={booster.id}
+                    key={mode.id}
                     type="button"
-                    disabled={!isArmed && !canAfford}
-                    onClick={() => onToggleBooster(booster.id)}
-                    title={`${booster.label} (${booster.shortDesc}) · ${booster.costCoins} Coins`}
-                    className={`px-2 py-1 min-h-[26px] sm:min-h-[28px] rounded-xl border text-[10px] font-cyber font-bold flex items-center gap-1 transition whitespace-nowrap shrink-0 ${
-                      isArmed
-                        ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200 shadow-sm shadow-emerald-500/30 ring-1 ring-emerald-400/60'
-                        : canAfford
-                        ? 'bg-slate-950/90 border-slate-700 hover:border-amber-400 text-slate-200 hover:text-white'
-                        : 'bg-slate-950/60 border-slate-800 text-slate-500 opacity-60 cursor-not-allowed'
+                    onClick={() => onChangeDifficulty(mode.id)}
+                    title={mode.description}
+                    className={`px-2 py-0.5 min-h-[24px] rounded-xl border text-[10px] font-game font-black uppercase tracking-wider flex items-center gap-1 transition whitespace-nowrap shrink-0 ${
+                      isActive
+                        ? activeClasses
+                        : 'bg-slate-950/90 border-slate-700/90 text-slate-300 hover:border-cyan-400 hover:text-white'
                     }`}
                   >
-                    {booster.id === 'shield' ? (
-                      <ShieldCheck className="w-3 h-3 text-emerald-300 shrink-0" />
-                    ) : booster.id === 'magnet' ? (
-                      <Magnet className="w-3 h-3 text-fuchsia-300 shrink-0" />
-                    ) : (
-                      <Zap className="w-3 h-3 text-amber-300 shrink-0" />
-                    )}
-                    <span>{booster.label}</span>
-                    <span className="tabular-nums text-amber-300">
-                      {isArmed ? 'ON' : `${booster.costCoins}c`}
-                    </span>
+                    <span>{mode.label}</span>
+                    <span className="opacity-85 tabular-nums">{mode.crystalScoreMult}x</span>
                   </button>
                 );
               })}
+              <span className="text-[9px] font-cyber text-cyan-300 tabular-nums hidden md:inline whitespace-nowrap">
+                {activeDifficulty.speedMult}x Spd · {activeDifficulty.projectileFreqMult}x Fire
+              </span>
+            </div>
+          )}
+
+          {/* Pre-Run Tactical Loadout Boosters & Overdrive Difficulty */}
+          {(onToggleBooster || onToggleOverdrive || onToggleUseMultiplierToken) && (
+            <div className="flex flex-nowrap sm:flex-wrap items-center gap-1 sm:gap-1.5 mb-1 max-w-full overflow-x-auto [@media(max-height:420px)]:hidden">
+              {onToggleUseMultiplierToken && (
+                <button
+                  type="button"
+                  disabled={!useMultiplierToken && multiplierTokens <= 0}
+                  onClick={onToggleUseMultiplierToken}
+                  title="Spend 1 Multiplier Token for an instant 3x Score Multiplier +15s Boost at Run Start"
+                  className={`px-2 py-1 min-h-[26px] sm:min-h-[28px] rounded-xl border text-[10px] font-game font-black uppercase tracking-wider flex items-center gap-1 transition whitespace-nowrap shrink-0 ${
+                    useMultiplierToken
+                      ? 'bg-gradient-to-r from-amber-400 to-rose-400 border-amber-100 text-slate-950 shadow-md shadow-amber-500/40'
+                      : multiplierTokens > 0
+                      ? 'bg-amber-950/90 border-amber-400/75 hover:border-amber-200 text-amber-200 hover:text-white'
+                      : 'bg-slate-950/60 border-slate-800 text-slate-500 opacity-60 cursor-not-allowed'
+                  }`}
+                >
+                  <Sparkles className="w-3 h-3 shrink-0" />
+                  <span>Token 3x</span>
+                  <span className="tabular-nums">({multiplierTokens})</span>
+                </button>
+              )}
+              {onToggleOverdrive && (
+                <button
+                  type="button"
+                  onClick={onToggleOverdrive}
+                  title="Overdrive Challenge: +18% Run Speed, denser sentinel drones & pulse gates, +35% Score & +1 Bonus Crystal on Victory"
+                  className={`px-2 py-1 min-h-[26px] sm:min-h-[28px] rounded-xl border text-[10px] font-game font-black uppercase tracking-wider flex items-center gap-1 transition whitespace-nowrap shrink-0 ${
+                    overdriveEnabled
+                      ? 'bg-gradient-to-r from-rose-600/90 to-amber-500/90 border-amber-300 text-white shadow-md shadow-rose-500/40 ring-1 ring-amber-300/70'
+                      : 'bg-slate-950/90 border-rose-500/55 hover:border-rose-300 text-rose-200 hover:text-white'
+                  }`}
+                >
+                  <Flame className="w-3 h-3 text-amber-300 shrink-0" />
+                  <span>Overdrive</span>
+                  <span className="text-amber-200 tabular-nums">
+                    {overdriveEnabled ? 'ON +35%' : '+35%'}
+                  </span>
+                </button>
+              )}
+              {onToggleBooster && (
+                <>
+                  <span className="text-[10px] font-cyber font-bold uppercase tracking-wider text-amber-300 mr-0.5 whitespace-nowrap hidden sm:inline">
+                    Boosts:
+                  </span>
+                  {PRE_RUN_BOOSTERS.map((booster) => {
+                    const isArmed = armedBoosters.includes(booster.id);
+                    const spentWithoutThis = PRE_RUN_BOOSTERS.filter(
+                      (b) => b.id !== booster.id && armedBoosters.includes(b.id)
+                    ).reduce((s, b) => s + b.costCoins, 0);
+                    const canAfford = coins - spentWithoutThis >= booster.costCoins;
+
+                    return (
+                      <button
+                        key={booster.id}
+                        type="button"
+                        disabled={!isArmed && !canAfford}
+                        onClick={() => onToggleBooster(booster.id)}
+                        title={`${booster.label} (${booster.shortDesc}) · ${booster.costCoins} Coins`}
+                        className={`px-2 py-1 min-h-[26px] sm:min-h-[28px] rounded-xl border text-[10px] font-cyber font-bold flex items-center gap-1 transition whitespace-nowrap shrink-0 ${
+                          isArmed
+                            ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200 shadow-sm shadow-emerald-500/30 ring-1 ring-emerald-400/60'
+                            : canAfford
+                            ? 'bg-slate-950/90 border-slate-700 hover:border-amber-400 text-slate-200 hover:text-white'
+                            : 'bg-slate-950/60 border-slate-800 text-slate-500 opacity-60 cursor-not-allowed'
+                        }`}
+                      >
+                        {booster.id === 'shield' ? (
+                          <ShieldCheck className="w-3 h-3 text-emerald-300 shrink-0" />
+                        ) : booster.id === 'magnet' ? (
+                          <Magnet className="w-3 h-3 text-fuchsia-300 shrink-0" />
+                        ) : (
+                          <Zap className="w-3 h-3 text-amber-300 shrink-0" />
+                        )}
+                        <span>{booster.label}</span>
+                        <span className="tabular-nums text-amber-300">
+                          {isArmed ? 'ON' : `${booster.costCoins}c`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </>
+              )}
             </div>
           )}
 
@@ -824,8 +972,24 @@ export const MainMenu: React.FC<MainMenuProps> = React.memo(({
               className="px-4 sm:px-5 py-1.5 sm:py-2 min-h-[38px] sm:min-h-[42px] [@media(max-height:460px)]:min-h-[34px] [@media(max-height:460px)]:py-1 rounded-xl bg-gradient-to-r from-cyan-400 via-sky-400 to-blue-500 text-slate-950 font-game font-black text-xs sm:text-sm tracking-wider uppercase flex items-center gap-1.5 shadow-[0_6px_22px_rgba(56,189,248,0.45)] border border-cyan-200/80 hover:brightness-110 active:scale-95 transition whitespace-nowrap shrink-0"
             >
               <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-slate-950 shrink-0" />
-              <span>{highestUnlockedLevel > 1 ? `Play Lvl ${highestUnlockedLevel}` : 'Play Now'}</span>
+              <span>
+                {highestUnlockedLevel > 1
+                  ? `Play Lvl ${highestUnlockedLevel}`
+                  : 'Play Easy · Lvl 1'}
+              </span>
             </button>
+
+            {highestUnlockedLevel <= 5 && (
+              <button
+                type="button"
+                onClick={() => onStartGame('adventure', 6)}
+                className="px-3 sm:px-3.5 py-1.5 sm:py-2 min-h-[38px] sm:min-h-[42px] [@media(max-height:460px)]:min-h-[34px] [@media(max-height:460px)]:py-1 rounded-xl bg-gradient-to-r from-rose-500 to-orange-500 text-white font-game font-black text-[11px] sm:text-xs tracking-wider uppercase flex items-center gap-1.5 shadow-[0_6px_18px_rgba(244,63,94,0.35)] border border-rose-200/75 hover:brightness-110 active:scale-95 transition whitespace-nowrap shrink-0"
+                title="Jump directly into Difficult Mode (Red Glass & Laser Gates)"
+              >
+                <Flame className="w-3.5 h-3.5 text-amber-200 shrink-0" />
+                <span>Hard Lvl 6</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -854,6 +1018,16 @@ export const MainMenu: React.FC<MainMenuProps> = React.memo(({
             >
               <Swords className="w-3.5 h-3.5 text-amber-200 shrink-0" />
               <span>Boss Rush</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onStartGame('adventure', ELITE_BOSS_LEVEL_ID)}
+              className="px-3 sm:px-3.5 py-1.5 sm:py-2 min-h-[38px] sm:min-h-[42px] [@media(max-height:460px)]:min-h-[34px] [@media(max-height:460px)]:py-1 rounded-xl bg-gradient-to-r from-fuchsia-600/95 via-purple-600/95 to-indigo-600/95 border border-fuchsia-300/75 hover:border-amber-200 text-white font-game font-black text-[11px] sm:text-xs tracking-wider uppercase flex items-center gap-1.5 shadow-[0_6px_18px_rgba(217,70,239,0.38)] hover:brightness-110 active:scale-95 transition whitespace-nowrap shrink-0"
+              title="Challenge Astral Seraph Sovereign: Multi-Phase Laser Grids & Sword Counter-Parry"
+            >
+              <Crown className="w-3.5 h-3.5 text-amber-200 shrink-0" />
+              <span>Elite Boss</span>
             </button>
           </div>
 

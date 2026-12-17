@@ -12,7 +12,66 @@ import {
   UpgradeItem,
   VanityAuraOption,
   BossElement,
+  DifficultyMode,
 } from '../types/game';
+
+export interface DifficultyTuning {
+  id: DifficultyMode;
+  label: string;
+  shortLabel: string;
+  description: string;
+  speedMult: number;
+  projectileFreqMult: number;
+  crystalScoreMult: number;
+  densityMult: number;
+}
+
+export const DIFFICULTY_MODES: DifficultyTuning[] = [
+  {
+    id: 'easy',
+    label: 'Easy',
+    shortLabel: 'Easy',
+    description: '0.85x speed, 0.6x enemy fire, 1.0x crystal score',
+    speedMult: 0.85,
+    projectileFreqMult: 0.6,
+    crystalScoreMult: 1.0,
+    densityMult: 0.82,
+  },
+  {
+    id: 'medium',
+    label: 'Medium',
+    shortLabel: 'Med',
+    description: '1.0x balanced pace, standard fire, 1.25x crystal score',
+    speedMult: 1.0,
+    projectileFreqMult: 1.0,
+    crystalScoreMult: 1.25,
+    densityMult: 1.0,
+  },
+  {
+    id: 'hard',
+    label: 'Hard',
+    shortLabel: 'Hard',
+    description: '1.18x speed, +45% enemy fire, 1.75x crystal score',
+    speedMult: 1.18,
+    projectileFreqMult: 1.45,
+    crystalScoreMult: 1.75,
+    densityMult: 1.18,
+  },
+  {
+    id: 'extreme',
+    label: 'Extreme',
+    shortLabel: 'Max',
+    description: '1.35x speed, 2.0x enemy fire, 2.5x crystal score',
+    speedMult: 1.35,
+    projectileFreqMult: 2.0,
+    crystalScoreMult: 2.5,
+    densityMult: 1.35,
+  },
+];
+
+export function getDifficultyTuning(difficulty?: DifficultyMode): DifficultyTuning {
+  return DIFFICULTY_MODES.find((d) => d.id === difficulty) || DIFFICULTY_MODES[1];
+}
 
 export const TUTORIAL_LEVEL: LevelConfig = {
   id: 0,
@@ -41,6 +100,7 @@ export const TUTORIAL_LEVEL: LevelConfig = {
 export const TOTAL_CAMPAIGN_LEVELS = 1050;
 export const ENDLESS_LEVEL_ID = -1;
 export const BOSS_RUSH_LEVEL_ID = -2;
+export const ELITE_BOSS_LEVEL_ID = -3;
 
 export const BOSS_RUSH_LEVEL: LevelConfig = {
   id: BOSS_RUSH_LEVEL_ID,
@@ -59,6 +119,25 @@ export const BOSS_RUSH_LEVEL: LevelConfig = {
     sun: '#fde047',
   },
   features: ['Consecutive Elemental Bosses', '3-Phase Hazard Patterns', 'Blade Wave Combat'],
+};
+
+export const ELITE_BOSS_LEVEL: LevelConfig = {
+  id: ELITE_BOSS_LEVEL_ID,
+  name: 'Solaris Seraph Citadel',
+  subtitle: 'Elite Sky Boss Encounter',
+  description:
+    'Challenge the Astral Seraph Sovereign across 3 escalating phases! Weave through multi-lane laser matrices and slash glowing Counter-Orbs to trigger 2.6x Parry Strikes.',
+  trackLength: 420,
+  crystalTarget: 40,
+  parTime: 65,
+  theme: 'omega_zenith',
+  skyColors: {
+    top: '#090d2e',
+    bottom: '#e879f9',
+    fog: '#c4b5fd',
+    sun: '#fde047',
+  },
+  features: ['Elite Seraph Sovereign', 'Multi-Phase Laser Matrix', 'Sword Counter-Attacks'],
 };
 
 export interface BossArchetypeSpec {
@@ -123,6 +202,16 @@ export const BOSS_ARCHETYPES: BossArchetypeSpec[] = [
     skyTopHex: 0x090d16,
     skyHorizonHex: 0xfbbf24,
   },
+  {
+    element: 'celestial',
+    title: 'Astral Seraph Sovereign',
+    bodyHex: 0x090d2e,
+    emissiveHex: 0x06b6d4,
+    coreHex: 0xfde047,
+    shockwaveHex: 0xe879f9,
+    skyTopHex: 0x090d2e,
+    skyHorizonHex: 0xe879f9,
+  },
 ];
 
 export function getBossArchetype(index: number): BossArchetypeSpec {
@@ -131,16 +220,24 @@ export function getBossArchetype(index: number): BossArchetypeSpec {
 }
 
 export function isBossLevel(levelId: number): boolean {
-  return levelId === 5 || levelId === 8 || (levelId >= 10 && levelId % 5 === 0);
+  return levelId === 8 || (levelId >= 10 && levelId % 5 === 0);
+}
+
+export type LevelDifficultyTier = 'easy' | 'hard' | 'extreme';
+
+export function getLevelDifficultyTier(levelId: number): LevelDifficultyTier {
+  if (levelId >= 1 && levelId <= 5) return 'easy';
+  if (isBossLevel(levelId) || levelId >= 15) return 'extreme';
+  return 'hard';
 }
 
 export const GAME_LEVELS: LevelConfig[] = [
   {
     id: 1,
     name: 'Sky Bridge Ascent',
-    subtitle: 'Sanctuary of the Winds',
+    subtitle: 'Easy Stage · Coin & Magnet Run',
     description:
-      'Learn basic running, single and double jumps, coin gathering, and reach the glowing Rift Portal.',
+      'Relaxed starting skyway with smooth coin lanes, Coin Magnet power-ups, and steady non-shaking bridges.',
     trackLength: 180,
     crystalTarget: 12,
     parTime: 24,
@@ -151,17 +248,17 @@ export const GAME_LEVELS: LevelConfig[] = [
       fog: '#bae6fd',
       sun: '#fef08a',
     },
-    features: ['Floating Stone Islands', 'Coin Arcs', 'Double Jump Chasm', 'Rift Finish Portal'],
+    features: ['Easy Pace (13 m/s)', 'Smooth Coin Lines', 'Magnet Power-Ups', 'Finish Portal'],
   },
   {
     id: 2,
-    name: 'Ancient Temple Run',
-    subtitle: 'Ruins of the Sun Monarch',
+    name: 'Sunlit Temple Runway',
+    subtitle: 'Easy Stage · Golden Coin Trail',
     description:
-      'Navigate collapsing sky tiles, rotating blade traps, and use your Rift Dash to pierce energy barriers.',
-    trackLength: 260,
-    crystalTarget: 22,
-    parTime: 32,
+      'Cruise effortlessly across sunlit sandstone skybridges collecting rich coin ribbons with Coin Magnets.',
+    trackLength: 240,
+    crystalTarget: 20,
+    parTime: 30,
     theme: 'ancient_temple',
     skyColors: {
       top: '#b45309',
@@ -169,17 +266,17 @@ export const GAME_LEVELS: LevelConfig[] = [
       fog: '#fde68a',
       sun: '#fffbeb',
     },
-    features: ['Collapsing Stone Tiles', 'Rotating Razor Blades', 'Rift Dash Energy Gate', 'Speed Boost Pads'],
+    features: ['Easy Pace (13 m/s)', 'Golden Coin Lanes', 'Magnet Power-Ups', 'Stable Bridges'],
   },
   {
     id: 3,
-    name: 'Broken Island Escape',
-    subtitle: 'The Shattered Archipelago',
+    name: 'Starfall Archipelago',
+    subtitle: 'Easy Stage · Aerial Coin Glide',
     description:
-      'Leap across swaying floating islands over the bottomless sky abyss, dodging lethal laser grids.',
-    trackLength: 350,
-    crystalTarget: 32,
-    parTime: 42,
+      'Switch lanes smoothly across scenic purple sky islands packed with generous Coin Magnets and gold trails.',
+    trackLength: 310,
+    crystalTarget: 28,
+    parTime: 38,
     theme: 'broken_island',
     skyColors: {
       top: '#4c1d95',
@@ -187,17 +284,17 @@ export const GAME_LEVELS: LevelConfig[] = [
       fog: '#e9d5ff',
       sun: '#fbcfe8',
     },
-    features: ['Oscillating Platforms', 'Laser Grid Barriers', 'Precision Double Jumps', 'Aerial Crystal Rings'],
+    features: ['Easy Pace (13 m/s)', 'Scenic Skyway', 'Magnet Power-Ups', 'Coin Treasury Lines'],
   },
   {
     id: 4,
-    name: 'Crystal Cave Challenge',
-    subtitle: 'The Celestial Cavern',
+    name: 'Emerald Breeze Haven',
+    subtitle: 'Easy Stage · Magnet Treasury',
     description:
-      'Master timed slide maneuvers under spiked rollers and weave through dense crystal spires.',
-    trackLength: 440,
-    crystalTarget: 40,
-    parTime: 52,
+      'Gather big coin streaks along wide emerald sky decks with zero trap hazards before the difficult stages.',
+    trackLength: 380,
+    crystalTarget: 35,
+    parTime: 46,
     theme: 'crystal_cave',
     skyColors: {
       top: '#047857',
@@ -205,32 +302,32 @@ export const GAME_LEVELS: LevelConfig[] = [
       fog: '#a7f3d0',
       sun: '#ecfdf5',
     },
-    features: ['Spiked Rolling Cylinders', 'Low Ceiling Slide Traps', 'High-Altitude Jump Pads', 'Vertical Crystals'],
+    features: ['Easy Pace (13 m/s)', 'Wide Safe Track', 'Magnet Surge', 'Zero Heavy Barriers'],
   },
   {
     id: 5,
-    name: 'Guardian Arena',
-    subtitle: 'The Rift Colossus',
+    name: 'Windcrest Finale',
+    subtitle: 'Easy Stage · Pre-Gauntlet Sprint',
     description:
-      'Survive the gauntlet and defeat the Ancient Sky Guardian using your energy blade and acrobatic dodges!',
-    trackLength: 520,
-    crystalTarget: 50,
-    parTime: 65,
-    theme: 'guardian_arena',
+      'Final relaxed coin-and-magnet warmup sprint to stock up Coins before entering Difficult Stage 6+!',
+    trackLength: 440,
+    crystalTarget: 42,
+    parTime: 54,
+    theme: 'sky_bridge',
     skyColors: {
-      top: '#881337',
-      bottom: '#f43f5e',
-      fog: '#fecdd3',
-      sun: '#fff1f2',
+      top: '#0369a1',
+      bottom: '#22d3ee',
+      fog: '#cffafe',
+      sun: '#fef08a',
     },
-    features: ['Sky Colossus Boss', 'Ground Shockwaves', 'Homing Energy Bolts', 'Vulnerable Core Slashes'],
+    features: ['Easy Warmup Finale', 'Rich Coin Lines', 'Magnet Boosts', 'Unlocks Hard Tier'],
   },
   {
     id: 6,
     name: 'Neon Citadel Overdrive',
-    subtitle: 'Cybernetic Sky Metropolis',
+    subtitle: 'Difficult · Red Glass & Laser Gates',
     description:
-      'Sprint at supersonic speed through neon-lit citadel bridges, dual laser grids, and turbo boost corridors.',
+      'High-speed Difficult Tier entry! Cross shattering red glass platforms, dual laser grids, and turbo corridors.',
     trackLength: 580,
     crystalTarget: 58,
     parTime: 68,
@@ -241,14 +338,14 @@ export const GAME_LEVELS: LevelConfig[] = [
       fog: '#67e8f9',
       sun: '#f0abfc',
     },
-    features: ['Neon Skyway Decks', 'Turbo Speed Corridors', 'Dual Laser Gates', 'High-Speed Crystal Lines'],
+    features: ['Red Glass Platforms', 'High Speed (19+ m/s)', 'Dual Laser Gates', 'Turbo Gauntlet'],
   },
   {
     id: 7,
     name: 'Inferno Skyforge',
-    subtitle: 'Volcanic Ember Citadel',
+    subtitle: 'Difficult · Volcanic Ember Citadel',
     description:
-      'Cross collapsing basalt skybridges bathed in volcanic embers, dodging blazing blades and forged rift barriers.',
+      'Cross shattering red glass basalt bridges bathed in volcanic embers, dodging crusher pistons and drones.',
     trackLength: 660,
     crystalTarget: 68,
     parTime: 76,
@@ -259,7 +356,7 @@ export const GAME_LEVELS: LevelConfig[] = [
       fog: '#fdba74',
       sun: '#fef08a',
     },
-    features: ['Molten Basalt Bridges', 'Ember Storm Winds', 'Rapid Blade Gauntlets', 'Overcharge Rift Gates'],
+    features: ['Red Glass Bridges', 'Crusher Pistons', 'Sweeper Drones', 'Overcharge Rift Gates'],
   },
   {
     id: 8,

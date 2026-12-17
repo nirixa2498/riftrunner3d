@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { RotateCcw, Home, ShoppingBag, AlertOctagon, Sparkles, Gem, ShieldPlus, Coins, Crown, Swords } from 'lucide-react';
+import { RotateCcw, Home, ShoppingBag, AlertOctagon, Sparkles, Gem, ShieldPlus, Coins, Crown, Swords, Zap } from 'lucide-react';
 import { PlayerStats, LevelConfig } from '../types/game';
 import { NativeAdPayload } from '../game/admob';
 import { NativeAdCard } from './NativeAdCard';
@@ -19,10 +19,12 @@ interface GameOverModalProps {
   isNewBestDistance?: boolean;
   onReviveWithBonus: () => void;
   onDoubleCoins: () => void;
+  onTripleMegaBonus?: () => void;
   onRetry: () => void;
   onHome: () => void;
   onShop: () => void;
   onLeaderboard: () => void;
+  onWatchFreeCrystals?: () => void;
   onNativeFallbackAction?: (action?: NativeAdPayload['fallbackAction']) => void;
 }
 
@@ -36,10 +38,12 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   isNewBestDistance = false,
   onReviveWithBonus,
   onDoubleCoins,
+  onTripleMegaBonus,
   onRetry,
   onHome,
   onShop,
   onLeaderboard,
+  onWatchFreeCrystals,
   onNativeFallbackAction,
 }) => {
   return (
@@ -122,13 +126,36 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           )}
 
           {canDoubleCoins && !doubleCoinsClaimed && stats.coins > 0 && (
+            <div className="grid grid-cols-1 gap-1.5 w-full">
+              {onTripleMegaBonus && (
+                <button
+                  type="button"
+                  onClick={onTripleMegaBonus}
+                  className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-400 via-fuchsia-400 to-cyan-400 text-slate-950 font-game font-black text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 hover:brightness-110 active:scale-95 transition shadow-lg shadow-amber-500/25 whitespace-nowrap"
+                >
+                  <Zap className="w-4 h-4 shrink-0" />
+                  3x Mega: +{stats.coins}c +15 Gems +1 Token
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onDoubleCoins}
+                className="w-full py-2 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 font-game font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 hover:brightness-110 active:scale-95 transition shadow-md shadow-amber-500/20 whitespace-nowrap"
+              >
+                <Coins className="w-4 h-4 shrink-0" />
+                Double Coins (+{stats.coins})
+              </button>
+            </div>
+          )}
+
+          {onWatchFreeCrystals && (
             <button
               type="button"
-              onClick={onDoubleCoins}
-              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 font-game font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 hover:brightness-110 active:scale-95 transition shadow-lg shadow-amber-500/20"
+              onClick={onWatchFreeCrystals}
+              className="w-full py-2 rounded-xl bg-cyan-950/90 border border-cyan-400/65 hover:border-cyan-300 text-cyan-100 font-game font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 hover:brightness-110 active:scale-95 transition whitespace-nowrap"
             >
-              <Coins className="w-4 h-4" />
-              Double Coins (+{stats.coins})
+              <Gem className="w-4 h-4 text-cyan-300 shrink-0" />
+              Claim +20 Free Crystals
             </button>
           )}
 

@@ -7,6 +7,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Play, RotateCcw, Home, Settings, Volume2, VolumeX, Move } from 'lucide-react';
 import { LevelConfig } from '../types/game';
 import { soundManager } from '../game/audio';
+import { NativeAdPayload } from '../game/admob';
+import { NativeAdCard } from './NativeAdCard';
 
 interface PauseModalProps {
   levelConfig: LevelConfig;
@@ -17,6 +19,7 @@ interface PauseModalProps {
   onHome: () => void;
   onSettings: () => void;
   onOpenHudEditor?: () => void;
+  onNativeFallbackAction?: (action?: NativeAdPayload['fallbackAction']) => void;
 }
 
 export const PauseModal: React.FC<PauseModalProps> = ({
@@ -28,6 +31,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   onHome,
   onSettings,
   onOpenHudEditor,
+  onNativeFallbackAction,
 }) => {
   const [isClosing, setIsClosing] = useState(false);
   const closeTimerRef = useRef<number | null>(null);
@@ -147,6 +151,13 @@ export const PauseModal: React.FC<PauseModalProps> = ({
             Main Menu
           </button>
         </div>
+
+        <NativeAdCard
+          placement="pause_card"
+          compact
+          onFallbackAction={onNativeFallbackAction}
+          className="w-full mt-3"
+        />
       </div>
     </div>
   );

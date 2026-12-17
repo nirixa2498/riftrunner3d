@@ -204,6 +204,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
 
     const world = new WorldManager(canvas, settingsRef.current.graphicsQuality);
     world.setParticleLod(settingsRef.current.particleLod || 'auto');
+    world.setDifficultyMode(settingsRef.current.difficulty || 'medium');
     worldRef.current = world;
 
     const hero = new HeroCharacter();
@@ -279,6 +280,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
     let lastNearMissId = 0;
     let lastCrystalFlashAt = 0;
     let lastDashFlashAt = 0;
+    let lastWorldAlertId = 0;
     let lastLowEnergy = false;
     let isDisposed = false;
 
@@ -298,19 +300,26 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
         const rawDt = clock.getDelta();
         const dt = Math.max(0.001, Math.min(Number.isFinite(rawDt) ? rawDt : 0.016, 0.05));
 
-      // FPS + Run Jitter Frequency (>30ms frame time) tracking
+      const currentGameState = gameStateRef.current;
+
+      // FPS + Run Jitter Frequency (>30ms frame time) tracking — avoid spamming React root while idle on menus/ads
       frameCount++;
       if (now - fpsTimer >= 500) {
         const fps = Math.round((frameCount * 1000) / (now - fpsTimer));
-        if (onFpsUpdateRef.current) onFpsUpdateRef.current(fps);
-        if (onJitterUpdateRef.current) {
-          onJitterUpdateRef.current(toJitterSnapshot(jitterAccRef.current));
+        if (
+          currentGameState === 'running' ||
+          currentGameState === 'countdown' ||
+          settingsRef.current.showFPS
+        ) {
+          if (onFpsUpdateRef.current) onFpsUpdateRef.current(fps);
+          if (onJitterUpdateRef.current) {
+            onJitterUpdateRef.current(toJitterSnapshot(jitterAccRef.current));
+          }
         }
         frameCount = 0;
         fpsTimer = now;
       }
 
-      const currentGameState = gameStateRef.current;
       const heroPos = hero.group.position;
 
       if (currentGameState === 'running' && !runEndedRef.current) {
@@ -416,6 +425,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
         const currentBossesDefeated = stats.bossesDefeated || 0;
         const currentMilestoneId = stats.lastComboMilestone?.id || 0;
         const currentNearMissId = stats.lastNearMiss?.id || 0;
+        const currentWorldAlertId = stats.worldAlert?.id || 0;
 
         const isLowEnergyNow = stats.currentEnergy / Math.max(1, stats.maxEnergy) < 0.25;
 
@@ -434,6 +444,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
           currentBossesDefeated !== lastBossesDefeated ||
           currentMilestoneId !== lastMilestoneId ||
           currentNearMissId !== lastNearMissId ||
+          currentWorldAlertId !== lastWorldAlertId ||
           (stats.crystalFlashAt || 0) !== lastCrystalFlashAt ||
           (stats.dashFlashAt || 0) !== lastDashFlashAt;
 
@@ -451,6 +462,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
           lastBossesDefeated = currentBossesDefeated;
           lastMilestoneId = currentMilestoneId;
           lastNearMissId = currentNearMissId;
+          lastWorldAlertId = currentWorldAlertId;
           lastCrystalFlashAt = stats.crystalFlashAt || 0;
           lastDashFlashAt = stats.dashFlashAt || 0;
           hudSyncTimer = now;
@@ -636,6 +648,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
 
     if (worldRef.current && physicsRef.current && heroRef.current) {
       physicsRef.current.reset(heroRef.current.group.position);
+      worldRef.current.setDifficultyMode(settingsRef.current.difficulty || 'medium');
       worldRef.current.generateLevel(levelConfig, adaptiveDensityRef.current);
       heroRef.current.group.position.set(0, 0.2, 0);
       heroRef.current.group.rotation.set(0, 0, 0);
@@ -710,6 +723,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
       );
     }
   }, [settings.screenShakeIntensity]);
+
+  useEffect(() => {
+    worldRef.current?.setDifficultyMode(settings.difficulty || 'medium');
+  }, [settings.difficulty]);
 
   // Dynamic atmosphere / weather manual toggle
   useEffect(() => {

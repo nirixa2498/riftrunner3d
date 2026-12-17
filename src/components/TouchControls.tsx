@@ -18,6 +18,7 @@ interface TouchControlsProps {
   inputState: React.MutableRefObject<InputState>;
   playerStats: PlayerStats;
   sensitivity: number;
+  invertTouchControls?: boolean;
   hudButtonsPosition?: HudButtonsPosition;
   hudButtonsElevation?: HudButtonsElevation;
   customHudLayout?: CustomHudLayout;
@@ -45,6 +46,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
   inputState,
   playerStats,
   sensitivity,
+  invertTouchControls = false,
   hudButtonsPosition = 'right',
   hudButtonsElevation = 'standard',
   customHudLayout,
@@ -55,6 +57,8 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
 
   const sensitivityRef = useRef(sensitivity);
   sensitivityRef.current = sensitivity;
+  const invertTouchRef = useRef(invertTouchControls);
+  invertTouchRef.current = invertTouchControls;
   const energyRef = useRef(playerStats.currentEnergy);
   energyRef.current = playerStats.currentEnergy;
 
@@ -114,12 +118,13 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
   const dispatchDirection = useCallback(
     (dir: SwipeDirection) => {
       setShowControlTip(false);
+      const invertMult = invertTouchRef.current ? -1 : 1;
       if (dir === 'left') {
-        inputState.current.pendingLaneDelta -= 1;
-        inputState.current.moveX = -1;
+        inputState.current.pendingLaneDelta -= 1 * invertMult;
+        inputState.current.moveX = -1 * invertMult;
       } else if (dir === 'right') {
-        inputState.current.pendingLaneDelta += 1;
-        inputState.current.moveX = 1;
+        inputState.current.pendingLaneDelta += 1 * invertMult;
+        inputState.current.moveX = 1 * invertMult;
       } else if (dir === 'up') {
         inputState.current.jumpPressed = true;
       } else {
@@ -483,7 +488,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
       {/* Brief auto-fading bottom-edge keyboard legend on desktop only */}
       {showControlTip && (
         <div className="pointer-events-none fixed bottom-[max(0.65rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 hidden sm:flex items-center gap-2 px-3 py-1 rounded-xl bg-slate-950/75 border border-slate-700/75 text-[10px] font-cyber text-slate-300 shadow-lg whitespace-nowrap">
-          <span>Swipe / A·D: Lane</span>
+          <span>{invertTouchControls ? 'Swipe (Inverted) / A·D: Lane' : 'Swipe / A·D: Lane'}</span>
           <span className="text-slate-600">·</span>
           <span>Up / Space: Jump</span>
           <span className="text-slate-600">·</span>

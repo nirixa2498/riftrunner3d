@@ -16,6 +16,8 @@ import {
   Users,
   Wind,
   CheckCircle2,
+  Eye,
+  Orbit,
 } from 'lucide-react';
 import {
   HERO_CHARACTERS,
@@ -23,6 +25,7 @@ import {
   ARMOR_COSMETICS,
   SWORD_COSMETICS,
   UPGRADES,
+  VANITY_AURAS,
 } from '../game/levels';
 import {
   ArmorCosmetic,
@@ -31,14 +34,20 @@ import {
   TrailCosmetic,
 } from '../types/game';
 import { soundManager } from '../game/audio';
+import { NativeAdPayload } from '../game/admob';
+import { NativeAdCard } from './NativeAdCard';
+import { HeroShop3DPreview } from './HeroShop3DPreview';
 
 interface HeroShopModalProps {
   coins: number;
   crystals: number;
+  multiplierTokens?: number;
+  loginStreak?: number;
   selectedHeroId: string;
   selectedTrailId: string;
   selectedArmorId: string;
   selectedSwordId: string;
+  selectedAuraId?: string;
   unlockedHeroes: string[];
   unlockedTrails: string[];
   unlockedArmors: string[];
@@ -52,11 +61,14 @@ interface HeroShopModalProps {
   onEquipSword: (sword: SwordCosmetic) => void;
   onBuyArmor: (armor: ArmorCosmetic) => void;
   onBuySword: (sword: SwordCosmetic) => void;
+  onSelectAura?: (auraId?: string) => void;
   onUpgradeSkill: (upgradeId: string, cost: number) => void;
   onWatchFreeCoinsAd: () => void;
   onWatchFreeCrystalsAd: () => void;
+  onWatchMultiplierTokenAd?: () => void;
+  onNativeFallbackAction?: (action?: NativeAdPayload['fallbackAction']) => void;
   onBack: () => void;
-  initialTab?: 'heroes' | 'trails' | 'armor' | 'swords' | 'upgrades';
+  initialTab?: 'heroes' | 'trails' | 'auras' | 'armor' | 'swords' | 'upgrades';
 }
 
 const ARCHETYPE_LABELS: Record<HeroCharacterConfig['archetype'], string> = {
@@ -78,10 +90,13 @@ const TRAIL_STYLE_LABELS: Record<TrailCosmetic['style'], string> = {
 export const HeroShopModal: React.FC<HeroShopModalProps> = ({
   coins,
   crystals,
+  multiplierTokens = 0,
+  loginStreak = 1,
   selectedHeroId,
   selectedTrailId,
   selectedArmorId,
   selectedSwordId,
+  selectedAuraId,
   unlockedHeroes,
   unlockedTrails,
   unlockedArmors,
@@ -95,13 +110,50 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
   onEquipSword,
   onBuyArmor,
   onBuySword,
+  onSelectAura,
   onUpgradeSkill,
   onWatchFreeCoinsAd,
   onWatchFreeCrystalsAd,
+  onWatchMultiplierTokenAd,
+  onNativeFallbackAction,
   onBack,
   initialTab = 'heroes',
 }) => {
-  const [tab, setTab] = useState<'heroes' | 'trails' | 'armor' | 'swords' | 'upgrades'>(initialTab);
+  const [tab, setTab] = useState<'heroes' | 'trails' | 'auras' | 'armor' | 'swords' | 'upgrades'>(initialTab);
+  const [previewHeroId, setPreviewHeroId] = useState<string>(selectedHeroId);
+  const [previewTrailId, setPreviewTrailId] = useState<string>(selectedTrailId);
+  const [previewArmorId, setPreviewArmorId] = useState<string>(selectedArmorId);
+  const [previewSwordId, setPreviewSwordId] = useState<string>(selectedSwordId);
+  const [previewAuraId, setPreviewAuraId] = useState<string | undefined>(selectedAuraId);
+
+  const previewHero =
+    HERO_CHARACTERS.find((h) => h.id === previewHeroId) || HERO_CHARACTERS[0];
+  const previewTrail =
+    TRAIL_COSMETICS.find((t) => t.id === previewTrailId) || TRAIL_COSMETICS[0];
+  const previewArmor =
+    ARMOR_COSMETICS.find((a) => a.id === previewArmorId) || ARMOR_COSMETICS[0];
+  const previewSword =
+    SWORD_COSMETICS.find((s) => s.id === previewSwordId) || SWORD_COSMETICS[0];
+  const previewAura = VANITY_AURAS.find((a) => a.id === previewAuraId);
+
+  const isPreviewDiffering =
+    previewHero.id !== selectedHeroId ||
+    previewTrail.id !== selectedTrailId ||
+    previewArmor.id !== selectedArmorId ||
+    previewSword.id !== selectedSwordId ||
+    previewAuraId !== selectedAuraId;
+
+  const resetPreviewToEquipped = () => {
+    setPreviewHeroId(selectedHeroId);
+    setPreviewTrailId(selectedTrailId);
+    setPreviewArmorId(selectedArmorId);
+    setPreviewSwordId(selectedSwordId);
+    setPreviewAuraId(selectedAuraId);
+  };
+
+  const activePreviewLabel = `${previewHero.name.split('·')[0].trim()} · ${previewTrail.name}${
+    previewAura ? ` · ${previewAura.name}` : ''
+  }`;
 
   return (
     <div className="absolute inset-0 z-40 bg-slate-950/92 backdrop-blur-none flex flex-col p-4 sm:p-8 overflow-y-auto select-none pointer-events-auto">
@@ -134,61 +186,127 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
             <Gem className="w-3.5 h-3.5" />
             <span className="tabular-nums">{crystals}</span>
           </div>
+          <div className="h-3.5 w-[1px] bg-slate-700" />
+          <div className="flex items-center gap-1 text-rose-300 font-cyber font-bold text-xs" title="3x Multiplier Tokens">
+            <Zap className="w-3.5 h-3.5 text-amber-300" />
+            <span className="tabular-nums">{multiplierTokens}</span>
+          </div>
         </div>
       </div>
 
-      {/* Rewarded Sponsor Ad Earning Strip */}
-      <div className="max-w-5xl mx-auto w-full mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <button
-          type="button"
-          onClick={onWatchFreeCoinsAd}
-          className="flex items-center justify-between px-4 py-3 rounded-2xl bg-gradient-to-r from-amber-950/90 to-slate-900 border border-amber-500/50 hover:border-amber-300 active:scale-[0.99] transition text-left"
-        >
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-amber-300 shrink-0">
-              <Coins className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="font-game font-bold text-sm text-white">Free +120 Sky Coins</div>
-              <div className="text-[11px] font-cyber text-amber-300">Watch Sponsor Boost Ad</div>
-            </div>
-          </div>
-          <span className="px-3 py-1.5 rounded-xl bg-amber-400 text-slate-950 font-game font-black text-xs uppercase flex items-center gap-1 whitespace-nowrap shrink-0">
-            <Play className="w-3 h-3 fill-slate-950" />
-            Claim
-          </span>
-        </button>
+      {/* 3D Interactive Cosmetic Showcase + Tiered AdMob Rewarded Placements */}
+      <div className="max-w-5xl mx-auto w-full mt-4 grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch">
+        <div className="lg:col-span-6">
+          <HeroShop3DPreview
+            hero={previewHero}
+            armor={previewArmor}
+            sword={previewSword}
+            trail={previewTrail}
+            vanityAuraColor={previewAura?.color}
+            previewLabel={activePreviewLabel}
+            isPreviewLocked={isPreviewDiffering}
+            onResetToEquipped={resetPreviewToEquipped}
+          />
+        </div>
 
-        <button
-          type="button"
-          onClick={onWatchFreeCrystalsAd}
-          className="flex items-center justify-between px-4 py-3 rounded-2xl bg-gradient-to-r from-cyan-950/90 to-slate-900 border border-cyan-500/50 hover:border-cyan-300 active:scale-[0.99] transition text-left"
-        >
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-cyan-500/20 border border-cyan-400/50 flex items-center justify-center text-cyan-300 shrink-0">
-              <Gem className="w-5 h-5" />
-            </div>
+        <div className="lg:col-span-6 flex flex-col justify-between gap-2.5">
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/75 px-4 py-2.5 flex items-center justify-between gap-2">
             <div>
-              <div className="font-game font-bold text-sm text-white">Free +15 Rift Crystals</div>
-              <div className="text-[11px] font-cyber text-cyan-300">Watch Sponsor Boost Ad</div>
+              <div className="text-[10px] font-cyber font-bold uppercase tracking-wider text-cyan-300">
+                3D Trail &amp; Aura Turntable
+              </div>
+              <p className="text-xs font-cyber text-slate-300">
+                Tap <strong className="text-white">Preview 3D</strong> on any Hero, Trail, Aura, Armor, or Blade to inspect it rotating before unlocking.
+              </p>
             </div>
+            {isPreviewDiffering && (
+              <button
+                type="button"
+                onClick={resetPreviewToEquipped}
+                className="px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-200 text-[11px] font-cyber font-bold whitespace-nowrap shrink-0"
+              >
+                Reset Look
+              </button>
+            )}
           </div>
-          <span className="px-3 py-1.5 rounded-xl bg-cyan-400 text-slate-950 font-game font-black text-xs uppercase flex items-center gap-1 whitespace-nowrap shrink-0">
-            <Play className="w-3 h-3 fill-slate-950" />
-            Claim
-          </span>
-        </button>
+
+          <button
+            type="button"
+            onClick={onWatchFreeCoinsAd}
+            className="flex items-center justify-between px-4 py-2.5 rounded-2xl bg-gradient-to-r from-amber-950/90 to-slate-900 border border-amber-500/50 hover:border-amber-300 active:scale-[0.99] transition text-left"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-amber-300 shrink-0">
+                <Coins className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="font-game font-bold text-sm text-white">Free +150 Sky Coins</div>
+                <div className="text-[11px] font-cyber text-amber-300">Tier 1 · Standard Sponsor Drop</div>
+              </div>
+            </div>
+            <span className="px-3 py-1 rounded-xl bg-amber-400 text-slate-950 font-game font-black text-xs uppercase flex items-center gap-1 whitespace-nowrap shrink-0">
+              <Play className="w-3 h-3 fill-slate-950" />
+              Claim
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onWatchFreeCrystalsAd}
+            className="flex items-center justify-between px-4 py-2.5 rounded-2xl bg-gradient-to-r from-cyan-950/90 to-slate-900 border border-cyan-500/50 hover:border-cyan-300 active:scale-[0.99] transition text-left"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-cyan-500/20 border border-cyan-400/50 flex items-center justify-center text-cyan-300 shrink-0">
+                <Gem className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="font-game font-bold text-sm text-white">Free +20 Rift Crystals</div>
+                <div className="text-[11px] font-cyber text-cyan-300">Tier 2 · Premium Gem Cache</div>
+              </div>
+            </div>
+            <span className="px-3 py-1 rounded-xl bg-cyan-400 text-slate-950 font-game font-black text-xs uppercase flex items-center gap-1 whitespace-nowrap shrink-0">
+              <Play className="w-3 h-3 fill-slate-950" />
+              Claim
+            </span>
+          </button>
+
+          {onWatchMultiplierTokenAd && (
+            <button
+              type="button"
+              onClick={onWatchMultiplierTokenAd}
+              className="flex items-center justify-between px-4 py-2.5 rounded-2xl bg-gradient-to-r from-rose-950/90 via-amber-950/75 to-slate-900 border border-amber-400/75 hover:border-amber-200 active:scale-[0.99] transition text-left shadow-lg shadow-amber-950/40"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-amber-400/20 border border-amber-300/75 flex items-center justify-center text-amber-300 shrink-0">
+                  <Zap className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="font-game font-bold text-sm text-white">
+                    +2 Multiplier Tokens + 250c
+                  </div>
+                  <div className="text-[11px] font-cyber text-amber-300">
+                    Tier 3 Elite Bundle · +10 Crystals
+                  </div>
+                </div>
+              </div>
+              <span className="px-3 py-1 rounded-xl bg-gradient-to-r from-amber-400 to-rose-400 text-slate-950 font-game font-black text-xs uppercase flex items-center gap-1 whitespace-nowrap shrink-0">
+                <Play className="w-3 h-3 fill-slate-950" />
+                2x Claim
+              </span>
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* 5-Tab Bar */}
-      <div className="flex flex-wrap items-center justify-center gap-2 max-w-4xl mx-auto my-5 w-full">
+      {/* 6-Tab Bar */}
+      <div className="flex flex-wrap items-center justify-center gap-2 max-w-5xl mx-auto my-5 w-full">
         <button
           type="button"
           onClick={() => {
             soundManager.playUiClick('tab');
             setTab('heroes');
           }}
-          className={`px-4 py-2 rounded-xl font-game font-bold text-xs sm:text-sm tracking-wider uppercase flex items-center justify-center gap-2 transition whitespace-nowrap ${
+          className={`px-3.5 py-2 rounded-xl font-game font-bold text-xs sm:text-sm tracking-wider uppercase flex items-center justify-center gap-2 transition whitespace-nowrap shrink-0 ${
             tab === 'heroes'
               ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/30'
               : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
@@ -203,7 +321,7 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
             soundManager.playUiClick('tab');
             setTab('trails');
           }}
-          className={`px-4 py-2 rounded-xl font-game font-bold text-xs sm:text-sm tracking-wider uppercase flex items-center justify-center gap-2 transition whitespace-nowrap ${
+          className={`px-3.5 py-2 rounded-xl font-game font-bold text-xs sm:text-sm tracking-wider uppercase flex items-center justify-center gap-2 transition whitespace-nowrap shrink-0 ${
             tab === 'trails'
               ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/30'
               : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
@@ -214,8 +332,23 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
         </button>
         <button
           type="button"
+          onClick={() => {
+            soundManager.playUiClick('tab');
+            setTab('auras');
+          }}
+          className={`px-3.5 py-2 rounded-xl font-game font-bold text-xs sm:text-sm tracking-wider uppercase flex items-center justify-center gap-2 transition whitespace-nowrap shrink-0 ${
+            tab === 'auras'
+              ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/30'
+              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+          }`}
+        >
+          <Orbit className="w-4 h-4 shrink-0" />
+          Auras ({VANITY_AURAS.length})
+        </button>
+        <button
+          type="button"
           onClick={() => setTab('armor')}
-          className={`px-4 py-2 rounded-xl font-game font-bold text-xs sm:text-sm tracking-wider uppercase flex items-center justify-center gap-2 transition whitespace-nowrap ${
+          className={`px-3.5 py-2 rounded-xl font-game font-bold text-xs sm:text-sm tracking-wider uppercase flex items-center justify-center gap-2 transition whitespace-nowrap shrink-0 ${
             tab === 'armor'
               ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/30'
               : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
@@ -227,7 +360,7 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
         <button
           type="button"
           onClick={() => setTab('swords')}
-          className={`px-4 py-2 rounded-xl font-game font-bold text-xs sm:text-sm tracking-wider uppercase flex items-center justify-center gap-2 transition whitespace-nowrap ${
+          className={`px-3.5 py-2 rounded-xl font-game font-bold text-xs sm:text-sm tracking-wider uppercase flex items-center justify-center gap-2 transition whitespace-nowrap shrink-0 ${
             tab === 'swords'
               ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/30'
               : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
@@ -239,7 +372,7 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
         <button
           type="button"
           onClick={() => setTab('upgrades')}
-          className={`px-4 py-2 rounded-xl font-game font-bold text-xs sm:text-sm tracking-wider uppercase flex items-center justify-center gap-2 transition whitespace-nowrap ${
+          className={`px-3.5 py-2 rounded-xl font-game font-bold text-xs sm:text-sm tracking-wider uppercase flex items-center justify-center gap-2 transition whitespace-nowrap shrink-0 ${
             tab === 'upgrades'
               ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/30'
               : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
@@ -309,6 +442,19 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
                   </div>
 
                   <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewHeroId(hero.id)}
+                      className={`w-full py-1.5 rounded-xl border text-[11px] font-cyber font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                        previewHeroId === hero.id
+                          ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+                          : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-cyan-400 hover:text-white'
+                      }`}
+                    >
+                      <Eye className="w-3.5 h-3.5 shrink-0" />
+                      {previewHeroId === hero.id ? 'In 3D Preview' : 'Preview 3D'}
+                    </button>
+
                     {isEquipped ? (
                       <div className="w-full py-2 rounded-xl bg-cyan-950/80 text-cyan-300 font-cyber text-xs font-bold text-center border border-cyan-800 flex items-center justify-center gap-1.5">
                         <CheckCircle2 className="w-3.5 h-3.5" />
@@ -317,7 +463,10 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
                     ) : isUnlocked ? (
                       <button
                         type="button"
-                        onClick={() => onEquipHero(hero)}
+                        onClick={() => {
+                          setPreviewHeroId(hero.id);
+                          onEquipHero(hero);
+                        }}
                         className="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-game font-bold text-xs uppercase tracking-wider transition whitespace-nowrap"
                       >
                         Select Hero
@@ -421,6 +570,19 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
                   </div>
 
                   <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewTrailId(trail.id)}
+                      className={`w-full py-1.5 rounded-xl border text-[11px] font-cyber font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                        previewTrailId === trail.id
+                          ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+                          : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-cyan-400 hover:text-white'
+                      }`}
+                    >
+                      <Eye className="w-3.5 h-3.5 shrink-0" />
+                      {previewTrailId === trail.id ? 'Rotating in 3D' : 'Preview 3D'}
+                    </button>
+
                     {isEquipped ? (
                       <div className="w-full py-2 rounded-xl bg-cyan-950/80 text-cyan-300 font-cyber text-xs font-bold text-center border border-cyan-800 flex items-center justify-center gap-1.5">
                         <CheckCircle2 className="w-3.5 h-3.5" />
@@ -429,7 +591,10 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
                     ) : isUnlocked ? (
                       <button
                         type="button"
-                        onClick={() => onEquipTrail(trail)}
+                        onClick={() => {
+                          setPreviewTrailId(trail.id);
+                          onEquipTrail(trail);
+                        }}
                         className="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-game font-bold text-xs uppercase tracking-wider transition whitespace-nowrap"
                       >
                         Equip Trail
@@ -478,6 +643,95 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
           </div>
         )}
 
+        {/* Vanity Streak Auras Tab (3D Ring Preview) */}
+        {tab === 'auras' && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {VANITY_AURAS.map((aura) => {
+              const isUnlocked = loginStreak >= aura.requiredStreak;
+              const isEquipped = selectedAuraId === aura.id;
+              const isPreviewing = previewAuraId === aura.id;
+
+              return (
+                <div
+                  key={aura.id}
+                  className={`rounded-2xl border p-5 flex flex-col justify-between transition-all ${
+                    isEquipped
+                      ? 'border-cyan-400 bg-cyan-950/30 ring-1 ring-cyan-400'
+                      : 'border-slate-800 bg-slate-900/70'
+                  }`}
+                >
+                  <div>
+                    <div className="w-full h-24 rounded-xl mb-3 flex items-center justify-center relative overflow-hidden border border-slate-700 bg-slate-950">
+                      <div
+                        style={{
+                          borderColor: aura.color,
+                          boxShadow: `0 0 24px ${aura.color}`,
+                        }}
+                        className="w-14 h-14 rounded-full border-4 flex items-center justify-center"
+                      >
+                        <Orbit style={{ color: aura.color }} className="w-6 h-6" />
+                      </div>
+                      {isEquipped && (
+                        <span className="absolute top-2 left-2 text-[10px] font-cyber bg-cyan-400 text-slate-950 px-2 py-0.5 rounded font-black">
+                          EQUIPPED
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="text-[10px] font-cyber font-bold text-amber-300 uppercase mb-0.5">
+                      {aura.badgeName}
+                    </div>
+                    <h3 className="font-game font-bold text-lg text-white mb-1">{aura.name}</h3>
+                    <p className="text-xs text-slate-400 leading-relaxed mb-4">
+                      Radiant 3D halo orbiting your runner. Unlocks permanently at a {aura.requiredStreak}-day login streak.
+                    </p>
+                  </div>
+
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewAuraId(aura.id)}
+                      className={`w-full py-1.5 rounded-xl border text-[11px] font-cyber font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                        isPreviewing
+                          ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+                          : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-cyan-400 hover:text-white'
+                      }`}
+                    >
+                      <Eye className="w-3.5 h-3.5 shrink-0" />
+                      {isPreviewing ? 'Rotating in 3D' : 'Preview 3D'}
+                    </button>
+
+                    {isEquipped ? (
+                      <button
+                        type="button"
+                        onClick={() => onSelectAura?.(undefined)}
+                        className="w-full py-2 rounded-xl bg-cyan-950/80 text-cyan-300 font-cyber text-xs font-bold border border-cyan-800 hover:border-cyan-400 transition whitespace-nowrap"
+                      >
+                        Equipped (Tap to Remove)
+                      </button>
+                    ) : isUnlocked && onSelectAura ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPreviewAuraId(aura.id);
+                          onSelectAura(aura.id);
+                        }}
+                        className="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-game font-bold text-xs uppercase tracking-wider transition whitespace-nowrap"
+                      >
+                        Equip Aura
+                      </button>
+                    ) : (
+                      <div className="w-full py-2 px-2 rounded-xl bg-slate-950 border border-slate-800 text-amber-300/90 font-cyber text-[11px] font-bold text-center tabular-nums">
+                        Streak: {loginStreak}/{aura.requiredStreak} Days
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         {/* Armor Tab */}
         {tab === 'armor' && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -518,7 +772,20 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
                     </p>
                   </div>
 
-                  <div>
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewArmorId(armor.id)}
+                      className={`w-full py-1.5 rounded-xl border text-[11px] font-cyber font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                        previewArmorId === armor.id
+                          ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+                          : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-cyan-400 hover:text-white'
+                      }`}
+                    >
+                      <Eye className="w-3.5 h-3.5 shrink-0" />
+                      {previewArmorId === armor.id ? 'In 3D Preview' : 'Preview 3D'}
+                    </button>
+
                     {isEquipped ? (
                       <div className="w-full py-2 rounded-xl bg-cyan-950/80 text-cyan-300 font-cyber text-xs font-bold text-center border border-cyan-800">
                         Active In-Battle
@@ -526,7 +793,10 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
                     ) : isUnlocked ? (
                       <button
                         type="button"
-                        onClick={() => onEquipArmor(armor)}
+                        onClick={() => {
+                          setPreviewArmorId(armor.id);
+                          onEquipArmor(armor);
+                        }}
                         className="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-game font-bold text-xs uppercase tracking-wider transition whitespace-nowrap"
                       >
                         Equip Armor
@@ -599,7 +869,20 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
                     </div>
                   </div>
 
-                  <div>
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewSwordId(sword.id)}
+                      className={`w-full py-1.5 rounded-xl border text-[11px] font-cyber font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                        previewSwordId === sword.id
+                          ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+                          : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-cyan-400 hover:text-white'
+                      }`}
+                    >
+                      <Eye className="w-3.5 h-3.5 shrink-0" />
+                      {previewSwordId === sword.id ? 'In 3D Preview' : 'Preview 3D'}
+                    </button>
+
                     {isEquipped ? (
                       <div className="w-full py-2 rounded-xl bg-cyan-950/80 text-cyan-300 font-cyber text-xs font-bold text-center border border-cyan-800">
                         Equipped Weapon
@@ -607,7 +890,10 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
                     ) : isUnlocked ? (
                       <button
                         type="button"
-                        onClick={() => onEquipSword(sword)}
+                        onClick={() => {
+                          setPreviewSwordId(sword.id);
+                          onEquipSword(sword);
+                        }}
                         className="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-game font-bold text-xs uppercase tracking-wider transition whitespace-nowrap"
                       >
                         Equip Sword
@@ -697,6 +983,13 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
             })}
           </div>
         )}
+
+        <div className="mt-5 pb-12">
+          <NativeAdCard
+            placement="armory_footer"
+            onFallbackAction={onNativeFallbackAction}
+          />
+        </div>
       </div>
     </div>
   );

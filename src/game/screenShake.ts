@@ -69,11 +69,13 @@ export class ScreenShakeUtility {
     this.triggerImpact(0.18, 0.2);
   }
 
-  public triggerComboMilestone(tier: 10 | 25 | 50): void {
+  public triggerComboMilestone(tier: 10 | 15 | 25 | 50): void {
     if (tier >= 50) {
       this.triggerImpact(0.78, 0.45);
     } else if (tier >= 25) {
-      this.triggerImpact(0.54, 0.36);
+      this.triggerImpact(0.58, 0.38);
+    } else if (tier >= 15) {
+      this.triggerImpact(0.46, 0.33);
     } else {
       this.triggerImpact(0.36, 0.28);
     }

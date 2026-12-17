@@ -3,16 +3,49 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { GameMode, LeaderboardEntry } from '../types/game';
+import { DifficultyMode, GameMode, LeaderboardEntry } from '../types/game';
 import { GameSaveData } from './storage';
 import { BOSS_RUSH_LEVEL_ID, ENDLESS_LEVEL_ID, getLevelConfig } from './levels';
 
 const LEADERBOARD_KEY = 'rift_runner_3d_leaderboard_v1';
 const PLAYER_NAME_KEY = 'rift_runner_3d_player_name_v1';
+const DAILY_PAYOUT_STORAGE_KEY = 'rift_runner_3d_daily_lb_payout_v1';
 const MAX_ENTRIES_PER_MODE = 25;
 
 export type LeaderboardMetric = 'score' | 'distance';
 export type LeaderboardModeFilter = 'all' | 'adventure' | 'endless' | 'boss_rush';
+export type LeaderboardPeriod = 'daily' | 'all_time';
+
+export interface DailyLeaderboardRewardTier {
+  label: string;
+  minRank: number;
+  maxRank: number;
+  rewardCoins: number;
+  rewardCrystals: number;
+}
+
+export const DAILY_LEADERBOARD_REWARD_TIERS: DailyLeaderboardRewardTier[] = [
+  { label: '#1 Champion', minRank: 1, maxRank: 1, rewardCoins: 300, rewardCrystals: 35 },
+  { label: '#2 Silver Ace', minRank: 2, maxRank: 2, rewardCoins: 200, rewardCrystals: 25 },
+  { label: '#3 Bronze Wing', minRank: 3, maxRank: 3, rewardCoins: 120, rewardCrystals: 15 },
+  { label: '#4–10 Top Ten', minRank: 4, maxRank: 10, rewardCoins: 60, rewardCrystals: 8 },
+];
+
+export interface DailyLeaderboardPayoutRecord {
+  dateKey: string;
+  rank: number;
+  score: number;
+  rewardCoins: number;
+  rewardCrystals: number;
+  settledAt: string;
+}
+
+export function getLocalDateKey(d: Date = new Date()): string {
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
 
 export interface ModeRecordsSummary {
   adventureBestScore: number;
@@ -85,6 +118,7 @@ export function loadLeaderboardEntries(saveData?: GameSaveData): LeaderboardEntr
           maxCombo: 0,
           armorId: saveData.selectedArmorId,
           recordedAt: nowIso,
+          recordedDateKey: 'legacy',
         });
       }
     }
@@ -102,6 +136,7 @@ export function loadLeaderboardEntries(saveData?: GameSaveData): LeaderboardEntr
         maxCombo: 0,
         armorId: saveData.selectedArmorId,
         recordedAt: nowIso,
+        recordedDateKey: 'legacy',
       });
     }
 
@@ -118,6 +153,7 @@ export function loadLeaderboardEntries(saveData?: GameSaveData): LeaderboardEntr
         maxCombo: 0,
         armorId: saveData.selectedArmorId,
         recordedAt: nowIso,
+        recordedDateKey: 'legacy',
       });
     }
 
@@ -147,6 +183,7 @@ export function recordRunToLeaderboard(
     crystals: number;
     maxCombo: number;
     armorId: string;
+    difficulty?: DifficultyMode;
   },
   saveData?: GameSaveData
 ): {
@@ -167,6 +204,7 @@ export function recordRunToLeaderboard(
     return { entries: existing, isNewHighScore: false, isNewBestDistance: false };
   }
 
+  const now = new Date();
   const newEntry: LeaderboardEntry = {
     id: `run_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
     playerName: loadPlayerCallsign(),
@@ -178,7 +216,9 @@ export function recordRunToLeaderboard(
     crystals: input.crystals,
     maxCombo: input.maxCombo,
     armorId: input.armorId,
-    recordedAt: new Date().toISOString(),
+    recordedAt: now.toISOString(),
+    recordedDateKey: getLocalDateKey(now),
+    difficulty: input.difficulty,
   };
 
   // Partition by mode and retain top entries sorted by score + distance coverage
@@ -222,16 +262,32 @@ export function recordRunToLeaderboard(
   };
 }
 
+export function filterLeaderboardEntriesByPeriod(
+  entries: LeaderboardEntry[],
+  period: LeaderboardPeriod,
+  dateKey: string = getLocalDateKey()
+): LeaderboardEntry[] {
+  if (period === 'all_time') return entries;
+  return entries.filter((e) => {
+    if (e.recordedDateKey === 'legacy') return false;
+    const entryKey = e.recordedDateKey || e.recordedAt.slice(0, 10);
+    return entryKey === dateKey;
+  });
+}
+
 export function getRankedLeaderboard(
   entries: LeaderboardEntry[],
   modeFilter: LeaderboardModeFilter,
   metric: LeaderboardMetric,
-  limit: number = 15
+  limit: number = 15,
+  period: LeaderboardPeriod = 'all_time',
+  dateKey: string = getLocalDateKey()
 ): LeaderboardEntry[] {
+  const periodFiltered = filterLeaderboardEntriesByPeriod(entries, period, dateKey);
   const filtered =
     modeFilter === 'all'
-      ? entries
-      : entries.filter((e) => e.mode === modeFilter);
+      ? periodFiltered
+      : periodFiltered.filter((e) => e.mode === modeFilter);
 
   return [...filtered]
     .sort((a, b) => {
@@ -241,6 +297,100 @@ export function getRankedLeaderboard(
       return b.score - a.score || b.distance - a.distance;
     })
     .slice(0, limit);
+}
+
+interface DailyPayoutStore {
+  settledDateKeys: string[];
+  latestPayout: DailyLeaderboardPayoutRecord | null;
+}
+
+function loadDailyPayoutStore(): DailyPayoutStore {
+  try {
+    const raw = localStorage.getItem(DAILY_PAYOUT_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<DailyPayoutStore>;
+      return {
+        settledDateKeys: Array.isArray(parsed.settledDateKeys) ? parsed.settledDateKeys : [],
+        latestPayout: parsed.latestPayout || null,
+      };
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return { settledDateKeys: [], latestPayout: null };
+}
+
+function saveDailyPayoutStore(store: DailyPayoutStore): void {
+  try {
+    localStorage.setItem(
+      DAILY_PAYOUT_STORAGE_KEY,
+      JSON.stringify({
+        settledDateKeys: store.settledDateKeys.slice(-30),
+        latestPayout: store.latestPayout,
+      })
+    );
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
+export function getLatestDailyLeaderboardPayout(): DailyLeaderboardPayoutRecord | null {
+  return loadDailyPayoutStore().latestPayout;
+}
+
+export function evaluateAndSettleDailyLeaderboardPayout(
+  entries: LeaderboardEntry[],
+  todayKey: string = getLocalDateKey()
+): DailyLeaderboardPayoutRecord | null {
+  const store = loadDailyPayoutStore();
+  const settledSet = new Set(store.settledDateKeys);
+
+  // Gather candidate historical date keys strictly before todayKey
+  const pastDates = Array.from(
+    new Set(
+      entries
+        .map((e) => e.recordedDateKey || e.recordedAt.slice(0, 10))
+        .filter((dk) => dk && dk !== 'legacy' && dk < todayKey && !settledSet.has(dk))
+    )
+  ).sort((a, b) => b.localeCompare(a));
+
+  if (pastDates.length === 0) return null;
+
+  const targetDateKey = pastDates[0];
+  const dayRanked = filterLeaderboardEntriesByPeriod(entries, 'daily', targetDateKey).sort(
+    (a, b) => b.score - a.score || b.distance - a.distance
+  );
+
+  // Mark all unsettled past dates as handled so skipped days never retroactively pay out later
+  for (const dk of pastDates) {
+    settledSet.add(dk);
+  }
+
+  if (dayRanked.length === 0) {
+    saveDailyPayoutStore({ settledDateKeys: Array.from(settledSet), latestPayout: store.latestPayout });
+    return null;
+  }
+
+  const topEntry = dayRanked[0];
+  const rank = 1;
+  const tier =
+    DAILY_LEADERBOARD_REWARD_TIERS.find((t) => rank >= t.minRank && rank <= t.maxRank) ||
+    DAILY_LEADERBOARD_REWARD_TIERS[0];
+
+  const payout: DailyLeaderboardPayoutRecord = {
+    dateKey: targetDateKey,
+    rank,
+    score: topEntry.score,
+    rewardCoins: tier.rewardCoins,
+    rewardCrystals: tier.rewardCrystals,
+    settledAt: new Date().toISOString(),
+  };
+
+  saveDailyPayoutStore({
+    settledDateKeys: Array.from(settledSet),
+    latestPayout: payout,
+  });
+  return payout;
 }
 
 export function getModeRecordsSummary(

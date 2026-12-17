@@ -21,14 +21,33 @@ import { DailyChallengesModal } from './components/DailyChallengesModal';
 import { RewardedBonusModal, RewardedBonusType } from './components/RewardedBonusModal';
 import { LuckySpinModal, SpinReward } from './components/LuckySpinModal';
 import { LeaderboardModal } from './components/LeaderboardModal';
+import { onAuthStateChanged, User } from 'firebase/auth';
 import { HudLayoutEditorModal } from './components/HudLayoutEditorModal';
 import { SkillAcademyModal } from './components/SkillAcademyModal';
+import { CloudSyncModal } from './components/CloudSyncModal';
 import { AdMobBannerBar } from './components/AdMobBannerBar';
+import { InterstitialAdModal } from './components/InterstitialAdModal';
+import { auth, testConnection } from './firebase';
+import {
+  CloudSaveSnapshot,
+  CloudSyncMeta,
+  fetchCloudSave,
+  loadCloudSyncMeta,
+  mergeSavesSmart,
+  saveCloudSyncMeta,
+  signInWithGoogleForCloud,
+  signOutFromCloud,
+  uploadCloudSave,
+} from './game/cloudSync';
 import { soundManager } from './game/audio';
 import { vibrationManager } from './game/vibration';
 import { admobManager, NativeAdPayload } from './game/admob';
 import {
   clearLeaderboardEntries,
+  DailyLeaderboardPayoutRecord,
+  evaluateAndSettleDailyLeaderboardPayout,
+  getLatestDailyLeaderboardPayout,
+  getLocalDateKey,
   loadLeaderboardEntries,
   loadPlayerCallsign,
   recordRunToLeaderboard,
@@ -48,6 +67,7 @@ import {
   getRewardForLoginStreak,
   getStreakScoreMultiplier,
   getTimeUntilNextDailyReset,
+  refreshDailyQuestsViaAdInState,
   rerollDailyQuestInState,
   rerollProceduralMiniMissions,
   selectVanityAuraInState,
@@ -56,6 +76,8 @@ import {
 import {
   BOSS_RUSH_LEVEL_ID,
   BOSS_RUSH_LEVEL,
+  ELITE_BOSS_LEVEL_ID,
+  ELITE_BOSS_LEVEL,
   ENDLESS_LEVEL_ID,
   TOTAL_CAMPAIGN_LEVELS,
   TUTORIAL_LEVEL,
@@ -64,6 +86,7 @@ import {
   ARMOR_COSMETICS,
   SWORD_COSMETICS,
   VANITY_AURAS,
+  getDifficultyTuning,
   getLevelConfig,
 } from './game/levels';
 import {
@@ -82,6 +105,7 @@ import {
 import {
   GameState,
   GameMode,
+  DifficultyMode,
   PlayerStats,
   UserSettings,
   HeroCharacterConfig,
@@ -103,12 +127,18 @@ function createBaseStats(
   magnetUpgradeLevel: number = 1,
   withHeadstart: boolean = false,
   streakScoreMultiplier: number = 1.0,
-  armedBoosters: PreRunBoosterId[] = []
+  armedBoosters: PreRunBoosterId[] = [],
+  overdriveMode: boolean = false,
+  difficulty: DifficultyMode = 'medium',
+  useMultiplierToken: boolean = false
 ): PlayerStats {
   const magnetDur = 8 + Math.max(0, magnetUpgradeLevel - 1) * 2.5;
   const hasShield = withHeadstart || armedBoosters.includes('shield');
   const hasMagnet = withHeadstart || armedBoosters.includes('magnet');
-  const hasMultiplier = withHeadstart || armedBoosters.includes('multiplier');
+  const hasMultiplier = withHeadstart || armedBoosters.includes('multiplier') || useMultiplierToken;
+  const multValue = useMultiplierToken ? 3 : hasMultiplier ? 2 : 1;
+  const multDur = useMultiplierToken ? 15 : hasMultiplier ? 12 : 0;
+  const diffTuning = getDifficultyTuning(difficulty);
   return {
     maxHealth: maxHp,
     currentHealth: maxHp,
@@ -118,8 +148,10 @@ function createBaseStats(
     crystals: 0,
     score: 0,
     distance: 0,
-    speed: 14.5,
+    speed: (overdriveMode ? 17.0 : 14.5) * diffTuning.speedMult,
     difficultyTier: 0,
+    difficulty,
+    crystalScoreMultiplier: diffTuning.crystalScoreMult,
     isInvulnerable: true,
     isDashing: false,
     isSliding: false,
@@ -136,10 +168,24 @@ function createBaseStats(
     hasShield,
     magnetTimer: hasMagnet ? Math.max(12, magnetDur) : 0,
     magnetMaxTime: Math.max(hasMagnet ? 12 : 0, magnetDur),
-    scoreMultiplierTimer: hasMultiplier ? 12 : 0,
-    scoreMultiplierMaxTime: hasMultiplier ? 12 : 10,
-    scoreMultiplierValue: hasMultiplier ? 2 : 1,
+    scoreMultiplierTimer: multDur,
+    scoreMultiplierMaxTime: Math.max(10, multDur),
+    scoreMultiplierValue: multValue,
     streakScoreMultiplier,
+    overdriveMode,
+    worldAlert: overdriveMode
+      ? {
+          title: '⚡ OVERDRIVE LAUNCH · +35% BONUS REWARDS',
+          tone: 'rose',
+          id: Date.now(),
+        }
+      : useMultiplierToken
+      ? {
+          title: '⚡ 3X MULTIPLIER TOKEN ACTIVE (15S)!',
+          tone: 'amber',
+          id: Date.now(),
+        }
+      : null,
     feverTimer: 0,
     feverMaxTime: 6.0,
     avgReactionMs: 420,
@@ -191,10 +237,32 @@ export default function App() {
     setLiveJitter(snapshot);
   }, []);
 
-  // Remember where Settings / HUD Editor were opened from
+  // Remember where Settings / HUD Editor / Cloud Sync were opened from
   const settingsReturnStateRef = useRef<'menu' | 'paused'>('menu');
   const hudEditorReturnStateRef = useRef<'settings' | 'paused'>('settings');
+  const cloudReturnStateRef = useRef<'menu' | 'settings'>('menu');
   const [armedBoosters, setArmedBoosters] = useState<PreRunBoosterId[]>([]);
+  const [overdriveEnabled, setOverdriveEnabled] = useState<boolean>(false);
+  const [useMultiplierToken, setUseMultiplierToken] = useState<boolean>(false);
+  const [spinDoubleBoostArmed, setSpinDoubleBoostArmed] = useState<boolean>(false);
+  const [latestDailyPayout, setLatestDailyPayout] = useState<DailyLeaderboardPayoutRecord | null>(
+    () => getLatestDailyLeaderboardPayout()
+  );
+
+  // Cross-device Firebase Cloud Save state
+  const [cloudUser, setCloudUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(false);
+  const [cloudSnapshot, setCloudSnapshot] = useState<CloudSaveSnapshot | null>(null);
+  const [cloudMeta, setCloudMeta] = useState<CloudSyncMeta>(() => loadCloudSyncMeta());
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>(
+    'idle'
+  );
+  const [cloudStatusMessage, setCloudStatusMessage] = useState<string>('');
+  const saveDataRef = useRef<GameSaveData>(saveData);
+  const lastSyncedSignatureRef = useRef<string>('');
+  useEffect(() => {
+    saveDataRef.current = saveData;
+  }, [saveData]);
 
   // Authoritative run session counter (forces 100% clean level & physics reset on every run)
   const [runSessionId, setRunSessionId] = useState<number>(1);
@@ -203,6 +271,7 @@ export default function App() {
   const [reviveUsedForRun, setReviveUsedForRun] = useState<boolean>(false);
   const [doubleCoinsClaimed, setDoubleCoinsClaimed] = useState<boolean>(false);
   const [rewardModalType, setRewardModalType] = useState<RewardedBonusType | null>(null);
+  const [interstitialReason, setInterstitialReason] = useState<string | null>(null);
   const [leaderboardEntries, setLeaderboardEntries] = useState<LeaderboardEntry[]>(() =>
     loadLeaderboardEntries(loadGameSave())
   );
@@ -237,6 +306,9 @@ export default function App() {
   const currentLevelConfig = useMemo<LevelConfig>(() => {
     if (gameMode === 'tutorial') {
       return TUTORIAL_LEVEL;
+    }
+    if (currentLevelId === ELITE_BOSS_LEVEL_ID) {
+      return ELITE_BOSS_LEVEL;
     }
     if (gameMode === 'boss_rush') {
       return BOSS_RUSH_LEVEL;
@@ -278,8 +350,10 @@ export default function App() {
     [syncedDailyState.loginStreak]
   );
   const adaptiveDensityFactor = useMemo(
-    () => computeAdaptiveDifficultyFactor(saveData.recentPerformance),
-    [saveData.recentPerformance]
+    () =>
+      computeAdaptiveDifficultyFactor(saveData.recentPerformance) *
+      (overdriveEnabled ? 1.28 : 1.0),
+    [overdriveEnabled, saveData.recentPerformance]
   );
   const selectedAuraColor = useMemo(() => {
     if (!syncedDailyState.selectedAuraId) return undefined;
@@ -338,6 +412,8 @@ export default function App() {
     soundManager.setMute(settings.isMuted);
     soundManager.setBgmVolume(settings.bgmVolume);
     soundManager.setSfxVolume(settings.sfxVolume);
+    soundManager.setCoinSfxEnabled(settings.coinSfxEnabled !== false);
+    soundManager.setJumpSfxEnabled(settings.jumpSfxEnabled !== false);
     soundManager.setSpatial8DAudio(settings.spatial8dAudio !== false);
     soundManager.setEqualizerSettings(settings.audioEqualizer);
     vibrationManager.setEnabled(settings.vibrationEnabled);
@@ -353,13 +429,178 @@ export default function App() {
     }
     const hideBanner =
       gameState === 'running' || gameState === 'countdown' || gameState === 'hud_editor';
+    admobManager.setGameplayActive(gameState === 'running' || gameState === 'countdown');
     admobManager.setBannerVisible(!hideBanner);
+    if (!hideBanner) {
+      admobManager.preloadBannerAndNative(gameState);
+    }
   }, [gameState]);
+
+  // Preload all AdMob formats on mount and listen for non-blocking interstitial fallback triggers
+  useEffect(() => {
+    admobManager.refreshAllAds();
+    return admobManager.subscribe((evt) => {
+      if (evt.type === 'web_interstitial') {
+        setInterstitialReason(evt.reason || 'transition');
+      }
+    });
+  }, []);
 
   // Cleanup countdown timer on unmount
   useEffect(() => {
     return () => clearCountdown();
   }, [clearCountdown]);
+
+  const computeSaveSignature = useCallback((s: GameSaveData): string => {
+    return JSON.stringify({
+      c: s.coins,
+      g: s.crystals,
+      l: s.highestUnlockedLevel,
+      r: s.totalRuns,
+      p: s.levelProgress.length,
+      stars: getTotalStarsEarned(s.levelProgress),
+      d: s.dailyChallenges.dailyBonusClaimed,
+      q: s.dailyChallenges.challenges.map((x) => `${x.id}:${x.progress}:${x.claimed ? 1 : 0}`),
+      h: s.unlockedHeroes.length,
+      t: s.unlockedTrails.length,
+      a: s.unlockedArmors.length,
+      sw: s.unlockedSwords.length,
+      u: s.upgrades,
+      eh: s.endlessHighScore,
+      ed: s.endlessBestDistance,
+      bh: s.bossRushHighScore || 0,
+      mt: s.multiplierTokens ?? 0,
+      tut: Boolean(s.tutorialCompleted),
+    });
+  }, []);
+
+  // Validate Firestore connection on startup & listen for Google Auth state
+  useEffect(() => {
+    testConnection();
+    let cancelled = false;
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (cancelled) return;
+      setCloudUser(user);
+      setAuthReady(true);
+      if (!user) {
+        setCloudSnapshot(null);
+        setCloudSyncStatus('idle');
+        setCloudStatusMessage('');
+        lastSyncedSignatureRef.current = '';
+        return;
+      }
+
+      setCloudSyncStatus('syncing');
+      setCloudStatusMessage('Checking cloud backup...');
+      try {
+        const remote = await fetchCloudSave(user.uid);
+        if (cancelled) return;
+        setCloudSnapshot(remote);
+
+        const local = saveDataRef.current;
+        const meta = loadCloudSyncMeta();
+
+        if (!remote) {
+          if (meta.autoSyncEnabled) {
+            const uploaded = await uploadCloudSave(user, local);
+            if (cancelled) return;
+            setCloudSnapshot(uploaded);
+            lastSyncedSignatureRef.current = computeSaveSignature(local);
+            const nextMeta: CloudSyncMeta = {
+              ...meta,
+              lastSyncedAtMs: uploaded.updatedAtMs,
+              lastSyncedDevice: uploaded.deviceName,
+            };
+            saveCloudSyncMeta(nextMeta);
+            setCloudMeta(nextMeta);
+            setCloudSyncStatus('synced');
+            setCloudStatusMessage('Initial cloud backup created for your account.');
+          } else {
+            setCloudSyncStatus('idle');
+            setCloudStatusMessage('Connected. Tap Upload or Smart Merge to back up.');
+          }
+          return;
+        }
+
+        const localSig = computeSaveSignature(local);
+        const remoteSig = computeSaveSignature(remote.saveData);
+        const isFreshLocal = local.totalRuns === 0 && (local.highestUnlockedLevel || 1) === 1;
+
+        if (localSig === remoteSig) {
+          lastSyncedSignatureRef.current = remoteSig;
+          setCloudSyncStatus('synced');
+          setCloudStatusMessage(`Cloud save is up to date (${remote.deviceName}).`);
+        } else if (isFreshLocal || meta.autoSyncEnabled) {
+          const merged = mergeSavesSmart(local, remote.saveData);
+          saveGameSave(merged);
+          setSaveData(merged);
+          setLeaderboardEntries(loadLeaderboardEntries(merged));
+          const mergedSig = computeSaveSignature(merged);
+          if (mergedSig !== remoteSig) {
+            const uploaded = await uploadCloudSave(user, merged);
+            if (cancelled) return;
+            setCloudSnapshot(uploaded);
+            lastSyncedSignatureRef.current = mergedSig;
+            const nextMeta: CloudSyncMeta = {
+              ...meta,
+              lastSyncedAtMs: uploaded.updatedAtMs,
+              lastSyncedDevice: uploaded.deviceName,
+            };
+            saveCloudSyncMeta(nextMeta);
+            setCloudMeta(nextMeta);
+          } else {
+            lastSyncedSignatureRef.current = remoteSig;
+          }
+          setCloudSyncStatus('synced');
+          setCloudStatusMessage('Progress synchronized across devices!');
+        } else {
+          setCloudSyncStatus('idle');
+          setCloudStatusMessage('Cloud backup found. Review or sync below.');
+        }
+      } catch (err) {
+        if (cancelled) return;
+        setCloudSyncStatus('error');
+        setCloudStatusMessage(
+          err instanceof Error ? 'Cloud sync encountered a connection or permission issue.' : 'Cloud sync failed.'
+        );
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [computeSaveSignature]);
+
+  // Debounced automatic cloud backup after runs/purchases/claims (never during gameplay ticks)
+  useEffect(() => {
+    if (!authReady || !cloudUser || !cloudMeta.autoSyncEnabled || gameState === 'running') return;
+    const sig = computeSaveSignature(saveData);
+    if (sig === lastSyncedSignatureRef.current) return;
+
+    const timer = window.setTimeout(async () => {
+      try {
+        setCloudSyncStatus('syncing');
+        const uploaded = await uploadCloudSave(cloudUser, saveData);
+        lastSyncedSignatureRef.current = computeSaveSignature(saveData);
+        setCloudSnapshot(uploaded);
+        const nextMeta: CloudSyncMeta = {
+          ...cloudMeta,
+          lastSyncedAtMs: uploaded.updatedAtMs,
+          lastSyncedDevice: uploaded.deviceName,
+        };
+        saveCloudSyncMeta(nextMeta);
+        setCloudMeta(nextMeta);
+        setCloudSyncStatus('synced');
+        setCloudStatusMessage(`Auto-synced (${uploaded.deviceName})`);
+      } catch {
+        setCloudSyncStatus('error');
+        setCloudStatusMessage('Auto-backup failed. Check connection and retry.');
+      }
+    }, 2200);
+
+    return () => window.clearTimeout(timer);
+  }, [authReady, cloudMeta, cloudUser, computeSaveSignature, gameState, saveData]);
 
   // Elapsed Timer during run
   useEffect(() => {
@@ -422,14 +663,34 @@ export default function App() {
         setArmedBoosters([]);
       }
 
+      // Deduct Multiplier Token if armed for non-tutorial run
+      let effectiveMultiplierToken = false;
+      if (mode !== 'tutorial' && useMultiplierToken && (saveData.multiplierTokens || 0) > 0) {
+        effectiveMultiplierToken = true;
+        setUseMultiplierToken(false);
+        setSaveData((prev) => {
+          const next: GameSaveData = {
+            ...prev,
+            multiplierTokens: Math.max(0, (prev.multiplierTokens || 0) - 1),
+          };
+          saveGameSave(next);
+          return next;
+        });
+      }
+
       const currentMaxHp = 100 + ((saveData.upgrades.upgrade_health || 1) - 1) * 25;
       const currentMagnetLvl = saveData.upgrades.upgrade_magnet || 1;
+      const effectiveOverdrive = overdriveEnabled && mode !== 'tutorial';
+      const activeDifficulty = settings.difficulty || 'medium';
       const freshStats = createBaseStats(
         currentMaxHp,
         currentMagnetLvl,
         withHeadstart,
         streakScoreMultiplier,
-        effectiveBoosters
+        effectiveBoosters,
+        effectiveOverdrive,
+        activeDifficulty,
+        effectiveMultiplierToken
       );
       setRunInitialStats(freshStats);
       setPlayerStats(freshStats);
@@ -459,7 +720,17 @@ export default function App() {
         }, 550);
       }, 550);
     },
-    [armedBoosters, clearCountdown, saveData.coins, saveData.upgrades, streakScoreMultiplier]
+    [
+      armedBoosters,
+      clearCountdown,
+      overdriveEnabled,
+      saveData.coins,
+      saveData.multiplierTokens,
+      saveData.upgrades,
+      settings.difficulty,
+      streakScoreMultiplier,
+      useMultiplierToken,
+    ]
   );
 
   const handleToggleBooster = useCallback(
@@ -481,6 +752,21 @@ export default function App() {
     },
     [saveData.coins]
   );
+
+  const handleToggleOverdrive = useCallback(() => {
+    setOverdriveEnabled((prev) => !prev);
+    soundManager.playLaneShift();
+    vibrationManager.vibrateCoinPickup();
+  }, []);
+
+  const handleToggleUseMultiplierToken = useCallback(() => {
+    setUseMultiplierToken((prev) => {
+      if (!prev && (saveDataRef.current.multiplierTokens || 0) <= 0) return false;
+      return !prev;
+    });
+    soundManager.playLaneShift();
+    vibrationManager.vibrateCoinPickup();
+  }, []);
 
   const handleNativeFallbackAction = useCallback(
     (action?: NativeAdPayload['fallbackAction']) => {
@@ -701,6 +987,34 @@ export default function App() {
     };
   }, [fireStreakReminderAlert, settings.reminders, syncedDailyState, updateSettings]);
 
+  // Daily Leaderboard Midnight Reset Payout Settlement (distributes Top-10 bonus coins & crystals once per past date)
+  useEffect(() => {
+    const settleDailyPayouts = () => {
+      const payout = evaluateAndSettleDailyLeaderboardPayout(leaderboardEntries, getLocalDateKey());
+      if (!payout) return;
+      setLatestDailyPayout(payout);
+      setSaveData((prev) => {
+        const next: GameSaveData = {
+          ...prev,
+          coins: prev.coins + payout.rewardCoins,
+          crystals: prev.crystals + payout.rewardCrystals,
+          totalCrystalsCollected: prev.totalCrystalsCollected + payout.rewardCrystals,
+        };
+        saveGameSave(next);
+        return next;
+      });
+      setReminderToast({
+        title: `Daily Leaderboard Payout · #${payout.rank} (${payout.dateKey})`,
+        body: `Earned +${payout.rewardCoins} Sky Coins & +${payout.rewardCrystals} Rift Crystals upon daily reset!`,
+      });
+      soundManager.playVictory();
+    };
+
+    settleDailyPayouts();
+    const interval = window.setInterval(settleDailyPayouts, 60000);
+    return () => window.clearInterval(interval);
+  }, [leaderboardEntries]);
+
   // Game Over Handler
   const handleGameOver = useCallback(
     (finalStats: PlayerStats) => {
@@ -837,6 +1151,7 @@ export default function App() {
               crystals: finalStats.crystals,
               maxCombo: finalStats.maxCombo,
               armorId: prev.selectedArmorId,
+              difficulty: finalStats.difficulty || settings.difficulty || 'medium',
             },
             next
           );
@@ -850,7 +1165,7 @@ export default function App() {
         return next;
       });
     },
-    [currentLevelConfig.id, currentLevelConfig.name, gameMode, settings.graphicsQuality]
+    [currentLevelConfig.id, currentLevelConfig.name, gameMode, settings.difficulty, settings.graphicsQuality]
   );
 
   // Goal Reached Handler (Victory / Tutorial completion)
@@ -916,12 +1231,14 @@ export default function App() {
 
       const tutorialRewardCoins = gameMode === 'tutorial' ? 50 : 0;
       const tutorialRewardCrystals = gameMode === 'tutorial' ? 5 : 0;
+      const overdriveCrystalBonus =
+        finalStats.overdriveMode && gameMode !== 'tutorial' ? 1 : 0;
 
       setSaveData((prev) => {
         let updatedProgress = prev.levelProgress;
         let nextHighestUnlocked = prev.highestUnlockedLevel || 1;
 
-        if (gameMode !== 'tutorial') {
+        if (gameMode !== 'tutorial' && currentLevelId >= 1) {
           const existingIdx = prev.levelProgress.findIndex((lvl) => lvl.levelId === currentLevelId);
           const existing = existingIdx >= 0 ? prev.levelProgress[existingIdx] : undefined;
           const incomingSplits = finalStats.checkpointSplits;
@@ -997,7 +1314,11 @@ export default function App() {
         const next: GameSaveData = {
           ...prev,
           coins: prev.coins + deltaCoins + tutorialRewardCoins,
-          crystals: prev.crystals + deltaCrystals + tutorialRewardCrystals,
+          crystals:
+            prev.crystals +
+            deltaCrystals +
+            tutorialRewardCrystals +
+            overdriveCrystalBonus,
           highestUnlockedLevel: nextHighestUnlocked,
           levelProgress: updatedProgress,
           dailyChallenges: applyRunProgressToDaily(
@@ -1008,7 +1329,10 @@ export default function App() {
           ),
           totalRuns: prev.totalRuns + runIncrement,
           totalCrystalsCollected:
-            prev.totalCrystalsCollected + deltaCrystals + tutorialRewardCrystals,
+            prev.totalCrystalsCollected +
+            deltaCrystals +
+            tutorialRewardCrystals +
+            overdriveCrystalBonus,
           recentPerformance: nextPerf,
           jitterHistory: nextJitterHistory,
           tutorialCompleted: prev.tutorialCompleted || gameMode === 'tutorial',
@@ -1026,6 +1350,7 @@ export default function App() {
               crystals: finalStats.crystals,
               maxCombo: finalStats.maxCombo,
               armorId: prev.selectedArmorId,
+              difficulty: finalStats.difficulty || settings.difficulty || 'medium',
             },
             next
           );
@@ -1047,6 +1372,7 @@ export default function App() {
       currentLevelId,
       elapsedSeconds,
       gameMode,
+      settings.difficulty,
       settings.graphicsQuality,
     ]
   );
@@ -1062,6 +1388,7 @@ export default function App() {
     const activeType = rewardModalType;
     setRewardModalType(null);
     if (!activeType) return;
+    admobManager.recordRewardedCompleted();
 
     if (activeType === 'revive') {
       setReviveUsedForRun(true);
@@ -1095,7 +1422,7 @@ export default function App() {
       setSaveData((prev) => {
         const next: GameSaveData = {
           ...prev,
-          coins: prev.coins + 120,
+          coins: prev.coins + 150,
           adsWatched: (prev.adsWatched || 0) + 1,
         };
         saveGameSave(next);
@@ -1107,8 +1434,8 @@ export default function App() {
       setSaveData((prev) => {
         const next: GameSaveData = {
           ...prev,
-          crystals: prev.crystals + 15,
-          totalCrystalsCollected: prev.totalCrystalsCollected + 15,
+          crystals: prev.crystals + 20,
+          totalCrystalsCollected: prev.totalCrystalsCollected + 20,
           adsWatched: (prev.adsWatched || 0) + 1,
         };
         saveGameSave(next);
@@ -1150,11 +1477,67 @@ export default function App() {
       });
       soundManager.playVictory();
       vibrationManager.vibrateVictory();
+    } else if (activeType === 'refresh_daily_quests') {
+      setSaveData((prev) => {
+        const next: GameSaveData = {
+          ...prev,
+          dailyChallenges: refreshDailyQuestsViaAdInState(prev.dailyChallenges),
+          adsWatched: (prev.adsWatched || 0) + 1,
+        };
+        saveGameSave(next);
+        return next;
+      });
+      soundManager.playCrystal();
+      vibrationManager.vibrateCrystalPickup();
+    } else if (activeType === 'spin_double_boost') {
+      setSpinDoubleBoostArmed(true);
+      setSaveData((prev) => {
+        const next = { ...prev, adsWatched: (prev.adsWatched || 0) + 1 };
+        saveGameSave(next);
+        return next;
+      });
+      soundManager.playCrystal();
+      vibrationManager.vibrateVictory();
+    } else if (activeType === 'multiplier_token_bundle') {
+      setSaveData((prev) => {
+        const next: GameSaveData = {
+          ...prev,
+          coins: prev.coins + 250,
+          crystals: prev.crystals + 10,
+          totalCrystalsCollected: prev.totalCrystalsCollected + 10,
+          multiplierTokens: Math.min(999, (prev.multiplierTokens || 0) + 2),
+          adsWatched: (prev.adsWatched || 0) + 1,
+        };
+        saveGameSave(next);
+        return next;
+      });
+      soundManager.playVictory();
+      vibrationManager.vibrateVictory();
+    } else if (activeType === 'triple_mega_bonus') {
+      if (!doubleCoinsClaimed) {
+        const bonusCoins = Math.max(0, playerStats.coins * 2);
+        setDoubleCoinsClaimed(true);
+        setSaveData((prev) => {
+          const next: GameSaveData = {
+            ...prev,
+            coins: prev.coins + bonusCoins,
+            crystals: prev.crystals + 15,
+            totalCrystalsCollected: prev.totalCrystalsCollected + 15,
+            multiplierTokens: Math.min(999, (prev.multiplierTokens || 0) + 1),
+            adsWatched: (prev.adsWatched || 0) + 1,
+          };
+          saveGameSave(next);
+          return next;
+        });
+        soundManager.playVictory();
+        vibrationManager.vibrateVictory();
+      }
     }
   }, [currentLevelId, doubleCoinsClaimed, playerStats.coins, rewardModalType, startNewRun]);
 
   const handleSpinWin = useCallback(
     (reward: SpinReward, usedFreeSpin: boolean) => {
+      setSpinDoubleBoostArmed(false);
       setSaveData((prev) => {
         const next: GameSaveData = {
           ...prev,
@@ -1624,28 +2007,166 @@ export default function App() {
     if (state === 'settings') {
       settingsReturnStateRef.current = 'menu';
     }
+    if (state === 'cloud_sync') {
+      cloudReturnStateRef.current = 'menu';
+    }
     if (state === 'level_select') {
       admobManager.triggerMenuTransitionInterstitial();
     }
     setGameState(state);
   }, []);
 
+  const handleCloudSignIn = useCallback(async () => {
+    try {
+      setCloudSyncStatus('syncing');
+      setCloudStatusMessage('Opening Google Sign-In...');
+      await signInWithGoogleForCloud();
+    } catch (err) {
+      setCloudSyncStatus('error');
+      const msg = err instanceof Error ? err.message : '';
+      setCloudStatusMessage(
+        msg.includes('popup')
+          ? 'Popup blocked or closed. Please allow popups and try again.'
+          : 'Google Sign-In did not complete. Please try again.'
+      );
+    }
+  }, []);
+
+  const handleCloudSignOut = useCallback(async () => {
+    try {
+      await signOutFromCloud();
+      setCloudSnapshot(null);
+      setCloudSyncStatus('idle');
+      setCloudStatusMessage('Signed out of Cloud Sync.');
+    } catch {
+      setCloudSyncStatus('error');
+      setCloudStatusMessage('Failed to sign out cleanly.');
+    }
+  }, []);
+
+  const handleToggleAutoSync = useCallback(() => {
+    setCloudMeta((prev) => {
+      const next: CloudSyncMeta = {
+        ...prev,
+        autoSyncEnabled: !prev.autoSyncEnabled,
+      };
+      saveCloudSyncMeta(next);
+      return next;
+    });
+  }, []);
+
+  const handleRefreshCloud = useCallback(async () => {
+    if (!cloudUser) return;
+    setCloudSyncStatus('syncing');
+    setCloudStatusMessage('Fetching cloud backup...');
+    try {
+      const snap = await fetchCloudSave(cloudUser.uid);
+      setCloudSnapshot(snap);
+      setCloudSyncStatus(snap ? 'synced' : 'idle');
+      setCloudStatusMessage(
+        snap ? `Cloud backup loaded (${snap.deviceName}).` : 'No cloud backup exists yet.'
+      );
+    } catch {
+      setCloudSyncStatus('error');
+      setCloudStatusMessage('Could not reach Cloud Sync right now.');
+    }
+  }, [cloudUser]);
+
+  const handleSmartMergeSync = useCallback(async () => {
+    if (!cloudUser) return;
+    setCloudSyncStatus('syncing');
+    setCloudStatusMessage('Merging local & cloud progress...');
+    try {
+      const remote = await fetchCloudSave(cloudUser.uid);
+      const merged = remote ? mergeSavesSmart(saveDataRef.current, remote.saveData) : saveDataRef.current;
+      saveGameSave(merged);
+      setSaveData(merged);
+      setLeaderboardEntries(loadLeaderboardEntries(merged));
+      const uploaded = await uploadCloudSave(cloudUser, merged);
+      lastSyncedSignatureRef.current = computeSaveSignature(merged);
+      setCloudSnapshot(uploaded);
+      const nextMeta: CloudSyncMeta = {
+        ...cloudMeta,
+        lastSyncedAtMs: uploaded.updatedAtMs,
+        lastSyncedDevice: uploaded.deviceName,
+      };
+      saveCloudSyncMeta(nextMeta);
+      setCloudMeta(nextMeta);
+      setCloudSyncStatus('synced');
+      setCloudStatusMessage('Smart Merge complete! Best progress synced to cloud & device.');
+      soundManager.playVictory();
+      vibrationManager.vibrateVictory();
+    } catch {
+      setCloudSyncStatus('error');
+      setCloudStatusMessage('Smart Merge failed. Please check network and retry.');
+    }
+  }, [cloudMeta, cloudUser, computeSaveSignature]);
+
+  const handleUploadLocalToCloud = useCallback(async () => {
+    if (!cloudUser) return;
+    setCloudSyncStatus('syncing');
+    setCloudStatusMessage('Uploading local save to cloud...');
+    try {
+      const uploaded = await uploadCloudSave(cloudUser, saveDataRef.current);
+      lastSyncedSignatureRef.current = computeSaveSignature(saveDataRef.current);
+      setCloudSnapshot(uploaded);
+      const nextMeta: CloudSyncMeta = {
+        ...cloudMeta,
+        lastSyncedAtMs: uploaded.updatedAtMs,
+        lastSyncedDevice: uploaded.deviceName,
+      };
+      saveCloudSyncMeta(nextMeta);
+      setCloudMeta(nextMeta);
+      setCloudSyncStatus('synced');
+      setCloudStatusMessage('Local save uploaded to cloud successfully!');
+      soundManager.playCrystal();
+      vibrationManager.vibrateVictory();
+    } catch {
+      setCloudSyncStatus('error');
+      setCloudStatusMessage('Upload failed. Please retry.');
+    }
+  }, [cloudMeta, cloudUser, computeSaveSignature]);
+
+  const handleRestoreCloudToLocal = useCallback(async () => {
+    if (!cloudUser) return;
+    setCloudSyncStatus('syncing');
+    setCloudStatusMessage('Restoring cloud save to this device...');
+    try {
+      const remote = await fetchCloudSave(cloudUser.uid);
+      if (!remote) {
+        setCloudSyncStatus('idle');
+        setCloudStatusMessage('No cloud backup available to restore.');
+        return;
+      }
+      saveGameSave(remote.saveData);
+      setSaveData(remote.saveData);
+      setLeaderboardEntries(loadLeaderboardEntries(remote.saveData));
+      lastSyncedSignatureRef.current = computeSaveSignature(remote.saveData);
+      setCloudSnapshot(remote);
+      const nextMeta: CloudSyncMeta = {
+        ...cloudMeta,
+        lastSyncedAtMs: remote.updatedAtMs,
+        lastSyncedDevice: remote.deviceName,
+      };
+      saveCloudSyncMeta(nextMeta);
+      setCloudMeta(nextMeta);
+      setCloudSyncStatus('synced');
+      setCloudStatusMessage(`Restored progress from ${remote.deviceName}!`);
+      soundManager.playVictory();
+      vibrationManager.vibrateVictory();
+    } catch {
+      setCloudSyncStatus('error');
+      setCloudStatusMessage('Restore failed. Please check connection and retry.');
+    }
+  }, [cloudMeta, cloudUser, computeSaveSignature]);
+
   const handleStartHeadstartModal = useCallback(() => setRewardModalType('headstart'), []);
   const handleWatchFreeCoinsModal = useCallback(() => setRewardModalType('free_coins'), []);
   const handleWatchFreeCrystalsModal = useCallback(() => setRewardModalType('free_crystals'), []);
   const handleWatchMysteryCrateModal = useCallback(() => setRewardModalType('mystery_crate'), []);
-
-  const handleBannerAdReward = useCallback((rewardType: 'free_coins' | 'free_crystals') => {
-    setSaveData((prev) => {
-      const next = {
-        ...prev,
-        coins: prev.coins + 50,
-      };
-      try {
-        localStorage.setItem('rift_runner_3d_save_v1', JSON.stringify(next));
-      } catch {}
-      return next;
-    });
+  const handleRewardModalCancel = useCallback(() => setRewardModalType(null), []);
+  const handleBannerOpenRewarded = useCallback((rewardType: 'free_coins' | 'free_crystals') => {
+    setRewardModalType(rewardType);
   }, []);
 
   return (
@@ -1713,6 +2234,7 @@ export default function App() {
               inputState={inputStateRef}
               playerStats={playerStats}
               sensitivity={settings.joystickSensitivity}
+              invertTouchControls={Boolean(settings.invertTouchControls)}
               hudButtonsPosition={settings.hudButtonsPosition || 'right'}
               hudButtonsElevation={settings.hudButtonsElevation || 'standard'}
               customHudLayout={settings.customHudLayout}
@@ -1750,6 +2272,18 @@ export default function App() {
           armedBoosters={armedBoosters}
           onToggleBooster={handleToggleBooster}
           onNativeFallbackAction={handleNativeFallbackAction}
+          cloudConnected={Boolean(cloudUser)}
+          cloudSyncStatus={cloudSyncStatus}
+          overdriveEnabled={overdriveEnabled}
+          onToggleOverdrive={handleToggleOverdrive}
+          difficulty={settings.difficulty || 'medium'}
+          onChangeDifficulty={(difficulty) =>
+            updateSettings((prev) => ({ ...prev, difficulty }))
+          }
+          multiplierTokens={saveData.multiplierTokens || 0}
+          useMultiplierToken={useMultiplierToken}
+          onToggleUseMultiplierToken={handleToggleUseMultiplierToken}
+          onWatchMultiplierTokenAd={() => setRewardModalType('multiplier_token_bundle')}
         />
       )}
 
@@ -1758,8 +2292,10 @@ export default function App() {
         <LuckySpinModal
           freeSpinAvailable={freeSpinAvailable}
           bonusSpinsAvailable={saveData.bonusSpinsAvailable || 0}
+          doubleBoostArmed={spinDoubleBoostArmed}
           onSpinWin={handleSpinWin}
           onWatchAdForSpin={() => setRewardModalType('extra_spin')}
+          onWatchAdForDoubleBoost={() => setRewardModalType('spin_double_boost')}
           onBack={() => setGameState('menu')}
         />
       )}
@@ -1791,9 +2327,14 @@ export default function App() {
         <LevelSelectModal
           progressList={saveData.levelProgress}
           highestUnlockedLevel={saveData.highestUnlockedLevel || 1}
+          difficulty={settings.difficulty || 'medium'}
+          onChangeDifficulty={(difficulty) =>
+            updateSettings((prev) => ({ ...prev, difficulty }))
+          }
           onSelectLevel={(lvlId) => startNewRun('adventure', lvlId)}
           onSelectEndless={() => startNewRun('endless')}
           onSelectBossRush={() => startNewRun('boss_rush', BOSS_RUSH_LEVEL_ID)}
+          onSelectEliteBoss={() => startNewRun('adventure', ELITE_BOSS_LEVEL_ID)}
           onBack={() => setGameState('menu')}
           onNativeFallbackAction={handleNativeFallbackAction}
         />
@@ -1804,10 +2345,13 @@ export default function App() {
         <HeroShopModal
           coins={saveData.coins}
           crystals={saveData.crystals}
+          multiplierTokens={saveData.multiplierTokens || 0}
+          loginStreak={syncedDailyState.loginStreak}
           selectedHeroId={saveData.selectedHeroId}
           selectedTrailId={saveData.selectedTrailId}
           selectedArmorId={saveData.selectedArmorId}
           selectedSwordId={saveData.selectedSwordId}
+          selectedAuraId={syncedDailyState.selectedAuraId}
           unlockedHeroes={saveData.unlockedHeroes}
           unlockedTrails={saveData.unlockedTrails}
           unlockedArmors={saveData.unlockedArmors}
@@ -1821,9 +2365,12 @@ export default function App() {
           onEquipSword={handleEquipSword}
           onBuyArmor={handleBuyArmor}
           onBuySword={handleBuySword}
+          onSelectAura={handleSelectVanityAura}
           onUpgradeSkill={handleUpgradeSkill}
           onWatchFreeCoinsAd={() => setRewardModalType('free_coins')}
           onWatchFreeCrystalsAd={() => setRewardModalType('free_crystals')}
+          onWatchMultiplierTokenAd={() => setRewardModalType('multiplier_token_bundle')}
+          onNativeFallbackAction={handleNativeFallbackAction}
           onBack={() => setGameState('menu')}
         />
       )}
@@ -1878,8 +2425,36 @@ export default function App() {
             hudEditorReturnStateRef.current = 'settings';
             setGameState('hud_editor');
           }}
+          onOpenCloudSync={() => {
+            cloudReturnStateRef.current = 'settings';
+            setGameState('cloud_sync');
+          }}
+          cloudUserEmail={cloudUser?.email || null}
+          cloudSyncStatus={cloudSyncStatus}
           onTriggerTestReminder={() => fireStreakReminderAlert(true)}
           onBack={() => setGameState(settingsReturnStateRef.current)}
+        />
+      )}
+
+      {/* Cross-Device Cloud Save Sync Modal */}
+      {gameState === 'cloud_sync' && (
+        <CloudSyncModal
+          user={cloudUser}
+          authReady={authReady}
+          localSave={saveData}
+          cloudSnapshot={cloudSnapshot}
+          autoSyncEnabled={cloudMeta.autoSyncEnabled}
+          syncStatus={cloudSyncStatus}
+          statusMessage={cloudStatusMessage}
+          lastSyncedAtMs={cloudMeta.lastSyncedAtMs}
+          onSignIn={handleCloudSignIn}
+          onSignOut={handleCloudSignOut}
+          onToggleAutoSync={handleToggleAutoSync}
+          onRefreshCloud={handleRefreshCloud}
+          onSmartMergeSync={handleSmartMergeSync}
+          onUploadLocalToCloud={handleUploadLocalToCloud}
+          onRestoreCloudToLocal={handleRestoreCloudToLocal}
+          onBack={() => setGameState(cloudReturnStateRef.current)}
         />
       )}
 
@@ -1914,6 +2489,7 @@ export default function App() {
             hudEditorReturnStateRef.current = 'paused';
             setGameState('hud_editor');
           }}
+          onNativeFallbackAction={handleNativeFallbackAction}
         />
       )}
 
@@ -1923,6 +2499,7 @@ export default function App() {
           entries={leaderboardEntries}
           saveData={saveData}
           playerName={playerCallsign}
+          latestDailyPayout={latestDailyPayout}
           onUpdatePlayerName={(name) => {
             const clean = savePlayerCallsign(name);
             setPlayerCallsign(clean);
@@ -1946,10 +2523,12 @@ export default function App() {
           isNewBestDistance={runRecordNotice.isNewBestDistance}
           onReviveWithBonus={() => setRewardModalType('revive')}
           onDoubleCoins={() => setRewardModalType('double_coins')}
+          onTripleMegaBonus={() => setRewardModalType('triple_mega_bonus')}
           onRetry={() => startNewRun(gameMode, currentLevelId)}
           onHome={handleReturnHome}
           onShop={() => setGameState('shop')}
           onLeaderboard={() => setGameState('leaderboard')}
+          onWatchFreeCrystals={handleWatchFreeCrystalsModal}
           onNativeFallbackAction={handleNativeFallbackAction}
         />
       )}
@@ -1965,6 +2544,7 @@ export default function App() {
           isNewHighScore={runRecordNotice.isNewHighScore}
           isNewBestDistance={runRecordNotice.isNewBestDistance}
           onDoubleCoins={() => setRewardModalType('double_coins')}
+          onTripleMegaBonus={() => setRewardModalType('triple_mega_bonus')}
           onNextLevel={handleNextLevel}
           onReplay={() => startNewRun(gameMode, currentLevelId)}
           onLevelSelect={() => setGameState('level_select')}
@@ -1974,6 +2554,7 @@ export default function App() {
             (currentLevelId < TOTAL_CAMPAIGN_LEVELS && gameMode === 'adventure') ||
             gameMode === 'tutorial'
           }
+          onWatchFreeCrystals={handleWatchFreeCrystalsModal}
           onNativeFallbackAction={handleNativeFallbackAction}
         />
       )}
@@ -1984,7 +2565,19 @@ export default function App() {
           rewardType={rewardModalType}
           coinsToDouble={playerStats.coins}
           onComplete={handleRewardModalComplete}
-          onCancel={() => setRewardModalType(null)}
+          onCancel={handleRewardModalCancel}
+        />
+      )}
+
+      {/* Non-Blocking Interstitial Transition Ad Modal */}
+      {interstitialReason && !rewardModalType && gameState !== 'running' && gameState !== 'countdown' && (
+        <InterstitialAdModal
+          reason={interstitialReason}
+          onClose={() => setInterstitialReason(null)}
+          onActionClick={() => {
+            setInterstitialReason(null);
+            setGameState(interstitialReason === 'menu_transition' ? 'lucky_spin' : 'shop');
+          }}
         />
       )}
 
@@ -2015,7 +2608,7 @@ export default function App() {
       )}
       {/* Persistent AdMob Banner Bar on Menus & Modals */}
       {gameState !== 'running' && gameState !== 'countdown' && gameState !== 'hud_editor' && (
-        <AdMobBannerBar onRewardBonus={handleBannerAdReward} />
+        <AdMobBannerBar onOpenRewarded={handleBannerOpenRewarded} />
       )}
     </div>
   );

@@ -1,0 +1,185 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBoundedString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidStringList(val, maxItems) {
+      return val is list && val.size() <= maxItems && (val.size() == 0 || (val[0] is string && val[0].size() <= 64));
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isBoundedString(data.displayName, 80)
+        && isBoundedString(data.email, 160)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCloudSave(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'version', 'deviceName', 'coins', 'crystals',
+          'selectedHeroId', 'unlockedHeroes', 'selectedTrailId', 'unlockedTrails',
+          'selectedArmorId', 'selectedSwordId', 'unlockedArmors', 'unlockedSwords',
+          'upgrades', 'highestUnlockedLevel', 'levelProgress', 'dailyChallenges',
+          'endlessHighScore', 'endlessBestDistance', 'bossRushHighScore', 'bossRushBestCount',
+          'totalRuns', 'totalCrystalsCollected', 'adsWatched',
+          'lastFreeSpinDateKey', 'bonusSpinsAvailable', 'recentPerformance', 'jitterHistory',
+          'tutorialCompleted', 'lastPassiveClaimAt', 'boosterInventory', 'academyStats',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'version', 'deviceName', 'coins', 'crystals',
+          'selectedHeroId', 'unlockedHeroes', 'selectedTrailId', 'unlockedTrails',
+          'selectedArmorId', 'selectedSwordId', 'unlockedArmors', 'unlockedSwords',
+          'upgrades', 'highestUnlockedLevel', 'levelProgress', 'dailyChallenges',
+          'endlessHighScore', 'endlessBestDistance', 'bossRushHighScore', 'bossRushBestCount',
+          'totalRuns', 'totalCrystalsCollected', 'adsWatched',
+          'lastFreeSpinDateKey', 'bonusSpinsAvailable', 'multiplierTokens',
+          'recentPerformance', 'jitterHistory',
+          'tutorialCompleted', 'lastPassiveClaimAt', 'boosterInventory', 'academyStats',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.version is int && data.version >= 1 && data.version <= 10
+        && isBoundedString(data.deviceName, 80)
+        && data.coins is int && data.coins >= 0 && data.coins <= 100000000
+        && data.crystals is int && data.crystals >= 0 && data.crystals <= 100000000
+        && isValidId(data.selectedHeroId) && data.selectedHeroId.size() <= 64
+        && isValidStringList(data.unlockedHeroes, 64)
+        && isValidId(data.selectedTrailId) && data.selectedTrailId.size() <= 64
+        && isValidStringList(data.unlockedTrails, 64)
+        && isValidId(data.selectedArmorId) && data.selectedArmorId.size() <= 64
+        && isValidId(data.selectedSwordId) && data.selectedSwordId.size() <= 64
+        && isValidStringList(data.unlockedArmors, 64)
+        && isValidStringList(data.unlockedSwords, 64)
+        && data.upgrades is map && data.upgrades.keys().size() <= 20
+        && data.highestUnlockedLevel is int && data.highestUnlockedLevel >= 1 && data.highestUnlockedLevel <= 2000
+        && data.levelProgress is list && data.levelProgress.size() <= 1100
+        && (data.levelProgress.size() == 0 || data.levelProgress[0] is map)
+        && data.dailyChallenges is map && data.dailyChallenges.keys().size() <= 40
+        && data.endlessHighScore is int && data.endlessHighScore >= 0 && data.endlessHighScore <= 100000000
+        && data.endlessBestDistance is int && data.endlessBestDistance >= 0 && data.endlessBestDistance <= 100000000
+        && data.bossRushHighScore is int && data.bossRushHighScore >= 0 && data.bossRushHighScore <= 100000000
+        && data.bossRushBestCount is int && data.bossRushBestCount >= 0 && data.bossRushBestCount <= 10000
+        && data.totalRuns is int && data.totalRuns >= 0 && data.totalRuns <= 10000000
+        && data.totalCrystalsCollected is int && data.totalCrystalsCollected >= 0 && data.totalCrystalsCollected <= 10000000
+        && data.adsWatched is int && data.adsWatched >= 0 && data.adsWatched <= 10000000
+        && isBoundedString(data.lastFreeSpinDateKey, 24)
+        && data.bonusSpinsAvailable is int && data.bonusSpinsAvailable >= 0 && data.bonusSpinsAvailable <= 9999
+        && (!('multiplierTokens' in data) || (data.multiplierTokens is int && data.multiplierTokens >= 0 && data.multiplierTokens <= 999))
+        && data.recentPerformance is list && data.recentPerformance.size() <= 10
+        && (data.recentPerformance.size() == 0 || data.recentPerformance[0] is map)
+        && data.jitterHistory is list && data.jitterHistory.size() <= 20
+        && (data.jitterHistory.size() == 0 || data.jitterHistory[0] is map)
+        && data.tutorialCompleted is bool
+        && (data.lastPassiveClaimAt is int || data.lastPassiveClaimAt is float) && data.lastPassiveClaimAt >= 0
+        && data.boosterInventory is map && data.boosterInventory.keys().size() <= 10
+        && data.academyStats is map && data.academyStats.keys().size() <= 15
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isEmailVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isEmailVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt']);
+      allow delete: if false;
+
+      match /cloudSaves/{saveId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(saveId) && isOwner(userId);
+        allow list: if isSignedIn() && isValidId(userId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isSignedIn()
+          && isEmailVerified()
+          && isValidId(userId)
+          && isValidId(saveId)
+          && isOwner(userId)
+          && isValidCloudSave(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+        allow update: if isSignedIn()
+          && isEmailVerified()
+          && isValidId(userId)
+          && isValidId(saveId)
+          && isOwner(userId)
+          && isValidCloudSave(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'version', 'deviceName', 'coins', 'crystals',
+            'selectedHeroId', 'unlockedHeroes', 'selectedTrailId', 'unlockedTrails',
+            'selectedArmorId', 'selectedSwordId', 'unlockedArmors', 'unlockedSwords',
+            'upgrades', 'highestUnlockedLevel', 'levelProgress', 'dailyChallenges',
+            'endlessHighScore', 'endlessBestDistance', 'bossRushHighScore', 'bossRushBestCount',
+            'totalRuns', 'totalCrystalsCollected', 'adsWatched',
+            'lastFreeSpinDateKey', 'bonusSpinsAvailable', 'multiplierTokens',
+            'recentPerformance', 'jitterHistory',
+            'tutorialCompleted', 'lastPassiveClaimAt', 'boosterInventory', 'academyStats',
+            'updatedAt'
+          ]);
+        allow delete: if isSignedIn()
+          && isEmailVerified()
+          && isValidId(userId)
+          && isValidId(saveId)
+          && isOwner(userId)
+          && get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+      }
+    }
+  }
+}
