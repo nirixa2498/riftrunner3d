@@ -9,6 +9,17 @@ import { HeroCharacter } from '../game/hero';
 import { WorldManager, isSoftwareGl } from '../game/world';
 import { PhysicsEngine, InputState } from '../game/physics';
 import { BOSS_RUSH_LEVEL_ID } from '../game/levels';
+import { soundManager } from '../game/audio';
+import {
+  GhostRecorder,
+  GhostRunRecord,
+  GhostSample,
+  decodeGhostSamples,
+  fetchTopGhostForRun,
+  sampleGhostAtTime,
+  saveLocalGhostRun,
+  uploadGhostRunToCloud,
+} from '../game/ghost';
 import {
   GameState,
   LevelConfig,
@@ -20,7 +31,10 @@ import {
   TrailCosmetic,
   BossState,
   LiveJitterSnapshot,
+  HeroMasteryModifiers,
 } from '../types/game';
+import { CompanionDroneConfig } from '../game/drones';
+import { CustomNeonColors, applyNeonOverrideToTrail } from '../game/neonStudio';
 
 interface GameCanvasProps {
   gameState: GameState;
@@ -47,6 +61,9 @@ interface GameCanvasProps {
   onJitterUpdate?: (snapshot: LiveJitterSnapshot) => void;
   cycleAtmosphereToken?: number;
   bestSplits?: number[];
+  heroMasteryMods?: HeroMasteryModifiers;
+  selectedDrone?: CompanionDroneConfig;
+  customNeonColors?: CustomNeonColors;
 }
 
 interface JitterAccumulator {
@@ -117,6 +134,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
   onJitterUpdate,
   cycleAtmosphereToken = 0,
   bestSplits,
+  heroMasteryMods,
+  selectedDrone,
+  customNeonColors,
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
 
@@ -162,6 +182,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
   const jumpBoostRef = useRef(selectedHero.jumpBoost);
   jumpBoostRef.current = selectedHero.jumpBoost;
 
+  const masteryModsRef = useRef<HeroMasteryModifiers | undefined>(heroMasteryMods);
+  masteryModsRef.current = heroMasteryMods;
+
   const onGoalReachedRef = useRef(onGoalReached);
   onGoalReachedRef.current = onGoalReached;
 
@@ -194,6 +217,19 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
   const currentRunSplitsRef = useRef<number[]>([]);
   const nextCheckpointIdxRef = useRef<number>(0);
 
+  // Live Multiplayer Ghost Racing refs
+  const ghostRecorderRef = useRef<GhostRecorder>(new GhostRecorder());
+  const activeGhostRef = useRef<GhostRunRecord | null>(null);
+  const activeGhostSamplesRef = useRef<GhostSample[]>([]);
+  const ghostSampleScratchRef = useRef<{ x: number; y: number; z: number; flag: 0 | 1 | 2 | 3 | 4 | 5 | 6 }>({
+    x: 0,
+    y: 0.2,
+    z: 0,
+    flag: 0,
+  });
+  const selectedHeroRef = useRef(selectedHero);
+  selectedHeroRef.current = selectedHero;
+
   // Initialize Three.js scene once
   useEffect(() => {
     if (!mountRef.current) return;
@@ -215,14 +251,25 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
     }
     hero.applySwordCosmetic(selectedSword);
     hero.applyVanityAura(selectedAuraColor);
+    if (selectedDrone) {
+      hero.applyDroneCosmetic(selectedDrone);
+    }
+    if (customNeonColors?.enabled) {
+      hero.applyCustomNeonColors(customNeonColors.heroAccentHex, customNeonColors.heroGlowHex);
+    }
     hero.group.position.set(0, 0.2, 0);
     world.scene.add(hero.group);
     heroRef.current = hero;
 
-    world.setTrailCosmetic(selectedTrail);
+    world.setTrailCosmetic(
+      customNeonColors ? applyNeonOverrideToTrail(selectedTrail, customNeonColors) : selectedTrail
+    );
 
     const physics = new PhysicsEngine();
     physics.screenShakeUtil.setIntensityMode(settingsRef.current.screenShakeIntensity || 'medium');
+    if (selectedDrone) {
+      physics.setDronePerks(selectedDrone.coinPullBonus, selectedDrone.scoreBonusMult);
+    }
     physics.reset(hero.group.position);
     physicsRef.current = physics;
 
@@ -282,6 +329,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
     let lastDashFlashAt = 0;
     let lastWorldAlertId = 0;
     let lastLowEnergy = false;
+    let lastGrinding = false;
+    let lastWallRunning = false;
+    let lastGliding = false;
+    let lastGateChain = 0;
     let isDisposed = false;
 
     // Rolling frame-time window for >33ms adaptive particle/shadow auto-adjustment
@@ -413,10 +464,45 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
           swordMultRef.current,
           isTutorialRef.current,
           jumpBoostRef.current,
-          isBossRushRef.current
+          isBossRushRef.current,
+          masteryModsRef.current
         );
 
         world.update(dt, heroPos.z);
+
+        // Speed-reactive dynamic synth music tempo & layers
+        soundManager.setRunSpeedRatio(THREE.MathUtils.clamp(stats.speed / 16, 0.88, 1.62));
+
+        // Record player ghost frame & replay holographic rival ghost live
+        const elapsedMs = runElapsedSecRef.current * 1000;
+        const ghostFlag: 0 | 1 | 2 | 3 | 4 | 5 | 6 = stats.isWallRunning
+          ? 6
+          : stats.isGliding
+          ? 5
+          : stats.isGrinding
+          ? 4
+          : stats.isDashing
+          ? 3
+          : stats.isSliding
+          ? 2
+          : !stats.grounded
+          ? 1
+          : 0;
+        ghostRecorderRef.current.record(elapsedMs, heroPos.x, heroPos.y, heroPos.z, ghostFlag);
+
+        const gRec = activeGhostRef.current;
+        const gSamples = activeGhostSamplesRef.current;
+        if (gRec && gSamples.length > 0 && levelConfigRef.current.id !== 0) {
+          const sampleOut = ghostSampleScratchRef.current;
+          const ok = sampleGhostAtTime(gSamples, elapsedMs, sampleOut);
+          world.updateGhostRunner(sampleOut.x, sampleOut.y, sampleOut.z, gRec.heroColorHex, ok);
+          stats.ghostActive = ok;
+          stats.ghostName = gRec.displayName;
+          stats.ghostDeltaMeters = Math.round(heroPos.z - sampleOut.z);
+        } else {
+          world.hideGhostRunner();
+          stats.ghostActive = false;
+        }
 
         const atmoInfo = world.getAtmosphereInfo();
         stats.atmosphereLabel = atmoInfo.label;
@@ -428,8 +514,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
         const currentWorldAlertId = stats.worldAlert?.id || 0;
 
         const isLowEnergyNow = stats.currentEnergy / Math.max(1, stats.maxEnergy) < 0.25;
+        const isGrindingNow = Boolean(stats.isGrinding);
+        const isWallRunningNow = Boolean(stats.isWallRunning);
+        const isGlidingNow = Boolean(stats.isGliding);
+        const currentGateChain = stats.speedGateChain || 0;
 
-        // Push immediate HUD update on important collectible/stat/milestone/boss/low-energy threshold change, or ~12Hz for smooth telemetry without React churn
+        // Push immediate HUD update on important collectible/stat/milestone/boss/low-energy/rail/glide threshold change, or ~12Hz for smooth telemetry without React churn
         const importantChanged =
           stats.coins !== lastCoins ||
           stats.crystals !== lastCrystals ||
@@ -439,6 +529,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
           stats.scoreMultiplierValue !== lastMultVal ||
           stats.hasShield !== lastShield ||
           isLowEnergyNow !== lastLowEnergy ||
+          isGrindingNow !== lastGrinding ||
+          isWallRunningNow !== lastWallRunning ||
+          isGlidingNow !== lastGliding ||
+          currentGateChain !== lastGateChain ||
           atmoInfo.label !== lastAtmosphere ||
           (stats.tutorialStep || -1) !== lastTutorialStep ||
           currentBossesDefeated !== lastBossesDefeated ||
@@ -457,6 +551,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
           lastMultVal = stats.scoreMultiplierValue;
           lastShield = stats.hasShield;
           lastLowEnergy = isLowEnergyNow;
+          lastGrinding = isGrindingNow;
+          lastWallRunning = isWallRunningNow;
+          lastGliding = isGlidingNow;
+          lastGateChain = currentGateChain;
           lastAtmosphere = atmoInfo.label;
           lastTutorialStep = stats.tutorialStep || -1;
           lastBossesDefeated = currentBossesDefeated;
@@ -472,8 +570,42 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
           }
         }
 
+        const finalizeGhostRun = () => {
+          const cfg = levelConfigRef.current;
+          if (cfg.id === 0 || stats.distance < 60) return;
+          const compact = ghostRecorderRef.current.buildCompact();
+          if (!compact) return;
+          const runMode = cfg.id === BOSS_RUSH_LEVEL_ID ? 'boss_rush' : cfg.trackLength >= 50000 ? 'endless' : 'adventure';
+          const record: GhostRunRecord = {
+            id: `local_${runMode}_${cfg.id}`,
+            ownerId: 'local_player',
+            displayName: selectedHeroRef.current.name.split('·')[0].trim().slice(0, 20) || 'YOU',
+            mode: runMode,
+            levelId: runMode === 'endless' ? 0 : runMode === 'boss_rush' ? 999 : cfg.id,
+            heroId: selectedHeroRef.current.id,
+            heroColorHex: (() => {
+              const raw = selectedHeroRef.current.accentColor;
+              if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+              if (typeof raw === 'string') {
+                const parsed = parseInt(raw.replace('#', ''), 16);
+                if (Number.isFinite(parsed)) return parsed;
+              }
+              return 0x22d3ee;
+            })(),
+            score: Math.round(stats.score),
+            distance: Math.round(stats.distance),
+            durationMs: Math.max(500, Math.round(runElapsedSecRef.current * 1000)),
+            samplesCompact: compact,
+            createdAtMs: Date.now(),
+          };
+          saveLocalGhostRun(record);
+          void uploadGhostRunToCloud(record);
+        };
+
         if (died) {
           runEndedRef.current = true;
+          finalizeGhostRun();
+          soundManager.setRunSpeedRatio(1.0);
           jitterAccRef.current.lastRunFrameNow = 0;
           if (onJitterUpdateRef.current) {
             onJitterUpdateRef.current(toJitterSnapshot(jitterAccRef.current));
@@ -482,6 +614,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
           onGameOverRef.current({ ...stats });
         } else if (bossDefeated) {
           runEndedRef.current = true;
+          finalizeGhostRun();
+          soundManager.setRunSpeedRatio(1.0);
           jitterAccRef.current.lastRunFrameNow = 0;
           if (onJitterUpdateRef.current) {
             onJitterUpdateRef.current(toJitterSnapshot(jitterAccRef.current));
@@ -490,6 +624,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
           onBossDefeatedRef.current({ ...stats });
         } else if (reachedGoal) {
           runEndedRef.current = true;
+          finalizeGhostRun();
+          soundManager.setRunSpeedRatio(1.0);
           if (isAdventureTrack) {
             const finishSec = Number(runElapsedSecRef.current.toFixed(2));
             const finalSplits = [
@@ -565,7 +701,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
         const safeFov = Number.isFinite(settingsRef.current.cameraFOV)
           ? THREE.MathUtils.clamp(settingsRef.current.cameraFOV, 50, 90)
           : 65;
-        const targetFOV = stats.isDashing || stats.feverTimer > 0 ? 82 : safeFov;
+        const targetFOV =
+          stats.isDashing || stats.feverTimer > 0
+            ? 82
+            : stats.isGrinding || stats.isGliding
+            ? Math.max(safeFov, 74)
+            : safeFov;
         const nextFov = THREE.MathUtils.damp(world.camera.fov, targetFOV, 12, dt);
         if (Math.abs(nextFov - world.camera.fov) > 0.015) {
           world.camera.fov = nextFov;
@@ -640,10 +781,54 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
     runElapsedSecRef.current = 0;
     currentRunSplitsRef.current = [];
     nextCheckpointIdxRef.current = 0;
+    ghostRecorderRef.current.reset();
+    activeGhostRef.current = null;
+    activeGhostSamplesRef.current = [];
+    soundManager.setRunSpeedRatio(1.0);
     liveStatsRef.current = { ...initialStats };
     jitterAccRef.current = createEmptyJitterAcc();
     if (onJitterUpdateRef.current) {
       onJitterUpdateRef.current(toJitterSnapshot(jitterAccRef.current));
+    }
+
+    if (levelConfig.id !== 0) {
+      const runMode =
+        levelConfig.id === BOSS_RUSH_LEVEL_ID
+          ? 'boss_rush'
+          : levelConfig.trackLength >= 50000
+          ? 'endless'
+          : 'adventure';
+      let cancelled = false;
+      fetchTopGhostForRun(runMode, levelConfig.id)
+        .then((ghost) => {
+          if (cancelled || !ghost) return;
+          activeGhostRef.current = ghost;
+          activeGhostSamplesRef.current = decodeGhostSamples(ghost.samplesCompact);
+        })
+        .catch(() => {
+          // Graceful fallback with no ghost
+        });
+      // Update world/camera immediately below; cleanup returned at end
+      if (worldRef.current && physicsRef.current && heroRef.current) {
+        physicsRef.current.reset(heroRef.current.group.position);
+        worldRef.current.setDifficultyMode(settingsRef.current.difficulty || 'medium');
+        worldRef.current.generateLevel(levelConfig, adaptiveDensityRef.current);
+        heroRef.current.group.position.set(0, 0.2, 0);
+        heroRef.current.group.rotation.set(0, 0, 0);
+        heroRef.current.animState = 'idle';
+
+        worldRef.current.camera.position.set(0, 3.8, -6.8);
+        worldRef.current.camera.lookAt(0, 1.5, 5.0);
+
+        if (onBossUpdateRef.current) {
+          onBossUpdateRef.current(
+            worldRef.current.boss ? { ...worldRef.current.boss.state } : null
+          );
+        }
+      }
+      return () => {
+        cancelled = true;
+      };
     }
 
     if (worldRef.current && physicsRef.current && heroRef.current) {
@@ -675,21 +860,39 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
     }
   }, [reviveToken]);
 
-  // Update hero character, armor, sword, trail & streak vanity aura in real-time
+  // Update hero character, armor, sword, trail, drone, custom neon colors & aura in real-time
   useEffect(() => {
     if (heroRef.current) {
       heroRef.current.applyHeroCharacter(selectedHero);
       if (selectedArmor.id !== 'armor_azure') {
         heroRef.current.applyArmorCosmetic(selectedArmor);
       }
+      if (customNeonColors?.enabled) {
+        heroRef.current.applyCustomNeonColors(
+          customNeonColors.heroAccentHex,
+          customNeonColors.heroGlowHex
+        );
+      }
     }
-  }, [selectedHero, selectedArmor]);
+  }, [selectedHero, selectedArmor, customNeonColors]);
 
   useEffect(() => {
     if (worldRef.current) {
-      worldRef.current.setTrailCosmetic(selectedTrail);
+      const effectiveTrail = customNeonColors
+        ? applyNeonOverrideToTrail(selectedTrail, customNeonColors)
+        : selectedTrail;
+      worldRef.current.setTrailCosmetic(effectiveTrail);
     }
-  }, [selectedTrail]);
+  }, [selectedTrail, customNeonColors]);
+
+  useEffect(() => {
+    if (heroRef.current && selectedDrone) {
+      heroRef.current.applyDroneCosmetic(selectedDrone);
+    }
+    if (physicsRef.current && selectedDrone) {
+      physicsRef.current.setDronePerks(selectedDrone.coinPullBonus, selectedDrone.scoreBonusMult);
+    }
+  }, [selectedDrone]);
 
   useEffect(() => {
     if (heroRef.current) {

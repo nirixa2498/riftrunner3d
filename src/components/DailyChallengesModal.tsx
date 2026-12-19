@@ -43,6 +43,7 @@ import {
   createDailyQuestMilestones,
   formatCheckpointWindowRange,
   getCheckpointRemainingMinutes,
+  getDailyQuestStreakBonus,
   getDailySupplyDropStatus,
   getLocalDateKey,
   getRewardForLoginStreak,
@@ -204,6 +205,8 @@ const MissionCard: React.FC<{
   coins?: number;
   crystals?: number;
   onCurrencyReroll?: (id: string, currency: 'coins' | 'crystals') => void;
+  streakMultiplier?: number;
+  streakBonusPct?: number;
 }> = ({
   challenge: ch,
   accent,
@@ -215,9 +218,13 @@ const MissionCard: React.FC<{
   coins = 0,
   crystals = 0,
   onCurrencyReroll,
+  streakMultiplier = 1,
+  streakBonusPct = 0,
 }) => {
   const pct = Math.min(100, Math.floor((ch.progress / ch.target) * 100));
   const isReady = ch.progress >= ch.target && !ch.claimed;
+  const displayCoins = Math.round(ch.rewardCoins * streakMultiplier);
+  const displayCrystals = Math.round(ch.rewardCrystals * streakMultiplier);
 
   const progressGradient =
     ch.claimed || isReady
@@ -297,12 +304,17 @@ const MissionCard: React.FC<{
         <div className="flex flex-wrap items-center justify-end gap-2 text-xs font-cyber font-bold tabular-nums">
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-950/60 border border-amber-500/40 text-amber-300">
             <Coins className="w-3.5 h-3.5 text-amber-300 drop-shadow-[0_0_5px_rgba(251,191,36,0.75)]" />
-            +{ch.rewardCoins}
+            +{displayCoins}
           </span>
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-cyan-950/70 border border-cyan-400/50 text-cyan-200 shadow-[0_0_10px_rgba(34,211,238,0.22)]">
             <Gem className="w-3.5 h-3.5 text-cyan-300 drop-shadow-[0_0_6px_rgba(34,211,238,0.95)]" />
-            +{ch.rewardCrystals}
+            +{displayCrystals}
           </span>
+          {streakBonusPct > 0 && !ch.claimed && (
+            <span className="px-1.5 py-0.5 rounded bg-amber-950/80 border border-amber-400/60 text-[10px] text-amber-300 whitespace-nowrap">
+              +{streakBonusPct}%
+            </span>
+          )}
           {boosterMeta && (
             <span className="px-1.5 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/45 text-[10px] text-emerald-300 whitespace-nowrap">
               +1 {boosterMeta.label}
@@ -548,6 +560,7 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
   const weeklyBounties = dailyState.weeklyBounties || [];
   const weeklyStreakInfo = getWeeklyStreakMultiplier(dailyState.weeklyCompletionStreak || 0);
   const dailyQuestStreakDays = dailyState.dailyQuestStreak || 0;
+  const dailyQuestStreakBonus = getDailyQuestStreakBonus(dailyQuestStreakDays);
   const claimedDailyQuestStreakTiers = dailyState.claimedDailyQuestStreakTiers || [];
 
   const normalizedSearch = questSearchQuery.trim().toLowerCase();
@@ -924,11 +937,15 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                 </span>
               </div>
 
-              <div className="w-full h-2.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+              <div className="w-full h-2.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800 relative">
                 <div
                   style={{ width: `${Math.min(100, (completedDailyQuestsCount / 4) * 100)}%` }}
-                  className="h-full rounded-full transition-all duration-300 bg-gradient-to-r from-cyan-400 via-amber-400 to-orange-400"
-                />
+                  className="relative h-full rounded-full transition-all duration-300 bg-gradient-to-r from-cyan-400 via-amber-400 to-orange-400 shadow-[0_0_12px_rgba(251,191,36,0.45)] overflow-hidden"
+                >
+                  {completedDailyQuestsCount > 0 && (
+                    <span className="animate-quest-shimmer absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-white/45 to-transparent" />
+                  )}
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1037,12 +1054,21 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                     Consecutive Daily Quest Streak Chests
                   </h3>
                   <p className="text-xs font-cyber text-slate-300 mt-0.5">
-                    Finish all 4 daily quests on consecutive days to unlock the 3-Day Mastery Tier &amp; 7-Day Grand Bonus Chest.
+                    {dailyQuestStreakBonus.bonusPct > 0
+                      ? `Active: ${dailyQuestStreakBonus.label} applied to all quest & mini-mission claims.`
+                      : 'Finish all 4 daily quests on consecutive days to unlock 3-Day & 7-Day Chests plus up to +50% bounty bonuses.'}
                   </p>
                 </div>
-                <span className="px-3 py-1.5 rounded-xl bg-slate-950/90 border border-cyan-400/50 text-xs font-game font-black text-amber-300 tabular-nums">
-                  {dailyQuestStreakDays} Consecutive {dailyQuestStreakDays === 1 ? 'Day' : 'Days'}
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {dailyQuestStreakBonus.bonusPct > 0 && (
+                    <span className="px-2.5 py-1.5 rounded-xl bg-amber-950/90 border border-amber-400/75 text-xs font-game font-black text-amber-300 tabular-nums shadow-[0_0_14px_rgba(251,191,36,0.3)]">
+                      {dailyQuestStreakBonus.multiplier.toFixed(2).replace(/\.00$/, '.0')}X BOUNTY
+                    </span>
+                  )}
+                  <span className="px-3 py-1.5 rounded-xl bg-slate-950/90 border border-cyan-400/60 text-xs font-game font-black text-cyan-200 tabular-nums shadow-[0_0_12px_rgba(34,211,238,0.25)]">
+                    {dailyQuestStreakDays} Consecutive {dailyQuestStreakDays === 1 ? 'Day' : 'Days'}
+                  </span>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1506,6 +1532,8 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                       coins={coins}
                       crystals={crystals}
                       onCurrencyReroll={onRerollDailyQuestWithCurrency}
+                      streakMultiplier={dailyQuestStreakBonus.multiplier}
+                      streakBonusPct={dailyQuestStreakBonus.bonusPct}
                     />
                   ))}
                 </div>
@@ -1550,6 +1578,8 @@ export const DailyChallengesModal: React.FC<DailyChallengesModalProps> = ({
                         triggerClaimBurst(id);
                         onClaimChallengeReward(id);
                       }}
+                      streakMultiplier={dailyQuestStreakBonus.multiplier}
+                      streakBonusPct={dailyQuestStreakBonus.bonusPct}
                     />
                   ))}
                 </div>

@@ -202,6 +202,134 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "GhostRun": {
+      "title": "GhostRun",
+      "description": "Compact public multiplayer ghost replay for asynchronous racing (no PII).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 28,
+          "description": "Public runner callsign."
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 24,
+          "description": "Run mode (adventure, endless, boss_rush, time_trial)."
+        },
+        "levelId": {
+          "type": "integer",
+          "description": "Stage identifier (0 for endless, 999 for boss rush)."
+        },
+        "heroId": {
+          "type": "string",
+          "maxLength": 48,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "heroColorHex": {
+          "type": "integer"
+        },
+        "score": {
+          "type": "integer"
+        },
+        "distance": {
+          "type": "integer"
+        },
+        "durationMs": {
+          "type": "integer"
+        },
+        "samplesCompact": {
+          "type": "string",
+          "maxLength": 6000,
+          "description": "Compact serialized ghost trajectory frames."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "mode",
+        "levelId",
+        "heroId",
+        "heroColorHex",
+        "score",
+        "distance",
+        "durationMs",
+        "samplesCompact",
+        "updatedAt"
+      ]
+    },
+    "RaidContribution": {
+      "title": "RaidContribution",
+      "description": "Public daily guild raid damage contribution entry for rotating Daily Raid Boss leaderboards (no PII).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "dateKey": {
+          "type": "string",
+          "maxLength": 12,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "UTC raid rotation date key (YYYY-MM-DD)."
+        },
+        "guildId": {
+          "type": "string",
+          "maxLength": 24,
+          "enum": ["solaris", "nebula", "tempest", "apex"],
+          "description": "Sky Guild identifier."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 28,
+          "description": "Public runner callsign."
+        },
+        "heroId": {
+          "type": "string",
+          "maxLength": 48,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "damage": {
+          "type": "integer",
+          "description": "Cumulative raid boss damage dealt on dateKey."
+        },
+        "runs": {
+          "type": "integer",
+          "description": "Total raid attempts on dateKey."
+        },
+        "defeats": {
+          "type": "integer",
+          "description": "Total boss defeats on dateKey."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "dateKey",
+        "guildId",
+        "displayName",
+        "heroId",
+        "damage",
+        "runs",
+        "defeats",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -212,6 +340,14 @@
     "/users/{userId}/cloudSaves/{saveId}": {
       "schema": { "$ref": "#/entities/CloudGameSave" },
       "description": "Owner-only cross-device Rift Runner 3D progression backup."
+    },
+    "/ghostRuns/{ghostId}": {
+      "schema": { "$ref": "#/entities/GhostRun" },
+      "description": "Signed-in readable, owner-writable compact public ghost replays for multiplayer racing."
+    },
+    "/raidContributions/{contribId}": {
+      "schema": { "$ref": "#/entities/RaidContribution" },
+      "description": "Signed-in readable, owner-writable daily guild raid contribution entries for rotating Raid Boss leaderboards."
     }
   }
 }

@@ -8,7 +8,7 @@ const rootDir = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig(() => {
   return {
-    base: './',
+    base: process.env.VITE_BASE_PATH || './',
     build: {
       chunkSizeWarningLimit: 3500,
     },

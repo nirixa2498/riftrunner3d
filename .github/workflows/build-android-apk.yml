@@ -20,11 +20,18 @@ jobs:
           node-version: "22"
 
       - name: Install web dependencies & sync Android assets
+        env:
+          VITE_BASE_PATH: "./"
         run: |
-          npm ci || npm install
+          if [ -f package-lock.json ]; then
+            npm ci --legacy-peer-deps
+          else
+            npm install --legacy-peer-deps
+          fi
           npm run lint
           npm run build:android
           test -f android/app/src/main/assets/www/index.html
+          test -d android/app/src/main/assets/www/assets
 
       - name: Setup Java 21 (Temurin)
         uses: actions/setup-java@v4
@@ -40,6 +47,8 @@ jobs:
           echo "sdk.dir=$SDK_DIR" > android/local.properties
           mkdir -p "$SDK_DIR/licenses"
           printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee" > "$SDK_DIR/licenses/android-sdk-license"
+          printf "\n84831b9409646a918e30573bab4c9c91346d8abd" > "$SDK_DIR/licenses/android-sdk-preview-license"
+          printf "\n859f317696f67ef3d7f30a50a5560e7834b43903" > "$SDK_DIR/licenses/android-sdk-arm-dbt-license"
           SDKMANAGER=""
           if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
             SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"

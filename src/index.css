@@ -608,6 +608,175 @@
   animation: hudLowBarPulseCyan 0.92s ease-in-out infinite;
 }
 
+/* High-contrast neon HUD panels & smooth transition keyframes */
+.hud-neon-panel-cyan {
+  background-color: rgba(2, 6, 23, 0.92);
+  border-color: rgba(34, 211, 238, 0.72);
+  box-shadow:
+    0 0 18px rgba(34, 211, 238, 0.28),
+    inset 0 1px 0 rgba(165, 243, 252, 0.24),
+    0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+.hud-neon-panel-amber {
+  background-color: rgba(2, 6, 23, 0.92);
+  border-color: rgba(251, 191, 36, 0.75);
+  box-shadow:
+    0 0 18px rgba(251, 191, 36, 0.28),
+    inset 0 1px 0 rgba(254, 240, 138, 0.26),
+    0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+.hud-neon-panel-rose {
+  background-color: rgba(2, 6, 23, 0.94);
+  border-color: rgba(251, 113, 133, 0.82);
+  box-shadow:
+    0 0 22px rgba(244, 63, 94, 0.36),
+    inset 0 1px 0 rgba(254, 205, 211, 0.26),
+    0 8px 24px rgba(0, 0, 0, 0.6);
+}
+
+.hud-neon-panel-emerald {
+  background-color: rgba(2, 44, 34, 0.92);
+  border-color: rgba(52, 211, 153, 0.82);
+  box-shadow:
+    0 0 18px rgba(52, 211, 153, 0.34),
+    inset 0 1px 0 rgba(167, 243, 208, 0.25),
+    0 8px 20px rgba(0, 0, 0, 0.5);
+}
+
+.hud-neon-panel-purple {
+  background-color: rgba(2, 6, 23, 0.92);
+  border-color: rgba(192, 132, 252, 0.72);
+  box-shadow:
+    0 0 18px rgba(192, 132, 252, 0.28),
+    inset 0 1px 0 rgba(233, 213, 255, 0.24),
+    0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+.hud-neon-text-cyan {
+  text-shadow: 0 0 10px rgba(34, 211, 238, 0.68);
+}
+
+.hud-neon-text-amber {
+  text-shadow: 0 0 10px rgba(251, 191, 36, 0.62);
+}
+
+.hud-neon-text-rose {
+  text-shadow: 0 0 10px rgba(251, 113, 133, 0.72);
+}
+
+@keyframes hudNeonSweep {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+@keyframes hudSmoothReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes hudNeonBorderBreathing {
+  0%, 100% {
+    filter: brightness(1);
+  }
+  50% {
+    filter: brightness(1.18);
+  }
+}
+
+.animate-hud-neon-sweep {
+  animation: hudNeonSweep 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.animate-hud-smooth-reveal {
+  animation: hudSmoothReveal 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-hud-neon-breathe {
+  animation: hudNeonBorderBreathing 2.6s ease-in-out infinite;
+}
+
+/* Fluid 8D Particle Aura & Dynamic Neon Pulse Transitions */
+@keyframes neonAuraBreathe {
+  0%, 100% {
+    opacity: 0.62;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes neonOrbitSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes neonOrbitReverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes neonMoteFloat {
+  0%, 100% {
+    opacity: 0.25;
+    transform: translate3d(0, 0, 0) scale(0.85);
+  }
+  50% {
+    opacity: 0.95;
+    transform: translate3d(10px, -18px, 0) scale(1.25);
+  }
+}
+
+@keyframes raidBannerPulse {
+  0%, 100% {
+    box-shadow: 0 0 22px rgba(244, 63, 94, 0.28), inset 0 0 18px rgba(251, 191, 36, 0.08);
+  }
+  50% {
+    box-shadow: 0 0 38px rgba(244, 63, 94, 0.52), 0 0 58px rgba(251, 191, 36, 0.22), inset 0 0 26px rgba(251, 191, 36, 0.14);
+  }
+}
+
+.animate-neon-aura-breathe {
+  animation: neonAuraBreathe 5.2s ease-in-out infinite;
+}
+
+.animate-neon-orbit-slow {
+  animation: neonOrbitSlow 36s linear infinite;
+}
+
+.animate-neon-orbit-reverse {
+  animation: neonOrbitReverse 44s linear infinite;
+}
+
+.animate-neon-mote-float {
+  animation: neonMoteFloat 7.2s ease-in-out infinite;
+}
+
+.animate-raid-banner-pulse {
+  animation: raidBannerPulse 3.1s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-combo-neon,
   .animate-combo-neon-15x,
@@ -644,7 +813,15 @@
   .animate-claim-burst,
   .animate-quest-shimmer,
   .animate-hud-low-hp,
-  .animate-hud-low-dash {
+  .animate-hud-low-dash,
+  .animate-hud-neon-sweep,
+  .animate-hud-smooth-reveal,
+  .animate-hud-neon-breathe,
+  .animate-neon-aura-breathe,
+  .animate-neon-orbit-slow,
+  .animate-neon-orbit-reverse,
+  .animate-neon-mote-float,
+  .animate-raid-banner-pulse {
     animation: none;
   }
 }

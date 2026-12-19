@@ -175,6 +175,7 @@ function buildCloudUpdateFields(saveData: GameSaveData, deviceName: string) {
         drillsCompleted: 0,
       }
     ),
+    heroMasteryXp: stripUndefinedDeep(safe.heroMasteryXp || { hero_kael: 0 }),
   };
 }
 

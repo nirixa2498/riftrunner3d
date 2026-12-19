@@ -51,6 +51,51 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidGhostRun(data) {
+      return data.keys().hasAll([
+          'ownerId', 'displayName', 'mode', 'levelId', 'heroId',
+          'heroColorHex', 'score', 'distance', 'durationMs', 'samplesCompact', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'displayName', 'mode', 'levelId', 'heroId',
+          'heroColorHex', 'score', 'distance', 'durationMs', 'samplesCompact', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isBoundedString(data.displayName, 28)
+        && isBoundedString(data.mode, 24)
+        && (data.mode == 'adventure' || data.mode == 'endless' || data.mode == 'boss_rush' || data.mode == 'time_trial')
+        && data.levelId is int && data.levelId >= 0 && data.levelId <= 2000
+        && isValidId(data.heroId) && data.heroId.size() <= 48
+        && data.heroColorHex is int && data.heroColorHex >= 0 && data.heroColorHex <= 16777215
+        && data.score is int && data.score >= 0 && data.score <= 100000000
+        && data.distance is int && data.distance >= 0 && data.distance <= 10000000
+        && data.durationMs is int && data.durationMs >= 500 && data.durationMs <= 3600000
+        && isBoundedString(data.samplesCompact, 6000)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRaidContribution(data) {
+      return data.keys().hasAll([
+          'ownerId', 'dateKey', 'guildId', 'displayName',
+          'heroId', 'damage', 'runs', 'defeats', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'dateKey', 'guildId', 'displayName',
+          'heroId', 'damage', 'runs', 'defeats', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.dateKey is string && data.dateKey.size() == 10 && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.guildId is string && (data.guildId == 'solaris' || data.guildId == 'nebula' || data.guildId == 'tempest' || data.guildId == 'apex')
+        && isBoundedString(data.displayName, 28)
+        && isValidId(data.heroId) && data.heroId.size() <= 48
+        && data.damage is int && data.damage >= 0 && data.damage <= 10000000
+        && data.runs is int && data.runs >= 0 && data.runs <= 10000
+        && data.defeats is int && data.defeats >= 0 && data.defeats <= 10000
+        && data.updatedAt is timestamp;
+    }
+
     function isValidCloudSave(data, userId) {
       return data.keys().hasAll([
           'ownerId', 'version', 'deviceName', 'coins', 'crystals',
@@ -180,6 +225,52 @@ service cloud.firestore {
           && isOwner(userId)
           && get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
       }
+    }
+
+    match /ghostRuns/{ghostId} {
+      allow get: if isSignedIn() && isValidId(ghostId);
+      allow list: if isSignedIn() && resource.data.mode is string && resource.data.score is int;
+      allow create: if isSignedIn()
+        && isEmailVerified()
+        && isValidId(ghostId)
+        && isValidGhostRun(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isEmailVerified()
+        && isValidId(ghostId)
+        && existing().ownerId == request.auth.uid
+        && isValidGhostRun(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time;
+      allow delete: if isSignedIn()
+        && isEmailVerified()
+        && isValidId(ghostId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    match /raidContributions/{contribId} {
+      allow get: if isSignedIn() && isValidId(contribId);
+      allow list: if isSignedIn() && resource.data.dateKey is string && resource.data.damage is int;
+      allow create: if isSignedIn()
+        && isEmailVerified()
+        && isValidId(contribId)
+        && isValidRaidContribution(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isEmailVerified()
+        && isValidId(contribId)
+        && existing().ownerId == request.auth.uid
+        && isValidRaidContribution(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().dateKey == existing().dateKey
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'guildId', 'displayName', 'heroId', 'damage', 'runs', 'defeats', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn()
+        && isEmailVerified()
+        && isValidId(contribId)
+        && existing().ownerId == request.auth.uid;
     }
   }
 }

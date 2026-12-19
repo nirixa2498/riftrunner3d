@@ -14,7 +14,9 @@ export type RewardedAdPlacement =
   | 'multiplier_token_bundle'
   | 'triple_mega_bonus'
   | 'mystery_crate'
-  | 'refresh_daily_quests';
+  | 'refresh_daily_quests'
+  | 'battle_pass_xp'
+  | 'jackpot_double_up';
 
 export interface NativeAdPayload {
   id: string;

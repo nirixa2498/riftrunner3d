@@ -11,7 +11,6 @@ import {
   Flame,
   Gem,
   Infinity as InfinityIcon,
-  Medal,
   Route,
   Trash2,
   Trophy,
@@ -43,6 +42,70 @@ interface LeaderboardModalProps {
   onUpdatePlayerName: (name: string) => void;
   onClearLeaderboard: () => void;
   onBack: () => void;
+}
+
+interface LeagueTierMeta {
+  leagueName: string;
+  shortTitle: string;
+  cardClass: string;
+  socketClass: string;
+  iconColorClass: string;
+  leagueColorClass: string;
+  glowShadow: string;
+}
+
+function getLeagueTier(rank: number): LeagueTierMeta | null {
+  if (rank === 1) {
+    return {
+      leagueName: 'Celestial Apex',
+      shortTitle: 'APEX #1',
+      cardClass:
+        'border-amber-400/80 bg-gradient-to-r from-amber-950/45 via-slate-900/95 to-slate-900/90',
+      socketClass:
+        'bg-gradient-to-br from-amber-300 via-yellow-400 to-orange-500 border-amber-200 text-slate-950',
+      iconColorClass: 'text-slate-950',
+      leagueColorClass: 'text-amber-300',
+      glowShadow: '0 0 22px rgba(251, 191, 36, 0.58)',
+    };
+  }
+  if (rank === 2) {
+    return {
+      leagueName: 'Astral Vanguard',
+      shortTitle: 'ASTRAL #2',
+      cardClass:
+        'border-cyan-300/65 bg-gradient-to-r from-cyan-950/35 via-slate-900/95 to-slate-900/90',
+      socketClass:
+        'bg-gradient-to-br from-slate-100 via-cyan-200 to-sky-400 border-cyan-100 text-slate-950',
+      iconColorClass: 'text-slate-950',
+      leagueColorClass: 'text-cyan-300',
+      glowShadow: '0 0 18px rgba(56, 189, 248, 0.48)',
+    };
+  }
+  if (rank === 3) {
+    return {
+      leagueName: 'Skybreaker',
+      shortTitle: 'BREAKER #3',
+      cardClass:
+        'border-orange-400/65 bg-gradient-to-r from-orange-950/35 via-slate-900/95 to-slate-900/90',
+      socketClass:
+        'bg-gradient-to-br from-orange-300 via-amber-500 to-rose-500 border-orange-200 text-slate-950',
+      iconColorClass: 'text-slate-950',
+      leagueColorClass: 'text-orange-300',
+      glowShadow: '0 0 18px rgba(251, 146, 60, 0.48)',
+    };
+  }
+  if (rank <= 10) {
+    return {
+      leagueName: 'Guardian League',
+      shortTitle: `TOP ${rank}`,
+      cardClass: 'border-slate-800 bg-slate-900/70',
+      socketClass: 'bg-slate-950 border-slate-700 text-slate-300',
+      iconColorClass: 'text-slate-400',
+      leagueColorClass: 'text-emerald-300',
+      glowShadow: 'none',
+    };
+  }
+  return null;
 }
 
 export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
@@ -229,42 +292,99 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
             </div>
           </div>
 
-          {latestDailyPayout && (
-            <div className="rounded-xl border border-emerald-400/60 bg-emerald-950/45 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-cyber">
-              <div className="flex items-center gap-2 text-emerald-200 font-bold">
-                <Gift className="w-4 h-4 text-amber-300 shrink-0" />
-                <span>
-                  Daily Reset Payout ({latestDailyPayout.dateKey}) · Rank #{latestDailyPayout.rank}
-                </span>
+          {latestDailyPayout && (() => {
+            const payoutLeague = getLeagueTier(latestDailyPayout.rank);
+            const isTopThree = latestDailyPayout.rank <= 3;
+            return (
+              <div
+                style={isTopThree && payoutLeague ? { boxShadow: payoutLeague.glowShadow } : undefined}
+                className={`rounded-xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs font-cyber ${
+                  isTopThree && payoutLeague
+                    ? 'border-amber-300/75 bg-gradient-to-r from-amber-950/55 via-emerald-950/50 to-slate-900/90'
+                    : 'border-emerald-400/60 bg-emerald-950/45'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 text-emerald-100 font-bold">
+                  {isTopThree && payoutLeague ? (
+                    <span
+                      style={{ boxShadow: payoutLeague.glowShadow }}
+                      className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 ${payoutLeague.socketClass}`}
+                    >
+                      {latestDailyPayout.rank === 1 ? (
+                        <Crown className="w-4 h-4" />
+                      ) : (
+                        <Trophy className="w-4 h-4" />
+                      )}
+                    </span>
+                  ) : (
+                    <Gift className="w-4 h-4 text-amber-300 shrink-0" />
+                  )}
+                  <div className="flex flex-col leading-tight">
+                    <span>
+                      Daily Reset Payout ({latestDailyPayout.dateKey}) · Rank #{latestDailyPayout.rank}
+                    </span>
+                    {payoutLeague && (
+                      <span className={`text-[10px] font-game uppercase tracking-wider ${payoutLeague.leagueColorClass}`}>
+                        {payoutLeague.leagueName} Winner
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-3 tabular-nums font-bold">
+                  <span className="inline-flex items-center gap-1 text-amber-300">
+                    <Coins className="w-3.5 h-3.5" />+{latestDailyPayout.rewardCoins}
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-cyan-300">
+                    <Gem className="w-3.5 h-3.5" />+{latestDailyPayout.rewardCrystals}
+                  </span>
+                </div>
               </div>
-              <div className="flex items-center gap-3 tabular-nums font-bold">
-                <span className="inline-flex items-center gap-1 text-amber-300">
-                  <Coins className="w-3.5 h-3.5" />+{latestDailyPayout.rewardCoins}
-                </span>
-                <span className="inline-flex items-center gap-1 text-cyan-300">
-                  <Gem className="w-3.5 h-3.5" />+{latestDailyPayout.rewardCrystals}
-                </span>
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
           {period === 'daily' && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {DAILY_LEADERBOARD_REWARD_TIERS.map((tier) => (
-                <div
-                  key={tier.label}
-                  className="rounded-xl border border-slate-800 bg-slate-950/85 px-2.5 py-2 flex flex-col gap-0.5"
-                >
-                  <span className="text-[10px] font-game font-bold uppercase text-amber-300">
-                    {tier.label}
-                  </span>
-                  <div className="flex items-center gap-2 text-[11px] font-cyber font-bold tabular-nums">
-                    <span className="text-amber-200">+{tier.rewardCoins}c</span>
-                    <span className="text-slate-600">·</span>
-                    <span className="text-cyan-300">+{tier.rewardCrystals}g</span>
+              {DAILY_LEADERBOARD_REWARD_TIERS.map((tier) => {
+                const tierLeague = getLeagueTier(tier.minRank);
+                const isTopThreeTier = tier.minRank <= 3;
+                return (
+                  <div
+                    key={tier.label}
+                    style={isTopThreeTier && tierLeague ? { boxShadow: tierLeague.glowShadow } : undefined}
+                    className={`rounded-xl border px-3 py-2 flex items-center gap-2.5 ${
+                      isTopThreeTier && tierLeague
+                        ? tierLeague.cardClass
+                        : 'border-slate-800 bg-slate-950/85'
+                    }`}
+                  >
+                    {isTopThreeTier && tierLeague && (
+                      <div
+                        className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 ${tierLeague.socketClass}`}
+                      >
+                        {tier.minRank === 1 ? (
+                          <Crown className="w-4 h-4" />
+                        ) : (
+                          <Trophy className="w-3.5 h-3.5" />
+                        )}
+                      </div>
+                    )}
+                    <div className="flex flex-col gap-0.5 min-w-0">
+                      <span
+                        className={`text-[10px] font-game font-black uppercase truncate ${
+                          tierLeague ? tierLeague.leagueColorClass : 'text-amber-300'
+                        }`}
+                      >
+                        {tierLeague ? tierLeague.leagueName : tier.label}
+                      </span>
+                      <div className="flex items-center gap-1.5 text-[11px] font-cyber font-bold tabular-nums">
+                        <span className="text-amber-200">+{tier.rewardCoins}c</span>
+                        <span className="text-slate-600">·</span>
+                        <span className="text-cyan-300">+{tier.rewardCrystals}g</span>
+                      </div>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -331,45 +451,57 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
           <div className="space-y-2.5">
             {rankedList.map((entry, idx) => {
               const rank = idx + 1;
-              const rankStyle =
-                rank === 1
-                  ? 'border-amber-400/70 bg-amber-950/25'
-                  : rank === 2
-                  ? 'border-slate-300/50 bg-slate-900/90'
-                  : rank === 3
-                  ? 'border-orange-500/50 bg-orange-950/20'
-                  : 'border-slate-800 bg-slate-900/65';
-
-              const rankBadgeColor =
-                rank === 1
-                  ? 'text-amber-300'
-                  : rank === 2
-                  ? 'text-slate-200'
-                  : rank === 3
-                  ? 'text-orange-300'
-                  : 'text-slate-500';
+              const leagueTier = getLeagueTier(rank);
+              const isTopThree = rank <= 3;
+              const dailyRewardTier =
+                period === 'daily'
+                  ? DAILY_LEADERBOARD_REWARD_TIERS.find(
+                      (t) => rank >= t.minRank && rank <= t.maxRank
+                    )
+                  : undefined;
 
               return (
                 <div
                   key={entry.id}
-                  className={`rounded-2xl border px-4 py-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 ${rankStyle}`}
+                  style={isTopThree && leagueTier ? { boxShadow: leagueTier.glowShadow } : undefined}
+                  className={`rounded-2xl border px-4 py-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 ${
+                    leagueTier ? leagueTier.cardClass : 'border-slate-800 bg-slate-900/65'
+                  }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={`w-8 text-center font-game font-black text-lg tabular-nums shrink-0 ${rankBadgeColor}`}
-                    >
-                      {rank <= 3 ? (
-                        <Medal className="w-5 h-5 mx-auto" />
-                      ) : (
-                        `#${rank}`
-                      )}
-                    </div>
+                    {isTopThree && leagueTier ? (
+                      <div
+                        style={{ boxShadow: leagueTier.glowShadow }}
+                        className={`w-9 h-9 rounded-xl border flex flex-col items-center justify-center shrink-0 ${leagueTier.socketClass}`}
+                        title={`${leagueTier.leagueName} · Rank #${rank}`}
+                      >
+                        {rank === 1 ? (
+                          <Crown className="w-4 h-4 stroke-[2.4]" />
+                        ) : (
+                          <Trophy className="w-4 h-4 stroke-[2.3]" />
+                        )}
+                        <span className="text-[8px] font-game font-black leading-none mt-0.5 tabular-nums">
+                          #{rank}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="w-9 text-center font-game font-black text-base tabular-nums shrink-0 text-slate-500">
+                        #{rank}
+                      </div>
+                    )}
 
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                         <span className="font-game font-bold text-sm sm:text-base text-white truncate">
                           {entry.playerName}
                         </span>
+                        {leagueTier && (
+                          <span
+                            className={`text-[10px] font-game font-black uppercase tracking-wider ${leagueTier.leagueColorClass}`}
+                          >
+                            {leagueTier.leagueName}
+                          </span>
+                        )}
                         <span className="text-[11px] font-cyber text-cyan-300">
                           {entry.mode === 'endless'
                             ? 'Endless'
@@ -378,12 +510,12 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                             : entry.levelName}
                         </span>
                         {entry.difficulty && (
-                          <span className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[9px] font-cyber uppercase text-amber-300 whitespace-nowrap">
-                            {entry.difficulty}
+                          <span className="text-[10px] font-cyber uppercase text-amber-300/90">
+                            · {entry.difficulty}
                           </span>
                         )}
                       </div>
-                      <div className="text-[11px] font-cyber text-slate-400 tabular-nums flex items-center gap-2.5">
+                      <div className="text-[11px] font-cyber text-slate-400 tabular-nums flex flex-wrap items-center gap-2">
                         <span>{entry.recordedAt.slice(0, 10)}</span>
                         <span>·</span>
                         <span className="inline-flex items-center gap-1 text-cyan-300">
@@ -394,6 +526,15 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                           <>
                             <span>·</span>
                             <span className="text-amber-300">{entry.maxCombo}x Max Combo</span>
+                          </>
+                        )}
+                        {dailyRewardTier && isTopThree && (
+                          <>
+                            <span>·</span>
+                            <span className="inline-flex items-center gap-1 text-emerald-300 font-bold">
+                              <Coins className="w-3 h-3 text-amber-300" />+
+                              {dailyRewardTier.rewardCoins}c · +{dailyRewardTier.rewardCrystals}g
+                            </span>
                           </>
                         )}
                       </div>

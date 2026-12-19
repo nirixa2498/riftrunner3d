@@ -22,7 +22,9 @@ export type GameState =
   | 'lucky_spin'
   | 'leaderboard'
   | 'skill_academy'
-  | 'cloud_sync';
+  | 'cloud_sync'
+  | 'daily_raid'
+  | 'battle_pass';
 
 export type PreRunBoosterId = 'shield' | 'magnet' | 'multiplier';
 
@@ -70,6 +72,7 @@ export type BossElement = 'aether' | 'inferno' | 'tempest' | 'void' | 'omega' | 
 
 export type GameplayWeatherKind =
   | 'Clear Sky'
+  | 'Aurora Borealis'
   | 'Thunderstorm'
   | 'Golden Hour'
   | 'Meteor Shower'
@@ -126,6 +129,21 @@ export interface PlayerStats {
   isDashing: boolean;
   isSliding: boolean;
   isAttacking: boolean;
+  isGrinding?: boolean;
+  isWallRunning?: boolean;
+  isGliding?: boolean;
+  isGrappling?: boolean;
+  isGravityFlipped?: boolean;
+  lastSupplyDropReward?: {
+    label: string;
+    tone: 'amber' | 'cyan' | 'emerald' | 'fuchsia';
+    id: number;
+  };
+  glideFuel?: number;
+  speedGateChain?: number;
+  ghostActive?: boolean;
+  ghostName?: string;
+  ghostDeltaMeters?: number;
   canDoubleJump: boolean;
   grounded: boolean;
   comboCount: number;
@@ -159,6 +177,8 @@ export interface PlayerStats {
   tutorialHint?: string;
   tutorialCompleted?: boolean;
   bossesDefeated?: number;
+  weakPointsBroken?: number;
+  parriesLanded?: number;
   lastComboMilestone?: {
     count: 10 | 15 | 25 | 50;
     id: number;
@@ -199,6 +219,45 @@ export interface HeroCharacterConfig {
   costCrystals: number;
   unlocked: boolean;
   unlockHint?: string;
+  masteryTiers?: HeroMasteryTier[];
+}
+
+export interface HeroMasteryTier {
+  level: number;
+  xpRequired: number;
+  title: string;
+  perkSummary: string;
+  badge: string;
+}
+
+export interface HeroMasteryModifiers {
+  level: number;
+  maxHpBonus: number;
+  startShield: boolean;
+  dashRegenBonusMult: number;
+  damageMult: number;
+  weakPointCritMult: number;
+  parryWindowBonus: number;
+  glideFuelMult: number;
+  magnetBonusRadius: number;
+  coinMult: number;
+  crystalMult: number;
+  grindEnergyRegenPerSec: number;
+  damageTakenMult: number;
+  dashSmashRefund: number;
+  bossPhaseHeal: number;
+}
+
+export interface HeroMasterySnapshot {
+  heroId: string;
+  level: number;
+  xp: number;
+  currentTierXp: number;
+  nextLevelXp: number | null;
+  progressPct: number;
+  isMaxLevel: boolean;
+  tiers: HeroMasteryTier[];
+  modifiers: HeroMasteryModifiers;
 }
 
 export type TrailStyleKind = 'stream' | 'flame' | 'prism' | 'volt' | 'aurora' | 'rainbow';
@@ -227,6 +286,8 @@ export type HeroAnimationState =
   | 'fall'
   | 'slide'
   | 'dash'
+  | 'grind'
+  | 'glide'
   | 'attack'
   | 'hit'
   | 'victory';
@@ -352,6 +413,19 @@ export interface BossState {
   isElite?: boolean;
   counterOrbsActive?: number;
   counteredHits?: number;
+  shieldActive?: boolean;
+  shieldHealth?: number;
+  shieldMaxHealth?: number;
+  weakPointLane?: -1 | 0 | 1;
+  weakPointActive?: boolean;
+  weakPointHealth?: number;
+  weakPointMaxHealth?: number;
+  weakPointsDestroyed?: number;
+  lastCombatCallout?: {
+    label: string;
+    tone: 'emerald' | 'amber' | 'cyan' | 'rose';
+    id: number;
+  } | null;
 }
 
 export type DailyChallengeMetric =

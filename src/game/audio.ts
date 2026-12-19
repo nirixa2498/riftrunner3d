@@ -42,6 +42,7 @@ class GameAudioEngine {
   private bgmTimer: number | null = null;
   private bgmStep: number = 0;
   private comboEscalationMultiplier: number = 1.0;
+  private runSpeedRatio: number = 1.0;
 
   constructor() {
     // Initialized lazily on first user interaction to comply with browser autoplay policies
@@ -339,6 +340,12 @@ class GameAudioEngine {
 
   public setComboMultiplier(multiplier: number) {
     this.comboEscalationMultiplier = Math.max(1.0, Math.min(5.0, multiplier));
+  }
+
+  public setRunSpeedRatio(ratio: number) {
+    this.runSpeedRatio = Number.isFinite(ratio)
+      ? Math.max(0.85, Math.min(1.65, ratio))
+      : 1.0;
   }
 
   public playComboEscalation(multiplier: number) {
@@ -919,6 +926,52 @@ class GameAudioEngine {
     });
   }
 
+  public playShieldBreak() {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx || !this.sfxGain) return;
+
+    const t = this.ctx.currentTime;
+    const notes = [587.33, 880, 1174.66, 1760];
+    notes.forEach((f, idx) => {
+      const osc = this.ctx!.createOscillator();
+      const gain = this.ctx!.createGain();
+      osc.type = idx % 2 === 0 ? 'sawtooth' : 'triangle';
+      const startAt = t + idx * 0.032;
+      osc.frequency.setValueAtTime(f, startAt);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.65, startAt + 0.24);
+      gain.gain.setValueAtTime(0.28, startAt);
+      gain.gain.exponentialRampToValueAtTime(0.001, startAt + 0.28);
+      osc.connect(gain);
+      gain.connect(this.sfxGain!);
+      osc.start(startAt);
+      osc.stop(startAt + 0.3);
+    });
+  }
+
+  public playWeakPointShatter() {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx || !this.sfxGain) return;
+
+    const t = this.ctx.currentTime;
+    const freqs = [1046.5, 1318.5, 1567.98, 2093];
+    freqs.forEach((f, idx) => {
+      const osc = this.ctx!.createOscillator();
+      const gain = this.ctx!.createGain();
+      osc.type = 'triangle';
+      const startAt = t + idx * 0.028;
+      osc.frequency.setValueAtTime(f, startAt);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.18, startAt + 0.22);
+      gain.gain.setValueAtTime(0.26, startAt);
+      gain.gain.exponentialRampToValueAtTime(0.001, startAt + 0.25);
+      osc.connect(gain);
+      gain.connect(this.sfxGain!);
+      osc.start(startAt);
+      osc.stop(startAt + 0.27);
+    });
+  }
+
   public playBossDefeat() {
     this.playBossRoar();
     if (this.isMuted) return;
@@ -1100,6 +1153,89 @@ class GameAudioEngine {
     });
   }
 
+  public playRailLatch() {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx || !this.sfxGain) return;
+
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const osc2 = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+
+    osc.type = 'triangle';
+    osc2.type = 'sawtooth';
+    osc.frequency.setValueAtTime(520, t);
+    osc.frequency.exponentialRampToValueAtTime(1040, t + 0.12);
+    osc2.frequency.setValueAtTime(1280, t);
+    osc2.frequency.exponentialRampToValueAtTime(1760, t + 0.1);
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1600, t);
+    filter.Q.setValueAtTime(2.5, t);
+
+    gain.gain.setValueAtTime(0.24, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+
+    osc.connect(filter);
+    osc2.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfxGain);
+
+    osc.start(t);
+    osc2.start(t);
+    osc.stop(t + 0.16);
+    osc2.stop(t + 0.16);
+  }
+
+  public playRailGrindSpark() {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx || !this.sfxGain) return;
+
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1550 + Math.random() * 450, t);
+    osc.frequency.exponentialRampToValueAtTime(2400, t + 0.045);
+
+    gain.gain.setValueAtTime(0.085, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(t);
+    osc.stop(t + 0.055);
+  }
+
+  public playGlideDeploy() {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx || !this.sfxGain) return;
+
+    const t = this.ctx.currentTime;
+    const notes = [392.0, 587.33, 783.99];
+    notes.forEach((freq, idx) => {
+      const osc = this.ctx!.createOscillator();
+      const gain = this.ctx!.createGain();
+      const start = t + idx * 0.03;
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.18, start + 0.22);
+
+      gain.gain.setValueAtTime(0.14, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.24);
+
+      osc.connect(gain);
+      gain.connect(this.sfxGain!);
+      osc.start(start);
+      osc.stop(start + 0.26);
+    });
+  }
+
   // --- Procedural Sky Synth BGM ---
   public startMusic() {
     if (this.isBgmPlaying) return;
@@ -1124,12 +1260,14 @@ class GameAudioEngine {
 
     const playStep = () => {
       if (!this.isBgmPlaying) return;
+      const dynamicBpm = 124 + Math.max(0, Math.min(34, (this.runSpeedRatio - 1.0) * 52 + (this.comboEscalationMultiplier - 1.0) * 2.5));
+      const dynamicInterval = (60 / dynamicBpm) / 4; // 16th notes reactive to run speed
       if (!this.ctx || !this.bgmGain) {
-        this.bgmTimer = window.setTimeout(playStep, stepInterval * 1000);
+        this.bgmTimer = window.setTimeout(playStep, dynamicInterval * 1000);
         return;
       }
       if (this.isMuted || this.ctx.state === 'suspended') {
-        this.bgmTimer = window.setTimeout(playStep, stepInterval * 1000);
+        this.bgmTimer = window.setTimeout(playStep, dynamicInterval * 1000);
         return;
       }
 
@@ -1250,11 +1388,45 @@ class GameAudioEngine {
           snareSource.stop(t + 0.11);
         }
 
+        // High-speed reactive octave shimmer layer (>= 1.22x speed)
+        if (this.runSpeedRatio >= 1.22 && step % 2 === 0) {
+          const shimmerOsc = this.ctx.createOscillator();
+          const shimmerGain = this.ctx.createGain();
+          shimmerOsc.type = 'sawtooth';
+          shimmerOsc.frequency.setValueAtTime(freq * 2, t);
+          const shimFilter = this.ctx.createBiquadFilter();
+          shimFilter.type = 'bandpass';
+          shimFilter.frequency.setValueAtTime(1600 + (this.runSpeedRatio - 1.0) * 1400, t);
+          shimFilter.Q.setValueAtTime(2.5, t);
+          shimmerGain.gain.setValueAtTime(Math.max(0.001, 0.032 * this.bgmVol), t);
+          shimmerGain.gain.exponentialRampToValueAtTime(0.001, t + dynamicInterval * 1.4);
+          shimmerOsc.connect(shimFilter);
+          shimFilter.connect(shimmerGain);
+          shimmerGain.connect(this.bgmGain);
+          shimmerOsc.start(t);
+          shimmerOsc.stop(t + dynamicInterval * 1.5);
+        }
+
+        // Hyper-drive sub-pulse layer when dashing / speed-gating / blazing speed (>= 1.4x)
+        if (this.runSpeedRatio >= 1.4 && step % 4 === 2) {
+          const pulseOsc = this.ctx.createOscillator();
+          const pulseGain = this.ctx.createGain();
+          pulseOsc.type = 'triangle';
+          pulseOsc.frequency.setValueAtTime(220, t);
+          pulseOsc.frequency.exponentialRampToValueAtTime(110, t + 0.08);
+          pulseGain.gain.setValueAtTime(Math.max(0.001, 0.12 * this.bgmVol), t);
+          pulseGain.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+          pulseOsc.connect(pulseGain);
+          pulseGain.connect(this.bgmGain);
+          pulseOsc.start(t);
+          pulseOsc.stop(t + 0.1);
+        }
+
         this.bgmStep++;
       } catch {
         // Ignore transient audio scheduling hiccups
       }
-      this.bgmTimer = window.setTimeout(playStep, stepInterval * 1000);
+      this.bgmTimer = window.setTimeout(playStep, dynamicInterval * 1000);
     };
 
     playStep();

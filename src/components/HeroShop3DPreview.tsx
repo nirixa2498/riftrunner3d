@@ -15,6 +15,8 @@ import {
   SwordCosmetic,
   TrailCosmetic,
 } from '../types/game';
+import { CompanionDroneConfig } from '../game/drones';
+import { CustomNeonColors, applyNeonOverrideToTrail } from '../game/neonStudio';
 
 interface HeroShop3DPreviewProps {
   hero: HeroCharacterConfig;
@@ -22,6 +24,8 @@ interface HeroShop3DPreviewProps {
   sword: SwordCosmetic;
   trail: TrailCosmetic;
   vanityAuraColor?: string;
+  drone?: CompanionDroneConfig;
+  customNeonColors?: CustomNeonColors;
   previewLabel: string;
   isPreviewLocked?: boolean;
   onResetToEquipped?: () => void;
@@ -40,6 +44,8 @@ export const HeroShop3DPreview: React.FC<HeroShop3DPreviewProps> = ({
   sword,
   trail,
   vanityAuraColor,
+  drone,
+  customNeonColors,
   previewLabel,
   isPreviewLocked = false,
   onResetToEquipped,
@@ -63,11 +69,16 @@ export const HeroShop3DPreview: React.FC<HeroShop3DPreviewProps> = ({
   const pitchRef = useRef(0.24);
   const targetYawRef = useRef(0.35);
   const targetPitchRef = useRef(0.24);
+  const zoomRef = useRef(3.85);
+  const targetZoomRef = useRef(3.85);
   const draggingRef = useRef(false);
   const lastPointerRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
-  const trailRef = useRef(trail);
-  trailRef.current = trail;
+  const effectiveTrail = customNeonColors
+    ? applyNeonOverrideToTrail(trail, customNeonColors)
+    : trail;
+  const trailRef = useRef(effectiveTrail);
+  trailRef.current = effectiveTrail;
   const auraColorRef = useRef(vanityAuraColor);
   auraColorRef.current = vanityAuraColor;
 
@@ -81,21 +92,29 @@ export const HeroShop3DPreview: React.FC<HeroShop3DPreviewProps> = ({
       }
       heroObj.applySwordCosmetic(sword);
       heroObj.applyVanityAura(vanityAuraColor);
+      if (drone) {
+        heroObj.applyDroneCosmetic(drone);
+      }
+      if (customNeonColors?.enabled) {
+        heroObj.applyCustomNeonColors(customNeonColors.heroAccentHex, customNeonColors.heroGlowHex);
+      }
     }
 
     if (primaryRingMatRef.current) {
-      primaryRingMatRef.current.color.setHex(trail.ringColor || 0x38bdf8);
+      primaryRingMatRef.current.color.setHex(effectiveTrail.ringColor || 0x38bdf8);
     }
     if (secondaryRingMatRef.current) {
       secondaryRingMatRef.current.color.setHex(
-        trail.colors[1] ?? trail.colors[0] ?? trail.ringColor ?? 0x22d3ee
+        effectiveTrail.colors[1] ?? effectiveTrail.colors[0] ?? effectiveTrail.ringColor ?? 0x22d3ee
       );
     }
     if (pedestalRingMatRef.current) {
-      if (vanityAuraColor) {
+      if (customNeonColors?.enabled) {
+        pedestalRingMatRef.current.color.set(customNeonColors.trailColorHex);
+      } else if (vanityAuraColor) {
         pedestalRingMatRef.current.color.set(vanityAuraColor);
       } else {
-        pedestalRingMatRef.current.color.setHex(trail.ringColor || 0x38bdf8);
+        pedestalRingMatRef.current.color.setHex(effectiveTrail.ringColor || 0x38bdf8);
       }
     }
     if (auraOuterMeshRef.current && auraOuterMatRef.current) {
@@ -107,7 +126,7 @@ export const HeroShop3DPreview: React.FC<HeroShop3DPreviewProps> = ({
       }
     }
     if (trailOrbMeshRef.current) {
-      const palette = trail.colors.length > 0 ? trail.colors : [0x38bdf8, 0x22d3ee];
+      const palette = effectiveTrail.colors.length > 0 ? effectiveTrail.colors : [0x38bdf8, 0x22d3ee];
       for (let i = 0; i < TRAIL_ORB_COUNT; i++) {
         _tmpColor.setHex(palette[i % palette.length]);
         trailOrbMeshRef.current.setColorAt(i, _tmpColor);
@@ -116,7 +135,7 @@ export const HeroShop3DPreview: React.FC<HeroShop3DPreviewProps> = ({
         trailOrbMeshRef.current.instanceColor.needsUpdate = true;
       }
     }
-  }, [hero, armor, sword, trail, vanityAuraColor]);
+  }, [hero, armor, sword, effectiveTrail, vanityAuraColor, drone, customNeonColors]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -351,9 +370,10 @@ export const HeroShop3DPreview: React.FC<HeroShop3DPreviewProps> = ({
 
       yawRef.current = THREE.MathUtils.damp(yawRef.current, targetYawRef.current, 10, dt);
       pitchRef.current = THREE.MathUtils.damp(pitchRef.current, targetPitchRef.current, 10, dt);
+      zoomRef.current = THREE.MathUtils.damp(zoomRef.current, targetZoomRef.current, 10, dt);
       turntableGroup.rotation.y = yawRef.current;
 
-      const camDist = 3.85;
+      const camDist = zoomRef.current;
       const cosP = Math.cos(pitchRef.current);
       camera.position.set(
         0,
@@ -512,12 +532,52 @@ export const HeroShop3DPreview: React.FC<HeroShop3DPreviewProps> = ({
       </div>
 
       {/* Bottom Interactive Turntable Controls (No backdrop-blur) */}
-      <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between gap-2 pointer-events-none">
-        <span className="bg-slate-950/88 border border-slate-800 rounded-lg px-2 py-1 text-[10px] font-cyber text-slate-300 hidden sm:inline whitespace-nowrap">
-          Drag to orbit · Trail &amp; Aura rotating live
-        </span>
+      <div className="absolute bottom-2.5 left-3 right-3 flex flex-wrap items-center justify-between gap-1.5 pointer-events-none">
+        <div className="hidden sm:flex items-center gap-1 pointer-events-auto">
+          {[
+            { label: 'Front', yaw: 0, pitch: 0.14 },
+            { label: '3/4', yaw: 0.55, pitch: 0.24 },
+            { label: 'Back', yaw: Math.PI, pitch: 0.22 },
+          ].map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              onClick={() => {
+                setAutoRotate(false);
+                targetYawRef.current = preset.yaw;
+                targetPitchRef.current = preset.pitch;
+              }}
+              className="px-2 py-1 rounded-lg bg-slate-950/90 border border-slate-700/90 hover:border-cyan-400 text-[9px] font-cyber font-bold uppercase text-slate-200 hover:text-white transition"
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
 
         <div className="flex items-center gap-1.5 ml-auto pointer-events-auto">
+          <button
+            type="button"
+            onClick={() => {
+              targetZoomRef.current = THREE.MathUtils.clamp(targetZoomRef.current - 0.55, 2.35, 5.2);
+            }}
+            className="w-7 h-7 rounded-xl bg-slate-950/92 border border-slate-700 hover:border-cyan-400 text-slate-200 font-game font-black text-xs transition shrink-0"
+            title="Zoom In"
+            aria-label="Zoom In"
+          >
+            +
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              targetZoomRef.current = THREE.MathUtils.clamp(targetZoomRef.current + 0.55, 2.35, 5.2);
+            }}
+            className="w-7 h-7 rounded-xl bg-slate-950/92 border border-slate-700 hover:border-cyan-400 text-slate-200 font-game font-black text-xs transition shrink-0"
+            title="Zoom Out"
+            aria-label="Zoom Out"
+          >
+            −
+          </button>
+
           <button
             type="button"
             onClick={() => heroInstanceRef.current?.triggerAttack()}
@@ -551,6 +611,7 @@ export const HeroShop3DPreview: React.FC<HeroShop3DPreviewProps> = ({
             onClick={() => {
               targetYawRef.current = 0.35;
               targetPitchRef.current = 0.24;
+              targetZoomRef.current = 3.85;
             }}
             className="p-1.5 rounded-xl bg-slate-950/92 border border-slate-700 hover:border-cyan-400 text-slate-300 hover:text-white transition shrink-0"
             title="Reset Camera Angle"

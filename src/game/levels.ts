@@ -75,13 +75,13 @@ export function getDifficultyTuning(difficulty?: DifficultyMode): DifficultyTuni
 
 export const TUTORIAL_LEVEL: LevelConfig = {
   id: 0,
-  name: 'Rift Academy Tutorial',
+  name: 'Rift Academy · 30s Run',
   subtitle: 'Interactive Combat & Acrobatics',
   description:
-    'Master lane switching, jumping, sliding under lasers, Rift Dashing through energy gates, and sword slashes with glowing 3D hologram guides.',
-  trackLength: 195,
+    'Master lane dodging, jumping, sliding, Sky-Rail grinding, Hover-Glide wings, and Sword Parry counters in a crisp 30-second sky run.',
+  trackLength: 245,
   crystalTarget: 6,
-  parTime: 35,
+  parTime: 30,
   theme: 'sky_bridge',
   skyColors: {
     top: '#0c4a6e',
@@ -90,10 +90,10 @@ export const TUTORIAL_LEVEL: LevelConfig = {
     sun: '#fef08a',
   },
   features: [
-    '3D Hologram Guides',
-    'Dash Through Energy Gates',
-    'Slide Under Lasers',
-    'Slash Target Crystals',
+    '30-Second Playable Onboarding',
+    'Sky-Rail Grind & Hover-Glide',
+    'Slide Under Lasers & Dash Gates',
+    'Slash & Counter-Parry Orb',
   ],
 };
 
@@ -101,6 +101,7 @@ export const TOTAL_CAMPAIGN_LEVELS = 1050;
 export const ENDLESS_LEVEL_ID = -1;
 export const BOSS_RUSH_LEVEL_ID = -2;
 export const ELITE_BOSS_LEVEL_ID = -3;
+export const DAILY_RAID_LEVEL_ID = -4;
 
 export const BOSS_RUSH_LEVEL: LevelConfig = {
   id: BOSS_RUSH_LEVEL_ID,
@@ -138,6 +139,25 @@ export const ELITE_BOSS_LEVEL: LevelConfig = {
     sun: '#fde047',
   },
   features: ['Elite Seraph Sovereign', 'Multi-Phase Laser Matrix', 'Sword Counter-Attacks'],
+};
+
+export const DAILY_RAID_LEVEL: LevelConfig = {
+  id: DAILY_RAID_LEVEL_ID,
+  name: 'Daily Raid Boss Arena',
+  subtitle: 'Rotating Mythic Guild Raid',
+  description:
+    'Team up with your Sky Guild against today’s rotating Mythic Titan! Deal maximum raid damage, parry counter-orbs, and unlock exclusive mythic relics.',
+  trackLength: 520,
+  crystalTarget: 55,
+  parTime: 75,
+  theme: 'omega_zenith',
+  skyColors: {
+    top: '#1e0638',
+    bottom: '#f43f5e',
+    fog: '#f9a8d4',
+    sun: '#fde047',
+  },
+  features: ['Rotating Daily Titan', 'Guild Raid Damage Sync', 'Mythic Relic Drops'],
 };
 
 export interface BossArchetypeSpec {
@@ -560,6 +580,12 @@ export const HERO_CHARACTERS: HeroCharacterConfig[] = [
     costCoins: 0,
     costCrystals: 0,
     unlocked: true,
+    masteryTiers: [
+      { level: 2, xpRequired: 350, title: 'Aegis Capacitor', perkSummary: 'Start every run with free Aegis Shield & +5% Dash Regen', badge: 'II' },
+      { level: 3, xpRequired: 950, title: 'Vanguard Precision', perkSummary: '+15% Sword & Blade Wave damage', badge: 'III' },
+      { level: 4, xpRequired: 2000, title: 'Sky Surge', perkSummary: 'Rift Dash refunds +22 Energy on obstacle smashes', badge: 'IV' },
+      { level: 5, xpRequired: 3500, title: 'Grand Vanguard', perkSummary: '+20% Coin & Crystal value +18 HP heal per Boss Phase', badge: 'V' },
+    ],
   },
   {
     id: 'hero_nyx',
@@ -578,6 +604,12 @@ export const HERO_CHARACTERS: HeroCharacterConfig[] = [
     costCoins: 350,
     costCrystals: 45,
     unlocked: false,
+    masteryTiers: [
+      { level: 2, xpRequired: 350, title: 'Phantom Reflex', perkSummary: '+25% wider Counter-Orb Parry detection arc', badge: 'II' },
+      { level: 3, xpRequired: 950, title: 'Shadow Dash', perkSummary: '+15% faster Dash Regen & -15% hazard hit damage', badge: 'III' },
+      { level: 4, xpRequired: 2000, title: 'Void Magnet', perkSummary: '+2.5m passive Coin & Crystal pull radius', badge: 'IV' },
+      { level: 5, xpRequired: 3500, title: 'Apex Assassin', perkSummary: '+35% Weak-Point & Parry Crit damage + +15% Coins', badge: 'V' },
+    ],
   },
   {
     id: 'hero_valkyrie',
@@ -596,6 +628,12 @@ export const HERO_CHARACTERS: HeroCharacterConfig[] = [
     costCoins: 600,
     costCrystals: 85,
     unlocked: false,
+    masteryTiers: [
+      { level: 2, xpRequired: 350, title: 'Solar Wings', perkSummary: '+35% longer Hover-Glide wing fuel capacity', badge: 'II' },
+      { level: 3, xpRequired: 950, title: 'Thermal Lift', perkSummary: '+12 Energy regen per sec while Rail Grinding', badge: 'III' },
+      { level: 4, xpRequired: 2000, title: 'Halo Aegis', perkSummary: '+20 Max HP & start every run with Aegis Shield', badge: 'IV' },
+      { level: 5, xpRequired: 3500, title: 'Celestial Seraph', perkSummary: '+25% Crystal Score value & +20% Weak-Point Crits', badge: 'V' },
+    ],
   },
   {
     id: 'hero_titan',
@@ -615,6 +653,12 @@ export const HERO_CHARACTERS: HeroCharacterConfig[] = [
     costCrystals: 120,
     unlocked: false,
     unlockHint: 'Unlock in Armory or reach Gold Combo Grandmaster',
+    masteryTiers: [
+      { level: 2, xpRequired: 350, title: 'Ronin Temper', perkSummary: '+20% Sword & Weak-Point Shatter damage', badge: 'II' },
+      { level: 3, xpRequired: 950, title: 'Titan Plating', perkSummary: '+30 Max HP & -25% obstacle collision damage', badge: 'III' },
+      { level: 4, xpRequired: 2000, title: 'Reactor Overdrive', perkSummary: '+12 Energy/s on Sky Rails & +20 Dash on Gate smash', badge: 'IV' },
+      { level: 5, xpRequired: 3500, title: 'Nova Warlord', perkSummary: '+45% Weak-Point & Parry Crits + +20% Coins', badge: 'V' },
+    ],
   },
 ];
 

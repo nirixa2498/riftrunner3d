@@ -216,6 +216,20 @@ export function getWeeklyStreakMultiplier(weeklyStreak: number): {
   return { streak: 0, multiplier: 1.0, bonusPct: 0, label: 'Complete Weekly Bounties to Activate Bonus' };
 }
 
+export function getDailyQuestStreakBonus(dailyQuestStreak: number): {
+  streak: number;
+  multiplier: number;
+  bonusPct: number;
+  label: string;
+} {
+  const s = Math.max(0, Math.floor(dailyQuestStreak));
+  if (s >= 7) return { streak: s, multiplier: 1.5, bonusPct: 50, label: '7+ Day Streak · 1.5x Bounty Bonus' };
+  if (s >= 5) return { streak: s, multiplier: 1.35, bonusPct: 35, label: '5+ Day Streak · 1.35x Bounty Bonus' };
+  if (s >= 3) return { streak: s, multiplier: 1.25, bonusPct: 25, label: '3+ Day Streak · 1.25x Bounty Bonus' };
+  if (s >= 2) return { streak: s, multiplier: 1.1, bonusPct: 10, label: '2-Day Streak · 1.1x Bounty Bonus' };
+  return { streak: s, multiplier: 1.0, bonusPct: 0, label: 'Finish all 4 quests 2+ days in a row for +10% to +50% bounty bonus' };
+}
+
 export interface StreakScoreTier {
   minStreak: number;
   multiplier: number;
@@ -1760,6 +1774,7 @@ export function claimMissionRewardInState(
   rewardCoins: number;
   rewardCrystals: number;
   rewardBoosterId?: PreRunBoosterId;
+  streakBonusPct: number;
 } | null {
   const synced = syncDailyStateWithToday(state);
   const historyList = synced.missionHistory || [];
@@ -1774,6 +1789,12 @@ export function claimMissionRewardInState(
   if (!rewardSource || rewardSource.claimed || rewardSource.progress < rewardSource.target) {
     return null;
   }
+
+  const streakBonus = activeTarget
+    ? getDailyQuestStreakBonus(synced.dailyQuestStreak || 0)
+    : { multiplier: 1.0, bonusPct: 0 };
+  const payoutCoins = Math.round(rewardSource.rewardCoins * streakBonus.multiplier);
+  const payoutCrystals = Math.round(rewardSource.rewardCrystals * streakBonus.multiplier);
 
   const nowIso = new Date().toISOString();
   const nextChallenges = synced.challenges.map((c) =>
@@ -1791,7 +1812,17 @@ export function claimMissionRewardInState(
   } else {
     const sourceKind: 'daily' | 'mini' = fromMini ? 'mini' : 'daily';
     nextHistory = [
-      toHistoryEntry({ ...rewardSource, claimed: true }, synced.currentDateKey, sourceKind, nowIso),
+      toHistoryEntry(
+        {
+          ...rewardSource,
+          rewardCoins: payoutCoins,
+          rewardCrystals: payoutCrystals,
+          claimed: true,
+        },
+        synced.currentDateKey,
+        sourceKind,
+        nowIso
+      ),
       ...historyList,
     ].slice(0, MAX_MISSION_HISTORY);
   }
@@ -1803,9 +1834,10 @@ export function claimMissionRewardInState(
       miniMissions: nextMini,
       missionHistory: nextHistory,
     },
-    rewardCoins: rewardSource.rewardCoins,
-    rewardCrystals: rewardSource.rewardCrystals,
+    rewardCoins: payoutCoins,
+    rewardCrystals: payoutCrystals,
     rewardBoosterId: activeTarget?.rewardBoosterId,
+    streakBonusPct: streakBonus.bonusPct,
   };
 }
 

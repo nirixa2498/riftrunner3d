@@ -8,6 +8,7 @@ import { RotateCcw, Home, ShoppingBag, AlertOctagon, Sparkles, Gem, ShieldPlus, 
 import { PlayerStats, LevelConfig } from '../types/game';
 import { NativeAdPayload } from '../game/admob';
 import { NativeAdCard } from './NativeAdCard';
+import type { RunMasteryGainSummary } from './VictoryModal';
 
 interface GameOverModalProps {
   stats: PlayerStats;
@@ -24,6 +25,7 @@ interface GameOverModalProps {
   onHome: () => void;
   onShop: () => void;
   onLeaderboard: () => void;
+  masteryGain?: RunMasteryGainSummary | null;
   onWatchFreeCrystals?: () => void;
   onNativeFallbackAction?: (action?: NativeAdPayload['fallbackAction']) => void;
 }
@@ -43,6 +45,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   onHome,
   onShop,
   onLeaderboard,
+  masteryGain = null,
   onWatchFreeCrystals,
   onNativeFallbackAction,
 }) => {
@@ -111,6 +114,31 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             </div>
           )}
         </div>
+
+        {masteryGain && (
+          <div className="w-full mb-3 p-2.5 rounded-xl bg-slate-950/90 border border-cyan-500/45 text-left">
+            <div className="flex items-center justify-between gap-2 text-[11px] font-cyber">
+              <span className="font-bold text-cyan-300 truncate">
+                {masteryGain.heroName.split('·')[0].trim()} · Lv.{masteryGain.newLevel}
+                {masteryGain.isMaxLevel ? ' MASTER' : ''}
+              </span>
+              <span className="font-black text-emerald-300 tabular-nums shrink-0">
+                +{masteryGain.xpGained} XP
+              </span>
+            </div>
+            <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden mt-1.5">
+              <div
+                className="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-500"
+                style={{ width: `${masteryGain.progressPct}%` }}
+              />
+            </div>
+            {masteryGain.newLevel > masteryGain.prevLevel && masteryGain.unlockedPerkTitle && (
+              <div className="mt-1.5 text-[10px] font-game font-black uppercase tracking-wider text-amber-300">
+                ★ Level Up! Unlocked: {masteryGain.unlockedPerkTitle}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Buttons */}
         <div className="flex flex-col gap-2 w-full">

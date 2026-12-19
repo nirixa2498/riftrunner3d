@@ -11,6 +11,7 @@ import {
   HeroCharacterConfig,
   SwordCosmetic,
 } from '../types/game';
+import { CompanionDroneConfig } from './drones';
 
 // Pre-allocated math variables for zero-GC in render loop
 const _v1 = new THREE.Vector3();
@@ -78,6 +79,25 @@ export class HeroCharacter {
   private roninPauldronLeft: THREE.Mesh;
   private roninPauldronRight: THREE.Mesh;
   private wingGlowMaterial: THREE.MeshBasicMaterial;
+
+  // Hover-Glide Holographic Wings & Rail Grind Aura
+  private glideWingsGroup: THREE.Group;
+  private leftGlideWing: THREE.Mesh;
+  private rightGlideWing: THREE.Mesh;
+  private glideWingExpand: number = 0;
+  private railSparkAura: THREE.Mesh;
+
+  // Orbiting Flying Companion Drone Rig
+  private droneGroup: THREE.Group;
+  private droneCore: THREE.Mesh;
+  private droneDiamond: THREE.Mesh;
+  private droneRing: THREE.Mesh;
+  private droneWingLeft: THREE.Mesh;
+  private droneWingRight: THREE.Mesh;
+  private droneCrown: THREE.Mesh;
+  private droneBodyMat: THREE.MeshStandardMaterial;
+  private droneGlowMat: THREE.MeshBasicMaterial;
+  private droneWingMat: THREE.MeshBasicMaterial;
 
   // Animation timeline state
   public animState: HeroAnimationState = 'idle';
@@ -595,6 +615,118 @@ export class HeroCharacter {
     });
     this.swordTrailParticles = new THREE.Points(trailGeo, trailMat);
     this.group.add(this.swordTrailParticles);
+
+    // 11. Deployable Holographic Hover-Glide Wings
+    this.glideWingsGroup = new THREE.Group();
+    this.glideWingsGroup.position.set(0, 1.38, -0.22);
+    const gliderSpanGeo = new THREE.BoxGeometry(1.18, 0.04, 0.42);
+    gliderSpanGeo.translate(0.62, 0, -0.06);
+
+    const gliderMat = new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.leftGlideWing = new THREE.Mesh(gliderSpanGeo, gliderMat);
+    this.leftGlideWing.rotation.set(0.08, Math.PI - 0.28, -0.08);
+    this.rightGlideWing = new THREE.Mesh(gliderSpanGeo, gliderMat);
+    this.rightGlideWing.rotation.set(0.08, 0.28, 0.08);
+
+    const thrusterCoreGeo = new THREE.BoxGeometry(0.46, 0.14, 0.16);
+    const thrusterCore = new THREE.Mesh(thrusterCoreGeo, this.accentMaterial);
+    this.glideWingsGroup.add(thrusterCore, this.leftGlideWing, this.rightGlideWing);
+    this.glideWingsGroup.scale.setScalar(0.001);
+    this.glideWingsGroup.visible = false;
+    this.group.add(this.glideWingsGroup);
+
+    // 12. Sky-Rail Grind Under-Boot Spark Ring
+    const grindAuraGeo = new THREE.RingGeometry(0.24, 0.48, 16);
+    grindAuraGeo.rotateX(-Math.PI / 2);
+    const grindAuraMat = new THREE.MeshBasicMaterial({
+      color: 0xfde047,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.railSparkAura = new THREE.Mesh(grindAuraGeo, grindAuraMat);
+    this.railSparkAura.position.set(0, 0.08, 0);
+    this.railSparkAura.visible = false;
+    this.group.add(this.railSparkAura);
+
+    // Flying Companion Drone Rig (hovers beside hero's upper-right shoulder)
+    this.droneGroup = new THREE.Group();
+    this.droneGroup.position.set(0.95, 2.05, 0.2);
+
+    this.droneBodyMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      roughness: 0.35,
+      metalness: 0.72,
+    });
+    this.droneGlowMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.95,
+    });
+    this.droneWingMat = new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+    });
+
+    this.droneCore = new THREE.Mesh(
+      new THREE.SphereGeometry(0.19, 14, 14),
+      this.droneBodyMat
+    );
+    this.droneGroup.add(this.droneCore);
+
+    const droneEye = new THREE.Mesh(
+      new THREE.SphereGeometry(0.08, 10, 10),
+      this.droneGlowMat
+    );
+    droneEye.position.set(0, 0, 0.16);
+    this.droneGroup.add(droneEye);
+
+    this.droneDiamond = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.24, 0),
+      this.droneBodyMat
+    );
+    this.droneDiamond.visible = false;
+    this.droneGroup.add(this.droneDiamond);
+
+    this.droneRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.32, 0.032, 8, 24),
+      this.droneGlowMat
+    );
+    this.droneRing.rotation.x = Math.PI * 0.4;
+    this.droneGroup.add(this.droneRing);
+
+    const droneWingGeo = new THREE.BoxGeometry(0.38, 0.035, 0.16);
+    this.droneWingLeft = new THREE.Mesh(droneWingGeo, this.droneWingMat);
+    this.droneWingLeft.position.set(-0.34, 0.04, -0.02);
+    this.droneWingLeft.rotation.z = 0.25;
+    this.droneGroup.add(this.droneWingLeft);
+
+    this.droneWingRight = new THREE.Mesh(droneWingGeo, this.droneWingMat);
+    this.droneWingRight.position.set(0.34, 0.04, -0.02);
+    this.droneWingRight.rotation.z = -0.25;
+    this.droneGroup.add(this.droneWingRight);
+
+    this.droneCrown = new THREE.Mesh(
+      new THREE.TorusGeometry(0.18, 0.028, 6, 12),
+      this.droneWingMat
+    );
+    this.droneCrown.position.y = 0.28;
+    this.droneCrown.rotation.x = Math.PI * 0.5;
+    this.droneCrown.visible = false;
+    this.droneGroup.add(this.droneCrown);
+
+    this.group.add(this.droneGroup);
   }
 
   // Live cosmetic customization
@@ -694,6 +826,29 @@ export class HeroCharacter {
     this.vanityAuraHalo.visible = true;
   }
 
+  public applyDroneCosmetic(drone: CompanionDroneConfig) {
+    this.droneBodyMat.color.set(drone.bodyColor);
+    this.droneGlowMat.color.set(drone.glowColor);
+    this.droneWingMat.color.set(drone.wingColor);
+    this.droneCore.visible = drone.shape !== 'diamond';
+    this.droneDiamond.visible = drone.shape === 'diamond';
+    this.droneRing.visible = drone.shape === 'orb' || drone.shape === 'halo' || drone.shape === 'crown';
+    this.droneWingLeft.visible = drone.shape !== 'halo';
+    this.droneWingRight.visible = drone.shape !== 'halo';
+    this.droneCrown.visible = drone.shape === 'crown';
+  }
+
+  public applyCustomNeonColors(accentHex?: string, glowHex?: string) {
+    if (accentHex) {
+      this.accentMaterial.color.set(accentHex);
+      this.capeMaterial.color.set(accentHex);
+    }
+    if (glowHex) {
+      this.glowMaterial.color.set(glowHex);
+      this.wingGlowMaterial.color.set(glowHex);
+    }
+  }
+
   public triggerAttack() {
     this.animState = 'attack';
     this.attackPhase = 0;
@@ -709,6 +864,17 @@ export class HeroCharacter {
       this.vanityAuraHalo.rotation.z -= dt * 2.2;
       this.vanityAuraMaterial.opacity = 0.45 + Math.sin(this.animTimer * 5) * 0.2;
     }
+
+    // Hover & animate orbiting Flying Companion Drone
+    const droneBob = Math.sin(this.animTimer * 4.2) * 0.16;
+    const droneDriftX = Math.cos(this.animTimer * 1.9) * 0.12;
+    this.droneGroup.position.set(0.95 + droneDriftX, 2.02 + droneBob, 0.18 + Math.sin(this.animTimer * 2.1) * 0.1);
+    this.droneRing.rotation.z += dt * 2.6;
+    this.droneDiamond.rotation.y += dt * 2.2;
+    this.droneCrown.rotation.z -= dt * 3.0;
+    const dFlap = Math.sin(this.animTimer * 11.5) * 0.22;
+    this.droneWingLeft.rotation.z = 0.2 + dFlap;
+    this.droneWingRight.rotation.z = -0.2 - dFlap;
 
     // Pulse glowing visor and core
     const pulse = 0.85 + Math.sin(this.animTimer * 5) * 0.15;
@@ -737,6 +903,37 @@ export class HeroCharacter {
       this.seraphHalo.position.y = 1.94 + Math.sin(this.animTimer * 4) * 0.03;
     }
 
+    // Deploy / retract holographic Hover-Glide Wings cleanly
+    const isGlidingNow = this.animState === 'glide';
+    this.glideWingExpand = THREE.MathUtils.damp(
+      this.glideWingExpand,
+      isGlidingNow ? 1 : 0,
+      isGlidingNow ? 16 : 12,
+      dt
+    );
+    if (this.glideWingExpand > 0.02) {
+      this.glideWingsGroup.visible = true;
+      this.glideWingsGroup.scale.set(
+        this.glideWingExpand,
+        0.5 + 0.5 * this.glideWingExpand,
+        this.glideWingExpand
+      );
+      const bankWobble = Math.sin(this.animTimer * 8) * 0.06;
+      this.leftGlideWing.rotation.z = -0.08 + bankWobble;
+      this.rightGlideWing.rotation.z = 0.08 - bankWobble;
+    } else {
+      this.glideWingsGroup.visible = false;
+    }
+
+    // Rail Grind energy aura under boots
+    const isGrindingNow = this.animState === 'grind';
+    this.railSparkAura.visible = isGrindingNow;
+    if (isGrindingNow) {
+      this.railSparkAura.rotation.y += dt * 16;
+      const grindPulse = 0.92 + Math.sin(this.animTimer * 28) * 0.16;
+      this.railSparkAura.scale.setScalar(grindPulse);
+    }
+
     // Update animations based on state
     if (this.animState === 'attack') {
       this.attackPhase += dt;
@@ -760,8 +957,39 @@ export class HeroCharacter {
         this.rightArm.rotation.set(0, 0, 0);
         this.swordGroup.rotation.set(Math.PI / 3, 0, 0);
       }
+    } else if (this.animState === 'grind') {
+      // Balanced crouched Sky-Rail Surf pose
+      this.group.rotation.x = THREE.MathUtils.damp(this.group.rotation.x, 0.08, 16, dt);
+      this.torso.rotation.y = THREE.MathUtils.damp(this.torso.rotation.y, 0.45, 14, dt);
+      this.torso.position.y = 0.98 + Math.sin(this.animTimer * 24) * 0.025;
+      this.headGroup.position.y = 1.46;
+      this.leftLeg.rotation.x = -0.45;
+      this.rightLeg.rotation.x = 0.42;
+      this.leftShin.rotation.x = 0.5;
+      this.rightShin.rotation.x = 0.35;
+      this.leftArm.rotation.x = -0.25;
+      this.leftArm.rotation.z = -0.65;
+      this.rightArm.rotation.x = 0.25;
+      this.rightArm.rotation.z = 0.55;
+    } else if (this.animState === 'glide') {
+      // Streamlined soaring Hover-Glide pose with arms swept back
+      this.group.rotation.x = THREE.MathUtils.damp(this.group.rotation.x, 0.32, 12, dt);
+      this.torso.rotation.y = THREE.MathUtils.damp(this.torso.rotation.y, 0, 14, dt);
+      this.torso.position.y = 1.12;
+      this.headGroup.position.y = 1.58;
+      this.leftArm.rotation.x = 0.72;
+      this.leftArm.rotation.z = -0.28;
+      this.rightArm.rotation.x = 0.72;
+      this.rightArm.rotation.z = 0.28;
+      this.leftLeg.rotation.x = 0.32;
+      this.rightLeg.rotation.x = 0.18;
+      this.leftShin.rotation.x = 0.22;
+      this.rightShin.rotation.x = 0.12;
     } else if (this.animState === 'dash') {
       // Streamlined aerodynamic forward rocket pose
+      this.torso.rotation.y = THREE.MathUtils.damp(this.torso.rotation.y, 0, 14, dt);
+      this.leftArm.rotation.z = 0;
+      this.rightArm.rotation.z = 0;
       this.group.rotation.x = THREE.MathUtils.damp(this.group.rotation.x, 0.4, 15, dt);
       this.leftArm.rotation.x = 0.8;
       this.rightArm.rotation.x = -0.6;
@@ -770,6 +998,9 @@ export class HeroCharacter {
       this.torso.position.y = 0.95;
     } else if (this.animState === 'slide') {
       // Low dodge slide
+      this.torso.rotation.y = THREE.MathUtils.damp(this.torso.rotation.y, 0, 14, dt);
+      this.leftArm.rotation.z = 0;
+      this.rightArm.rotation.z = 0;
       this.group.rotation.x = THREE.MathUtils.damp(this.group.rotation.x, -0.6, 15, dt);
       this.torso.position.y = 0.55;
       this.leftLeg.rotation.x = -1.2;
@@ -778,13 +1009,16 @@ export class HeroCharacter {
       this.rightArm.rotation.x = -0.9;
     } else if (!isGrounded) {
       // In-air jump or double-jump
-      const vy = this.group.position.y;
+      this.torso.rotation.y = THREE.MathUtils.damp(this.torso.rotation.y, 0, 14, dt);
+      this.leftArm.rotation.z = 0;
+      this.rightArm.rotation.z = 0;
       if (this.animState === 'double_jump') {
         // High acrobatic flip
         this.group.rotation.x += dt * 14;
       } else {
         this.group.rotation.x = THREE.MathUtils.damp(this.group.rotation.x, -0.15, 8, dt);
         this.torso.position.y = 1.15;
+        this.headGroup.position.y = 1.62;
       }
       this.leftLeg.rotation.x = 0.45;
       this.rightLeg.rotation.x = -0.45;
@@ -792,6 +1026,9 @@ export class HeroCharacter {
       this.rightArm.rotation.x = 0.5;
     } else if (speedForward > 0.5) {
       // Ground Running / Sprinting (normalize rotation after flip)
+      this.torso.rotation.y = THREE.MathUtils.damp(this.torso.rotation.y, 0, 14, dt);
+      this.leftArm.rotation.z = 0;
+      this.rightArm.rotation.z = 0;
       this.group.rotation.x = this.group.rotation.x % (Math.PI * 2);
       if (this.group.rotation.x > Math.PI) this.group.rotation.x -= Math.PI * 2;
       this.group.rotation.x = THREE.MathUtils.damp(this.group.rotation.x, 0.12, 10, dt);
@@ -812,6 +1049,9 @@ export class HeroCharacter {
       this.headGroup.position.y = 1.62 + Math.abs(Math.sin(this.runCycle * 2)) * 0.04;
     } else {
       // Idle breathing
+      this.torso.rotation.y = THREE.MathUtils.damp(this.torso.rotation.y, 0, 14, dt);
+      this.leftArm.rotation.z = 0;
+      this.rightArm.rotation.z = 0;
       this.group.rotation.x = THREE.MathUtils.damp(this.group.rotation.x, 0, 10, dt);
       this.torso.position.y = 1.15 + Math.sin(this.animTimer * 2.5) * 0.03;
       this.headGroup.position.y = 1.62 + Math.sin(this.animTimer * 2.5) * 0.02;

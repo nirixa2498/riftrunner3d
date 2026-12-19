@@ -23,6 +23,7 @@ import {
   ENDLESS_LEVEL_ID,
   BOSS_RUSH_LEVEL_ID,
   ELITE_BOSS_LEVEL_ID,
+  DAILY_RAID_LEVEL_ID,
   TRAIL_COSMETICS,
   isBossLevel,
   getBossArchetype,
@@ -61,6 +62,54 @@ export interface PlatformSegment {
   moveRange?: number;
   moveSpeed?: number;
   initialPos?: THREE.Vector3;
+}
+
+export interface SkyRailSegment {
+  id: string;
+  x: number;
+  y: number;
+  zStart: number;
+  zEnd: number;
+  mesh: THREE.Object3D;
+  colorHex: number;
+  hasBoostRamp?: boolean;
+  rampZStart?: number;
+}
+
+export interface WallRunSegment {
+  id: string;
+  side: -1 | 1; // -1 = left wall (-3.85), +1 = right wall (+3.85)
+  xWall: number;
+  yBottom: number;
+  yTop: number;
+  zStart: number;
+  zEnd: number;
+  mesh: THREE.Object3D;
+  chevronMeshes: THREE.Mesh[];
+}
+
+export interface SpeedGateRing {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  triggered: boolean;
+  expired: boolean;
+  countdown: number; // seconds remaining once visible ahead
+  maxCountdown: number;
+  mesh: THREE.Object3D;
+  outerRing: THREE.Mesh;
+  timerRing: THREE.Mesh;
+}
+
+export interface GlideThermalZone {
+  id: string;
+  zStart: number;
+  zEnd: number;
+  launchY: number;
+  mesh: THREE.Object3D;
+  ringMeshes: THREE.Mesh[];
 }
 
 export interface InteractiveObstacle {
@@ -118,6 +167,7 @@ export interface BladeWaveProjectile {
   speed: number;
   damageMultiplier: number;
   life: number;
+  targetLane: -1 | 0 | 1;
 }
 
 export interface BossCounterOrb {
@@ -130,10 +180,19 @@ export interface BossCounterOrb {
   speed: number;
 }
 
+export interface BossWeakPointNode {
+  lane: -1 | 0 | 1;
+  group: THREE.Group;
+  coreMesh: THREE.Mesh;
+  ringMesh: THREE.Mesh;
+}
+
 export interface SkyBoss {
   group: THREE.Group;
   bodyMesh: THREE.Mesh;
   coreMesh: THREE.Mesh;
+  shieldMesh: THREE.Mesh;
+  weakPointNodes: BossWeakPointNode[];
   crownRing?: THREE.Mesh;
   leftWing?: THREE.Mesh;
   rightWing?: THREE.Mesh;
@@ -487,17 +546,17 @@ const SKY_FRAGMENT_SHADER = `
     vec3 dir = normalize(vWorldDir);
     float h = dir.y;
 
-    // Vertical gradient: lower void -> horizon band -> zenith sky
-    vec3 skyCol = mix(uHorizonColor, uTopColor, smoothstep(0.0, 0.55, max(h, 0.0)));
-    skyCol = mix(uBottomColor, skyCol, smoothstep(-0.35, 0.06, h));
+    // Vertical gradient: lower void -> crisp horizon band -> zenith sky
+    vec3 skyCol = mix(uHorizonColor, uTopColor, smoothstep(0.0, 0.52, max(h, 0.0)));
+    skyCol = mix(uBottomColor, skyCol, smoothstep(-0.35, 0.05, h));
 
-    // Clean glowing horizon band (keeps sky vivid without milky haze)
-    float horizonGlow = pow(1.0 - abs(h), 6.0);
-    skyCol += uHorizonColor * horizonGlow * 0.12;
+    // Tight horizon highlight (zero washed-out haze)
+    float horizonGlow = pow(1.0 - abs(h), 10.0);
+    skyCol += uHorizonColor * horizonGlow * 0.08;
 
-    // Stylized upper-sky cloud ribbons
+    // Subtle crisp upper-sky light ribbons
     float wave = sin(dir.x * 5.5 + uTime * 0.18) * cos(dir.z * 4.5 - uTime * 0.12);
-    float ribbon = smoothstep(0.18, 0.85, wave) * smoothstep(0.08, 0.62, h) * 0.08;
+    float ribbon = smoothstep(0.28, 0.88, wave) * smoothstep(0.14, 0.65, h) * 0.045;
     skyCol += mix(uHorizonColor, uSunColor, 0.5) * ribbon;
 
     // Glowing Aurora Borealis curtains (shimmering emerald, teal, cyan & crown violet waves)
@@ -612,8 +671,8 @@ const ULTRA_HD_CLARITY_SHADER = {
   uniforms: {
     tDiffuse: { value: null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
-    uSharpness: { value: 0.56 },
-    uContrast: { value: 1.03 },
+    uSharpness: { value: 0.78 },
+    uContrast: { value: 1.06 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -752,12 +811,46 @@ export class WorldManager {
   private weatherSpriteTexture: THREE.CanvasTexture | null = null;
   private weatherTargetColor: THREE.Color = new THREE.Color(0xbae6fd);
 
-  // Random Gameplay Weather Cycle ('Clear Sky' | 'Neon Nebula' | 'Meteor Shower' | 'Thunderstorm' | 'Golden Hour' | 'Solar Storm')
+  // Random Gameplay Weather Cycle ('Clear Sky' | 'Aurora Borealis' | 'Neon Nebula' | 'Meteor Shower' | 'Thunderstorm' | 'Golden Hour' | 'Solar Storm')
   private dynamicWeather: GameplayWeatherKind = 'Clear Sky';
   private dynamicWeatherTimer: number = 14;
   private lightningCooldown: number = 5.5;
   private lightningFlashIntensity: number = 0;
   private weatherWindGustPhase: number = 0;
+
+  // 3D Volumetric Sky Weather Ensembles (Floating Storm Clouds, Shimmering Aurora Curtains, Starry Nebula Clusters)
+  private stormCloudGroup!: THREE.Group;
+  private stormClouds: Array<{
+    group: THREE.Group;
+    shellMat: THREE.MeshStandardMaterial;
+    coreMat: THREE.MeshBasicMaterial;
+    baseX: number;
+    baseY: number;
+    z: number;
+    driftSpeed: number;
+    phase: number;
+  }> = [];
+  private auroraCurtainGroup!: THREE.Group;
+  private auroraCurtains: Array<{
+    mesh: THREE.Mesh;
+    mat: THREE.MeshBasicMaterial;
+    baseX: number;
+    baseY: number;
+    z: number;
+    phase: number;
+  }> = [];
+  private auroraTexture: THREE.CanvasTexture | null = null;
+  private nebulaClusterGroup!: THREE.Group;
+  private nebulaClusters: Array<{
+    group: THREE.Group;
+    hazeMat: THREE.MeshBasicMaterial;
+    starMat: THREE.MeshBasicMaterial;
+    baseX: number;
+    baseY: number;
+    z: number;
+    phase: number;
+  }> = [];
+  private nebulaTexture: THREE.CanvasTexture | null = null;
 
   // Interactive Tutorial 3D Hologram Guides
   private tutorialGuides: THREE.Group[] = [];
@@ -785,9 +878,45 @@ export class WorldManager {
 
   // Dynamic Level Items
   public platforms: PlatformSegment[] = [];
+  public skyRails: SkyRailSegment[] = [];
+  public wallRuns: WallRunSegment[] = [];
+  public speedGates: SpeedGateRing[] = [];
+  public grappleAnchors: {
+    id: string;
+    x: number;
+    y: number;
+    z: number;
+    used: boolean;
+    mesh: THREE.Group;
+    ring: THREE.Mesh;
+  }[] = [];
+  private grappleRopeLine: THREE.Line | null = null;
+  public gravityTunnels: {
+    id: string;
+    zStart: number;
+    zEnd: number;
+    ceilingY: number;
+    mesh: THREE.Group;
+    archMeshes: THREE.Mesh[];
+  }[] = [];
+  public supplyDrops: {
+    id: string;
+    x: number;
+    y: number;
+    z: number;
+    collected: boolean;
+    mesh: THREE.Group;
+    crateMesh: THREE.Mesh;
+    ringMesh: THREE.Mesh;
+  }[] = [];
+  public glideZones: GlideThermalZone[] = [];
   public obstacles: InteractiveObstacle[] = [];
   public collectibles: CollectibleItem[] = [];
   public boss: SkyBoss | null = null;
+  private ghostRunnerGroup: THREE.Group | null = null;
+  private ghostBodyMat: THREE.MeshBasicMaterial | null = null;
+  private ghostHaloRing: THREE.Mesh | null = null;
+  private ghostColorHex: number = 0x38bdf8;
   public bladeWaves: BladeWaveProjectile[] = [];
 
   // Single-draw-call InstancedMesh particle pool, neon ribbon trails & 3D explosion shockwaves
@@ -887,7 +1016,7 @@ export class WorldManager {
     }
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMappingExposure = 1.18;
     this.renderer.setPixelRatio(
       this.computeHighPrecisionPixelRatio(
         quality,
@@ -908,9 +1037,9 @@ export class WorldManager {
     );
     this.camera.position.set(0, 3.8, -6.8);
 
-    // 3. Scene & Ultra-Clear Distant Horizon Fog (0% haze inside 0-145m track corridor)
+    // 3. Scene & Ultra-Clear Distant Horizon Fog (0% haze across 0-265m active play corridor)
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.Fog(0x93c5fd, 145, 500);
+    this.scene.fog = new THREE.Fog(0x93c5fd, 265, 680);
 
     // 4. Studio Environment Reflection Map via PMREMGenerator (guarded for strict WebGL drivers)
     try {
@@ -1469,6 +1598,7 @@ export class WorldManager {
         speed: 58,
         damageMultiplier: 1,
         life: 0,
+        targetLane: 0,
       });
     }
 
@@ -1512,35 +1642,7 @@ export class WorldManager {
     const wispCount = 24;
     this.cloudWispsInstanced = new THREE.InstancedMesh(wispGeo, this.cloudWispMat, wispCount);
     this.cloudWispsInstanced.frustumCulled = false;
-    for (let i = 0; i < wispCount; i++) {
-      const isHighCanopy = i % 3 === 0;
-      const side = i % 2 === 0 ? -1 : 1;
-      const x = isHighCanopy
-        ? (Math.random() - 0.5) * 64
-        : side * (22 + Math.random() * 34);
-      const y = isHighCanopy ? 21 + Math.random() * 11 : 3.5 + Math.random() * 11;
-      const z = i * 9 + 18;
-      const sx = 2.8 + Math.random() * 3.4;
-      const sy = 0.36 + Math.random() * 0.38;
-      const sz = 5.5 + Math.random() * 6.5;
-      this.cloudWispData.push({
-        x,
-        y,
-        z,
-        sx,
-        sy,
-        sz,
-        vx: (side * -1) * (0.3 + Math.random() * 0.45),
-        vz: 1.4 + Math.random() * 2.0,
-        phase: Math.random() * Math.PI * 2,
-      });
-      _dummy.position.set(x, y, z);
-      _dummy.rotation.set(0, (Math.random() - 0.5) * 0.2, 0);
-      _dummy.scale.set(sx, sy, sz);
-      _dummy.updateMatrix();
-      this.cloudWispsInstanced.setMatrixAt(i, _dummy.matrix);
-    }
-    this.cloudWispsInstanced.instanceMatrix.needsUpdate = true;
+    this.cloudWispsInstanced.visible = false;
     this.scene.add(this.cloudWispsInstanced);
 
     // 9. Distant Floating Sky Islands (recycled infinitely)
@@ -1608,6 +1710,9 @@ export class WorldManager {
     this.skyDome.renderOrder = -10;
     this.scene.add(this.skyDome);
 
+    // 11b. 3D Floating Sky Storm Clouds, Aurora Curtains, & Starry Nebula Ensembles
+    this.build3DWeatherVolumetrics();
+
     // 12. Optional Post-Processing Bloom + Clarity Composer & Low-End Auto Scaling
     this.qualitySetting = quality;
     this.applyEffectiveRenderTuning();
@@ -1639,6 +1744,247 @@ export class WorldManager {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.needsUpdate = true;
     return tex;
+  }
+
+  private createAuroraCurtainTexture(): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const gradV = ctx.createLinearGradient(0, 128, 0, 0);
+      gradV.addColorStop(0.0, 'rgba(16, 185, 129, 0)');
+      gradV.addColorStop(0.18, 'rgba(16, 185, 129, 0.85)');
+      gradV.addColorStop(0.5, 'rgba(34, 211, 238, 0.72)');
+      gradV.addColorStop(0.82, 'rgba(168, 85, 247, 0.48)');
+      gradV.addColorStop(1.0, 'rgba(168, 85, 247, 0)');
+      ctx.fillStyle = gradV;
+      ctx.fillRect(0, 0, 256, 128);
+
+      // Vertical luminous curtain striations + edge fade
+      for (let x = 0; x < 256; x += 4) {
+        const edgeFade = Math.sin((x / 256) * Math.PI);
+        const streak = 0.35 + 0.65 * Math.abs(Math.sin(x * 0.14));
+        ctx.fillStyle = `rgba(255, 255, 255, ${(edgeFade * streak * 0.28).toFixed(3)})`;
+        ctx.fillRect(x, 12, 2, 100);
+      }
+
+      const edgeMask = ctx.createLinearGradient(0, 0, 256, 0);
+      edgeMask.addColorStop(0, 'rgba(0,0,0,1)');
+      edgeMask.addColorStop(0.14, 'rgba(0,0,0,0)');
+      edgeMask.addColorStop(0.86, 'rgba(0,0,0,0)');
+      edgeMask.addColorStop(1, 'rgba(0,0,0,1)');
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.fillStyle = edgeMask;
+      ctx.fillRect(0, 0, 256, 128);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  private createNebulaGlowTexture(): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+      grad.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+      grad.addColorStop(0.28, 'rgba(232, 121, 249, 0.65)');
+      grad.addColorStop(0.62, 'rgba(56, 189, 248, 0.28)');
+      grad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 128, 128);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  private build3DWeatherVolumetrics() {
+    // 1. Floating Storm Cloud Clusters (outer sky flanks, glowing lightning cores)
+    this.stormCloudGroup = new THREE.Group();
+    this.stormCloudGroup.visible = false;
+    const stormLobeGeo = new THREE.IcosahedronGeometry(3.8, 1);
+    const stormCoreGeo = new THREE.SphereGeometry(2.1, 10, 8);
+    this.sharedGeometries.add(stormLobeGeo);
+    this.sharedGeometries.add(stormCoreGeo);
+
+    const stormCount = 10;
+    for (let i = 0; i < stormCount; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const baseX = side * (16 + (i % 3) * 5.5);
+      const baseY = 9.5 + (i % 4) * 2.4;
+      const z = 18 + i * 24;
+
+      const shellMat = new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        emissive: 0x0f172a,
+        emissiveIntensity: 0.35,
+        roughness: 0.92,
+        metalness: 0.1,
+        transparent: true,
+        opacity: 0.0,
+      });
+      const coreMat = new THREE.MeshBasicMaterial({
+        color: 0x7dd3fc,
+        transparent: true,
+        opacity: 0.0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      this.sharedMaterials.add(shellMat);
+      this.sharedMaterials.add(coreMat);
+
+      const group = new THREE.Group();
+      const m1 = new THREE.Mesh(stormLobeGeo, shellMat);
+      m1.scale.set(1.5, 0.72, 1.35);
+      const m2 = new THREE.Mesh(stormLobeGeo, shellMat);
+      m2.position.set(3.2, 0.45, 0.9);
+      m2.scale.set(1.15, 0.62, 1.0);
+      const m3 = new THREE.Mesh(stormLobeGeo, shellMat);
+      m3.position.set(-2.9, 0.25, -0.8);
+      m3.scale.set(1.05, 0.58, 1.1);
+      const lightningCore = new THREE.Mesh(stormCoreGeo, coreMat);
+      lightningCore.position.set(0, -0.65, 0);
+      lightningCore.scale.set(1.85, 0.48, 1.3);
+
+      group.add(m1, m2, m3, lightningCore);
+      group.position.set(baseX, baseY, z);
+      this.stormCloudGroup.add(group);
+      this.stormClouds.push({
+        group,
+        shellMat,
+        coreMat,
+        baseX,
+        baseY,
+        z,
+        driftSpeed: 0.65 + (i % 3) * 0.28,
+        phase: i * 1.15,
+      });
+    }
+    this.scene.add(this.stormCloudGroup);
+
+    // 2. 3D Undulating Aurora Curtain Ribbons arcing high over left & right sky flanks
+    this.auroraCurtainGroup = new THREE.Group();
+    this.auroraTexture = this.createAuroraCurtainTexture();
+    const auroraGeo = new THREE.PlaneGeometry(36, 15, 16, 4);
+    // Curve ribbon gently inward to wrap high sky horizon cleanly
+    const posAttr = auroraGeo.attributes.position as THREE.BufferAttribute;
+    for (let idx = 0; idx < posAttr.count; idx++) {
+      const px = posAttr.getX(idx);
+      const py = posAttr.getY(idx);
+      const curveZ = Math.sin((px / 36) * Math.PI) * 5.2 + Math.cos(py * 0.35) * 1.1;
+      posAttr.setZ(idx, curveZ);
+    }
+    auroraGeo.computeVertexNormals();
+    this.sharedGeometries.add(auroraGeo);
+
+    const auroraCount = 8;
+    for (let i = 0; i < auroraCount; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const baseX = side * (23 + (i % 2) * 7);
+      const baseY = 17 + (i % 3) * 3.5;
+      const z = 30 + i * 32;
+      const mat = new THREE.MeshBasicMaterial({
+        map: this.auroraTexture,
+        color: i % 2 === 0 ? 0x34d399 : 0x38bdf8,
+        transparent: true,
+        opacity: 0.0,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+      });
+      this.sharedMaterials.add(mat);
+      const mesh = new THREE.Mesh(auroraGeo, mat);
+      mesh.position.set(baseX, baseY, z);
+      mesh.rotation.y = side * -1.18;
+      mesh.rotation.x = 0.14;
+      this.auroraCurtainGroup.add(mesh);
+      this.auroraCurtains.push({
+        mesh,
+        mat,
+        baseX,
+        baseY,
+        z,
+        phase: i * 0.9,
+      });
+    }
+    this.scene.add(this.auroraCurtainGroup);
+
+    // 3. 3D Starry Nebula Mist & Diamond Star Clusters
+    this.nebulaClusterGroup = new THREE.Group();
+    this.nebulaClusterGroup.visible = false;
+    this.nebulaTexture = this.createNebulaGlowTexture();
+    const hazePlaneGeo = new THREE.PlaneGeometry(18, 13);
+    const starOctaGeo = new THREE.OctahedronGeometry(0.45, 0);
+    this.sharedGeometries.add(hazePlaneGeo);
+    this.sharedGeometries.add(starOctaGeo);
+
+    const nebCount = 10;
+    for (let i = 0; i < nebCount; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const baseX = side * (17 + (i % 3) * 5.2);
+      const baseY = 11 + (i % 4) * 3.1;
+      const z = 24 + i * 26;
+
+      const hazeMat = new THREE.MeshBasicMaterial({
+        map: this.nebulaTexture,
+        color: i % 3 === 0 ? 0xe879f9 : i % 3 === 1 ? 0x22d3ee : 0x818cf8,
+        transparent: true,
+        opacity: 0.0,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+      });
+      const starMat = new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        transparent: true,
+        opacity: 0.0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      this.sharedMaterials.add(hazeMat);
+      this.sharedMaterials.add(starMat);
+
+      const group = new THREE.Group();
+      const planeA = new THREE.Mesh(hazePlaneGeo, hazeMat);
+      planeA.rotation.y = side * -0.45;
+      const planeB = new THREE.Mesh(hazePlaneGeo, hazeMat);
+      planeB.rotation.set(0.25, side * -0.95, 0.35);
+      planeB.scale.setScalar(0.8);
+      group.add(planeA, planeB);
+
+      for (let s = 0; s < 4; s++) {
+        const star = new THREE.Mesh(starOctaGeo, starMat);
+        const angle = (s / 4) * Math.PI * 2 + i;
+        star.position.set(
+          Math.cos(angle) * (3.2 + s * 0.7),
+          Math.sin(angle) * (2.2 + s * 0.5),
+          (s - 1.5) * 1.4
+        );
+        group.add(star);
+      }
+
+      group.position.set(baseX, baseY, z);
+      this.nebulaClusterGroup.add(group);
+      this.nebulaClusters.push({
+        group,
+        hazeMat,
+        starMat,
+        baseX,
+        baseY,
+        z,
+        phase: i * 1.3,
+      });
+    }
+    this.scene.add(this.nebulaClusterGroup);
   }
 
   private createDeckSurfaceTextures(
@@ -1846,8 +2192,8 @@ export class WorldManager {
     if (this.composer) {
       if (this.sharpenPass) {
         this.sharpenPass.enabled = this.adaptivePerfTier === 0;
-        this.sharpenPass.uniforms.uSharpness.value = quality === 'high' ? 0.76 : 0.48;
-        this.sharpenPass.uniforms.uContrast.value = 1.05;
+        this.sharpenPass.uniforms.uSharpness.value = quality === 'high' ? 0.82 : 0.54;
+        this.sharpenPass.uniforms.uContrast.value = 1.06;
       }
       if (this.bloomPass) {
         this.bloomPass.enabled = true;
@@ -1898,9 +2244,9 @@ export class WorldManager {
 
       const bloomPass = new UnrealBloomPass(
         new THREE.Vector2(safeW, safeH),
-        0.13,
-        0.24,
-        0.91
+        0.1,
+        0.16,
+        0.94
       );
       composer.addPass(bloomPass);
 
@@ -1912,8 +2258,8 @@ export class WorldManager {
         Math.max(1, safeW * pixelRatio),
         Math.max(1, safeH * pixelRatio)
       );
-      sharpenPass.uniforms.uSharpness.value = quality === 'high' ? 0.76 : 0.48;
-      sharpenPass.uniforms.uContrast.value = 1.05;
+      sharpenPass.uniforms.uSharpness.value = quality === 'high' ? 0.82 : 0.54;
+      sharpenPass.uniforms.uContrast.value = 1.06;
       sharpenPass.enabled = this.adaptivePerfTier === 0;
       composer.addPass(sharpenPass);
 
@@ -2136,9 +2482,9 @@ export class WorldManager {
 
     if (shouldUseComposer && this.composer && this.bloomPass) {
       try {
-        const targetBloom = isDashing ? 0.78 : 0.13;
-        const targetRadius = isDashing ? 0.54 : 0.24;
-        const targetThreshold = isDashing ? 0.52 : 0.91;
+        const targetBloom = isDashing ? 0.72 : 0.1;
+        const targetRadius = isDashing ? 0.48 : 0.16;
+        const targetThreshold = isDashing ? 0.56 : 0.94;
         this.currentBloomStrength = THREE.MathUtils.damp(
           this.currentBloomStrength,
           targetBloom,
@@ -2173,30 +2519,70 @@ export class WorldManager {
     _maxScale: number = 2.8,
     _duration: number = 0.36
   ) {
-    // Completely disabled round smoke / pollution ring animations
+    // Strictly disabled round ring / smoke effects
     return;
   }
 
-  // Spawn 3D sparkle burst at collected coin / crystal / gate position (InstancedMesh single draw call)
+  // Spawn crisp directional light-ray sparkles (zero round smoke puffs) at pickup/impact position
   public spawnPickupBurst(
-    _pos: THREE.Vector3,
-    _colorHex: number,
-    _sparkCount: number = 10,
+    pos: THREE.Vector3,
+    colorHex: number,
+    sparkCount: number = 8,
     _withRing: boolean = false,
-    _ringColorHex?: number
+    secondaryHex?: number
   ) {
-    // Completely disabled smoke / pollution puffs on collection
-    return;
+    const rayCount = Math.max(3, Math.round(sparkCount * this.particleComplexityScale));
+    let spawned = 0;
+    for (let i = 0; i < this.neonStreakPool.length && spawned < rayCount; i++) {
+      const s = this.neonStreakPool[i];
+      if (s.life <= 0) {
+        const life = 0.18 + Math.random() * 0.12;
+        s.life = life;
+        s.maxLife = life;
+        s.gravity = 0;
+
+        const angle = (spawned / Math.max(1, rayCount)) * Math.PI * 2 + Math.random() * 0.4;
+        const speed = 3.8 + Math.random() * 3.5;
+        const vx = Math.cos(angle) * speed;
+        const vy = 1.6 + Math.random() * 3.6;
+        const vz = Math.sin(angle) * speed * 0.5;
+
+        s.pos.set(pos.x, pos.y + 0.15, pos.z);
+        s.vel.set(vx, vy, vz);
+
+        const yaw = Math.atan2(vx, -vz);
+        const pitch = Math.atan2(vy, Math.hypot(vx, vz));
+        s.rot.set(pitch, yaw, 0);
+        s.scaleVec.set(0.42, 0.42, 0.85 + Math.random() * 0.55);
+        s.spin.set(0, 0, (Math.random() - 0.5) * 6);
+
+        const useAlt = secondaryHex !== undefined && spawned % 2 === 1;
+        _pColor.setHex(useAlt ? secondaryHex : colorHex);
+        _pDummy.position.copy(s.pos);
+        _pDummy.rotation.copy(s.rot);
+        _pDummy.scale.copy(s.scaleVec);
+        _pDummy.updateMatrix();
+        this.neonStreakInstanced.setMatrixAt(s.index, _pDummy.matrix);
+        this.neonStreakInstanced.setColorAt(s.index, _pColor);
+        this.activeNeonStreaks.push(s);
+        spawned++;
+      }
+    }
+
+    if (spawned > 0) {
+      this.neonStreakInstanced.instanceMatrix.needsUpdate = true;
+      if (this.neonStreakInstanced.instanceColor) {
+        this.neonStreakInstanced.instanceColor.needsUpdate = true;
+      }
+    }
   }
 
-  public spawnCoinSparks(_pos: THREE.Vector3) {
-    // Completely removed round smoke / pollution on coin collection
-    return;
+  public spawnCoinSparks(pos: THREE.Vector3) {
+    this.spawnPickupBurst(pos, 0xfde047, 6, false, 0xffffff);
   }
 
-  public spawnCrystalSparks(_pos: THREE.Vector3) {
-    // Completely removed round smoke / pollution on crystal collection
-    return;
+  public spawnCrystalSparks(pos: THREE.Vector3) {
+    this.spawnPickupBurst(pos, 0x38bdf8, 10, false, 0xe879f9);
   }
 
   public setTrailCosmetic(trail: TrailCosmetic) {
@@ -2204,15 +2590,33 @@ export class WorldManager {
   }
 
   /**
-   * Dazzling customizable particle trails behind the hero during runs, high-speed dashes,
-   * speed boosts, Rift jumps, and double-jump flips.
+   * Dazzling customizable light-ray trails behind the hero during runs, high-speed dashes,
+   * speed boosts, Sky-Rail grinding, Hover-Glide wingtips, and Rift jumps.
    */
   public spawnTrailParticleBurst(
     heroPos: THREE.Vector3,
-    kind: 'run' | 'dash' | 'jump' | 'double_jump' | 'speed',
+    kind: 'run' | 'dash' | 'jump' | 'double_jump' | 'speed' | 'grind' | 'glide',
     isBurstStart: boolean = false
   ) {
-    if ((kind as string) === 'run') return;
+    if (kind === 'run') return;
+    if (kind === 'grind') {
+      this.spawnNeonStreakBurst(
+        _trailCenter.set(heroPos.x, heroPos.y + 0.14, heroPos.z - 0.18),
+        [0xfde047, 0x38bdf8, 0xf97316, 0xffffff],
+        isBurstStart ? 10 : 4,
+        1.45,
+        1.35
+      );
+      return;
+    }
+    if (kind === 'glide') {
+      const wingLeft = _trailCenter.set(heroPos.x - 1.12, heroPos.y + 1.35, heroPos.z - 0.25);
+      this.spawnNeonStreakBurst(wingLeft, [0x22d3ee, 0x34d399], isBurstStart ? 6 : 2, 1.1, 1.45);
+      const wingRight = _trailCenter.set(heroPos.x + 1.12, heroPos.y + 1.35, heroPos.z - 0.25);
+      this.spawnNeonStreakBurst(wingRight, [0x22d3ee, 0x34d399], isBurstStart ? 6 : 2, 1.1, 1.45);
+      return;
+    }
+
     const trail = this.activeTrail;
     const colors = trail.colors.length > 0 ? trail.colors : [0x38bdf8, 0x22d3ee, 0xe0f2fe];
     const isRainbow = trail.style === 'rainbow';
@@ -2220,9 +2624,7 @@ export class WorldManager {
     const isPrism = trail.style === 'prism';
 
     const rawCount =
-      kind === 'run'
-        ? 2
-        : kind === 'double_jump'
+      kind === 'double_jump'
         ? 14
         : kind === 'jump'
         ? 6
@@ -2236,18 +2638,15 @@ export class WorldManager {
       Math.round(rawCount * this.particleComplexityScale)
     );
 
-    const yOffset =
-      kind === 'run' ? 0.45 : kind === 'jump' || kind === 'double_jump' ? 0.18 : 0.72;
-    _trailCenter.set(heroPos.x, heroPos.y + yOffset, heroPos.z - (kind === 'run' ? 0.32 : 0.15));
+    const yOffset = kind === 'jump' || kind === 'double_jump' ? 0.18 : 0.72;
+    _trailCenter.set(heroPos.x, heroPos.y + yOffset, heroPos.z - 0.15);
 
     let spawned = 0;
     for (let i = 0; i < this.particlePool.length && spawned < sparkCount; i++) {
       const p = this.particlePool[i];
       if (p.life <= 0) {
         const life =
-          kind === 'run'
-            ? 0.24 + Math.random() * 0.12
-            : kind === 'double_jump'
+          kind === 'double_jump'
             ? 0.42 + Math.random() * 0.16
             : kind === 'jump'
             ? 0.28 + Math.random() * 0.12
@@ -2257,20 +2656,16 @@ export class WorldManager {
 
         p.life = life;
         p.maxLife = life;
-        p.gravity = isFlame ? -2.4 : kind === 'double_jump' ? 3.5 : kind === 'run' ? 0.4 : -0.6;
+        p.gravity = isFlame ? -2.4 : kind === 'double_jump' ? 3.5 : -0.6;
 
-        // Twin ribbon offset during dash/speed/run sprints
+        // Twin ribbon offset during dash/speed sprints
         const laneSide = spawned % 2 === 0 ? -0.26 : 0.26;
         const spreadX =
-          kind === 'run'
-            ? laneSide * 0.7 + (Math.random() - 0.5) * 0.18
-            : kind === 'dash' || kind === 'speed'
+          kind === 'dash' || kind === 'speed'
             ? laneSide + (Math.random() - 0.5) * 0.24
             : (Math.random() - 0.5) * 0.5;
         const spreadY =
-          kind === 'run'
-            ? Math.random() * 0.35
-            : kind === 'dash' || kind === 'speed'
+          kind === 'dash' || kind === 'speed'
             ? (Math.random() - 0.3) * 0.65
             : Math.random() * 0.25;
 
@@ -2281,16 +2676,11 @@ export class WorldManager {
         );
         p.rot.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
 
-        const thick =
-          kind === 'run'
-            ? (isPrism ? 0.55 : 0.42) + Math.random() * 0.25
-            : isPrism
-            ? 0.78 + Math.random() * 0.45
-            : 0.56 + Math.random() * 0.4;
+        const thick = isPrism
+          ? 0.78 + Math.random() * 0.45
+          : 0.56 + Math.random() * 0.4;
         const streak =
-          kind === 'run'
-            ? 1.05 + Math.random() * 0.5
-            : kind === 'dash' || kind === 'speed'
+          kind === 'dash' || kind === 'speed'
             ? 2.0 + Math.random() * 1.15
             : 1.15 + Math.random() * 0.6;
         p.scaleVec.set(thick, isFlame ? streak * 1.15 : thick, streak);
@@ -2307,13 +2697,7 @@ export class WorldManager {
         this.particleInstanced.setColorAt(p.index, _pColor);
 
         const angle = (spawned / Math.max(1, sparkCount)) * Math.PI * 2 + Math.random() * 0.35;
-        if (kind === 'run') {
-          p.vel.set(
-            (Math.random() - 0.5) * 1.1,
-            (isFlame ? 1.5 : 0.5) + Math.random() * 1.0,
-            -3.2 - Math.random() * 2.2
-          );
-        } else if (kind === 'double_jump') {
+        if (kind === 'double_jump') {
           const rad = 3.4 + Math.random() * 2.4;
           p.vel.set(Math.cos(angle) * rad, 1.4 + Math.random() * 2.5, Math.sin(angle) * rad - 2.0);
         } else if (kind === 'jump') {
@@ -2650,16 +3034,18 @@ export class WorldManager {
   public launchBladeWave(
     heroPos: THREE.Vector3,
     colorHex: number = 0x38bdf8,
-    damageMultiplier: number = 1.0
+    damageMultiplier: number = 1.0,
+    targetLane: -1 | 0 | 1 = 0
   ) {
     const wave = this.bladeWaves.find((w) => !w.active);
     if (!wave) return;
 
     wave.active = true;
-    wave.speed = 62;
+    wave.speed = 64;
     wave.damageMultiplier = damageMultiplier;
+    wave.targetLane = targetLane;
     wave.life = 0.72;
-    wave.pos.set(heroPos.x, heroPos.y + 1.25, heroPos.z + 1.2);
+    wave.pos.set(targetLane * 2.6, heroPos.y + 1.25, heroPos.z + 1.2);
     wave.mesh.position.copy(wave.pos);
     wave.mesh.scale.setScalar(1.25);
     (wave.mesh.material as THREE.MeshBasicMaterial).color.setHex(colorHex);
@@ -2756,6 +3142,14 @@ export class WorldManager {
       this.scene.remove(p.mesh);
       this.disposeObject3D(p.mesh);
     });
+    this.skyRails.forEach((r) => {
+      this.scene.remove(r.mesh);
+      this.disposeObject3D(r.mesh);
+    });
+    this.glideZones.forEach((g) => {
+      this.scene.remove(g.mesh);
+      this.disposeObject3D(g.mesh);
+    });
     this.obstacles.forEach((o) => {
       this.scene.remove(o.mesh);
       this.disposeObject3D(o.mesh);
@@ -2772,9 +3166,42 @@ export class WorldManager {
       this.scene.remove(this.finishPortal);
       this.disposeObject3D(this.finishPortal);
     }
+    this.wallRuns.forEach((w) => {
+      this.scene.remove(w.mesh);
+      this.disposeObject3D(w.mesh);
+    });
+    this.speedGates.forEach((g) => {
+      this.scene.remove(g.mesh);
+      this.disposeObject3D(g.mesh);
+    });
+    this.grappleAnchors.forEach((ga) => {
+      this.scene.remove(ga.mesh);
+      this.disposeObject3D(ga.mesh);
+    });
+    if (this.grappleRopeLine) {
+      this.grappleRopeLine.visible = false;
+    }
+    this.gravityTunnels.forEach((gt) => {
+      this.scene.remove(gt.mesh);
+      this.disposeObject3D(gt.mesh);
+    });
+    this.supplyDrops.forEach((sd) => {
+      this.scene.remove(sd.mesh);
+      this.disposeObject3D(sd.mesh);
+    });
+    if (this.ghostRunnerGroup) {
+      this.ghostRunnerGroup.visible = false;
+    }
     this.disposeCurrentBoss();
 
     this.platforms = [];
+    this.skyRails = [];
+    this.wallRuns = [];
+    this.speedGates = [];
+    this.grappleAnchors = [];
+    this.gravityTunnels = [];
+    this.supplyDrops = [];
+    this.glideZones = [];
     this.obstacles = [];
     this.collectibles = [];
     this.tutorialGuides = [];
@@ -2793,8 +3220,8 @@ export class WorldManager {
         : {
             title:
               this.adaptiveDensityFactor > 1.15
-                ? '⚡ OVERDRIVE LAUNCH · PISTONS & DRONES ACTIVE!'
-                : '🚀 RIFT LAUNCH · SURGE RINGS & DRONES AHEAD!',
+                ? '⚡ OVERDRIVE LAUNCH · SKY RAILS & GLIDE GATES ACTIVE!'
+                : '🚀 RIFT LAUNCH · SKY RAILS & GLIDE GATES AHEAD!',
             tone: this.adaptiveDensityFactor > 1.15 ? 'amber' : 'cyan',
             id: Date.now(),
           };
@@ -2852,7 +3279,7 @@ export class WorldManager {
       w.mesh.visible = false;
     }
 
-    // Reset distant scenery & peripheral cloud wisps Z positions cleanly
+    // Reset distant scenery
     this.cloudData.forEach((c, i) => {
       c.z = i * 18 + 20;
       _dummy.position.set(c.x, c.y, c.z);
@@ -2861,22 +3288,36 @@ export class WorldManager {
       this.cloudsInstanced.setMatrixAt(i, _dummy.matrix);
     });
     this.cloudsInstanced.instanceMatrix.needsUpdate = true;
-
-    this.cloudWispData.forEach((w, i) => {
-      w.z = i * 9 + 18;
-      _dummy.position.set(w.x, w.y, w.z);
-      _dummy.rotation.set(0, 0, 0);
-      _dummy.scale.set(w.sx, w.sy, w.sz);
-      _dummy.updateMatrix();
-      this.cloudWispsInstanced.setMatrixAt(i, _dummy.matrix);
-    });
-    this.cloudWispsInstanced.instanceMatrix.needsUpdate = true;
+    this.cloudWispsInstanced.visible = false;
 
     this.distantIslands.forEach((isl, i) => {
       isl.position.z = i * 45;
     });
 
-    // Apply initial shader skybox, linear distant fog, and crisp lighting colors
+    this.stormClouds.forEach((sc, i) => {
+      sc.z = 18 + i * 24;
+      sc.group.position.set(sc.baseX, sc.baseY, sc.z);
+      sc.shellMat.opacity = 0;
+      sc.coreMat.opacity = 0;
+    });
+    this.stormCloudGroup.visible = false;
+
+    this.auroraCurtains.forEach((ac, i) => {
+      ac.z = 30 + i * 32;
+      ac.mesh.position.set(ac.baseX, ac.baseY, ac.z);
+      ac.mat.opacity = levelConfig.id === 0 ? 0.34 : 0.22;
+    });
+    this.auroraCurtainGroup.visible = true;
+
+    this.nebulaClusters.forEach((nc, i) => {
+      nc.z = 24 + i * 26;
+      nc.group.position.set(nc.baseX, nc.baseY, nc.z);
+      nc.hazeMat.opacity = 0;
+      nc.starMat.opacity = 0;
+    });
+    this.nebulaClusterGroup.visible = false;
+
+    // Apply initial shader skybox, ultra-clear distant fog, and crisp lighting colors
     if (levelConfig.id === ENDLESS_LEVEL_ID) {
       const initialPreset = ENDLESS_ATMOSPHERES[0];
       this.currentAtmosphereLabel = initialPreset.label;
@@ -2894,8 +3335,8 @@ export class WorldManager {
       this.scene.background = new THREE.Color(initialPreset.skyTop);
       if (this.scene.fog instanceof THREE.Fog) {
         this.scene.fog.color.setHex(initialPreset.fog);
-        this.scene.fog.near = 145;
-        this.scene.fog.far = 500;
+        this.scene.fog.near = 265;
+        this.scene.fog.far = 680;
       }
       this.dirLight.color.setHex(initialPreset.sun);
       this.dirLight.intensity = initialPreset.dirIntensity;
@@ -2916,8 +3357,8 @@ export class WorldManager {
       this.scene.background = new THREE.Color(levelConfig.skyColors.top);
       if (this.scene.fog instanceof THREE.Fog) {
         this.scene.fog.color.set(levelConfig.skyColors.fog);
-        this.scene.fog.near = 145;
-        this.scene.fog.far = 500;
+        this.scene.fog.near = 265;
+        this.scene.fog.far = 680;
       }
       this.dirLight.color.set(levelConfig.skyColors.sun);
       this.dirLight.intensity = 2.65;
@@ -2951,8 +3392,12 @@ export class WorldManager {
       return;
     }
 
-    // --- Boss Rush & Elite Sky Boss Arena Start ---
-    if (levelConfig.id === BOSS_RUSH_LEVEL_ID || levelConfig.id === ELITE_BOSS_LEVEL_ID) {
+    // --- Boss Rush, Elite Sky Boss & Daily Raid Arena Start ---
+    if (
+      levelConfig.id === BOSS_RUSH_LEVEL_ID ||
+      levelConfig.id === ELITE_BOSS_LEVEL_ID ||
+      levelConfig.id === DAILY_RAID_LEVEL_ID
+    ) {
       this.createPlatform(0, 0, 27.5, 9.2, 2, 95, false, false);
       this.spawnCoinLine(-2.6, 1.0, 12, 4);
       this.spawnCoinLine(2.6, 1.0, 12, 4);
@@ -3084,8 +3529,8 @@ export class WorldManager {
   }
 
   private buildTutorialTrack() {
-    // Full solid 210m safe sky-academy deck (zero bottomless fall hazards in Tutorial)
-    this.createPlatform(0, 0, 95, 9.2, 2, 230, false, false);
+    // Full solid 275m safe sky-academy deck (zero bottomless fall hazards in 30s Tutorial)
+    this.createPlatform(0, 0, 120, 9.2, 2, 285, false, false);
 
     // Step 1: Lane Shifting Hologram Guides
     this.spawnTutorialHologramGuide(2.6, 1.35, 18, 0x38bdf8, 'lane_left');
@@ -3103,19 +3548,23 @@ export class WorldManager {
     this.spawnLaserGrid(0, 1.45, 86);
     this.spawnCoinLine(0, 0.55, 83, 4);
 
-    // Step 4: Rift Dash Tunnel before Energy Gate
+    // Step 4: Rift Dash Tunnel -> Sky-Rail Grind
     this.spawnEnergyOrb(0, 1.2, 102);
     this.spawnTutorialHologramGuide(0, 1.7, 108, 0x38bdf8, 'dash_chevron');
-    this.spawnRiftGate(0, 1.8, 118);
+    this.spawnRiftGate(0, 1.8, 117);
+    this.spawnSkyRail(0, 1.35, 126, 18, 0xfacc15);
 
-    // Step 5: Sword Slash Hologram Target + 2x-5x Rift Orb Preview
-    this.spawnTutorialHologramGuide(0, 1.45, 138, 0xf43f5e, 'attack_target');
-    this.spawnRotatingBlade(0, 1.35, 144);
-    this.spawnPowerUp(0, 1.35, 156, 'powerup_multiplier');
-    this.spawnCrystal(0, 1.4, 166);
+    // Step 5: Thermal Updraft Hover-Glide Section (with safe safety deck beneath)
+    this.spawnGlideSection(152, 26, true);
+
+    // Step 6: Sword Slash Target + 2x-5x Rift Orb Preview + Finish Portal
+    this.spawnTutorialHologramGuide(0, 1.45, 194, 0xf43f5e, 'attack_target');
+    this.spawnSweeperDrone(0, 1.35, 202, 0.9, 1.6);
+    this.spawnPowerUp(0, 1.35, 214, 'powerup_multiplier');
+    this.spawnCrystal(0, 1.45, 224);
 
     // Finish Portal
-    this.createFinishPortal(0, 1.5, 185);
+    this.createFinishPortal(0, 1.5, 238);
     this.portalSpawned = true;
     this.nextSpawnZ = 999;
   }
@@ -3135,7 +3584,8 @@ export class WorldManager {
     const levelConfig = this.activeLevelConfig;
     const isEndless = levelConfig.id === ENDLESS_LEVEL_ID;
     const isBossRush = levelConfig.id === BOSS_RUSH_LEVEL_ID;
-    const isEliteBossStage = levelConfig.id === ELITE_BOSS_LEVEL_ID;
+    const isEliteBossStage =
+      levelConfig.id === ELITE_BOSS_LEVEL_ID || levelConfig.id === DAILY_RAID_LEVEL_ID;
     const isCampaignBossStage = !isEndless && !isBossRush && !isEliteBossStage && isBossLevel(levelConfig.id);
     const totalLength = levelConfig.trackLength;
     const lookaheadZ = heroZ + 170;
@@ -3323,13 +3773,104 @@ export class WorldManager {
         this.createPlatform(0, 0, this.nextSpawnZ + easySegLen / 2, 8.6, 2, easySegLen, false, false);
         const lane = lanes[this.spawnCounter % lanes.length];
         const altLane = lanes[(this.spawnCounter + 1) % lanes.length];
-        this.spawnCoinLine(lane, 1.0, this.nextSpawnZ + 4, 8);
-        this.spawnCoinLine(altLane, 1.0, this.nextSpawnZ + 12, 6);
+        if (this.spawnCounter % 3 === 1) {
+          // Optional elevated Sky-Rail bonus route alongside coin lane
+          this.spawnSkyRail(altLane, 1.8, this.nextSpawnZ + 3, 18, 0x38bdf8);
+          this.spawnCoinLine(lane, 1.0, this.nextSpawnZ + 4, 8);
+        } else if (this.spawnCounter % 4 === 2 && levelId >= 2) {
+          // Scenic Hover-Glide aerial bonus ring over safe deck
+          this.spawnGlideSection(this.nextSpawnZ + 3, 19, true);
+        } else {
+          this.spawnCoinLine(lane, 1.0, this.nextSpawnZ + 4, 8);
+          this.spawnCoinLine(altLane, 1.0, this.nextSpawnZ + 12, 6);
+        }
         if (this.spawnCounter % 2 === 0) {
           this.spawnPowerUp(altLane, 1.38, this.nextSpawnZ + 15, 'powerup_magnet');
         }
         this.nextSpawnZ += easySegLen;
         continue;
+      }
+
+      // Signature Magnetic Sky-Rail Grind Bridge across Floating Island Gaps (Stage 2+ & Endless)
+      if (!isEasyLevel && this.spawnCounter % 7 === 3) {
+        const mainLane = lanes[this.spawnCounter % lanes.length];
+        const twinLane = lanes[(this.spawnCounter + 1) % lanes.length];
+        const entryDeckLen = 8.5;
+        const railLen = 21.5;
+        const exitDeckLen = 8.0;
+        const gapSpan = 35.5;
+
+        // Entry floating island launch deck
+        this.createPlatform(0, 0, this.nextSpawnZ + entryDeckLen * 0.5, 8.2, 2, entryDeckLen, false, false);
+        // Primary boosted Magnetic Sky-Rail bridging the open sky chasm
+        this.spawnSkyRail(mainLane, 1.45, this.nextSpawnZ + 6.5, railLen, 0xfacc15, true);
+        // Secondary elevated magnetic rail on alternating lane for skill risk/reward
+        if (levelId >= 3 || isEndless) {
+          this.spawnSkyRail(twinLane, 2.0, this.nextSpawnZ + 7.5, railLen - 2.0, 0x22d3ee, true);
+        }
+        // Safe exit island deck with arrival speed pad & crystals
+        this.createPlatform(0, 0, this.nextSpawnZ + gapSpan - exitDeckLen * 0.5, 8.2, 2, exitDeckLen, false, false);
+        this.spawnSpeedPad(0, 0.05, this.nextSpawnZ + gapSpan - exitDeckLen + 2.4);
+        this.spawnCoinArc(0, 1.15, this.nextSpawnZ + gapSpan - 2.5, 3);
+        this.nextSpawnZ += gapSpan + 2.0;
+        continue;
+      }
+
+      // Signature Grapple-Hook Swing Chasm across broken sky islands (Stage 2+ & Endless)
+      if (!isEasyLevel && this.spawnCounter % 9 === 2) {
+        const entryDeckLen = 9.0;
+        const swingGap = 24.0;
+        const exitDeckLen = 9.0;
+        this.createPlatform(0, 0, this.nextSpawnZ + entryDeckLen * 0.5, 8.2, 2, entryDeckLen, false, false);
+        this.spawnGrappleAnchor(0, 6.4, this.nextSpawnZ + entryDeckLen + swingGap * 0.5);
+        this.spawnCoinArc(0, 3.2, this.nextSpawnZ + entryDeckLen + swingGap * 0.5, 5);
+        this.createPlatform(0, 0, this.nextSpawnZ + entryDeckLen + swingGap + exitDeckLen * 0.5, 8.4, 2, exitDeckLen, false, false);
+        this.spawnSpeedPad(0, 0.05, this.nextSpawnZ + entryDeckLen + swingGap + 2.5);
+        this.nextSpawnZ += entryDeckLen + swingGap + exitDeckLen + 1.5;
+        continue;
+      }
+
+      // Signature Hover-Glide Thermal Chasm Section (Level 6+ & Endless)
+      if (!isEasyLevel && this.spawnCounter % 9 === 5) {
+        const glideSpan = 30;
+        this.createPlatform(0, 0, this.nextSpawnZ + 4, 8.2, 2, 8, false, false);
+        this.spawnGlideSection(this.nextSpawnZ + 6.5, glideSpan - 6.5, false);
+        this.spawnSpeedGateRing(0, 2.35, this.nextSpawnZ + glideSpan * 0.52, 0x34d399);
+        this.nextSpawnZ += glideSpan + 1.5;
+        continue;
+      }
+
+      // Signature Holographic Wall-Run Canyon Section with Timed Speed-Gate Ring
+      if (!isEasyLevel && this.spawnCounter % 8 === 4 && this.nextSpawnZ >= 120) {
+        const side: -1 | 1 = this.spawnCounter % 16 === 4 ? -1 : 1;
+        const wallLen = 22;
+        const segLen = 28;
+        this.createPlatform(side * -1.4, 0, this.nextSpawnZ + segLen * 0.5, 4.8, 2, segLen, false, false);
+        this.spawnWallRunSegment(side, this.nextSpawnZ + 3, wallLen);
+        this.spawnSpeedGateRing(side * 2.55, 2.15, this.nextSpawnZ + 14.5, 0x22d3ee);
+        this.spawnCoinLine(side * 2.85, 2.1, this.nextSpawnZ + 6, 5);
+        this.nextSpawnZ += segLen + 1.5;
+        continue;
+      }
+
+      // Signature Gravity-Flip Inverted Sky Tunnel Section (Stage 2+ & Endless)
+      if (!isEasyLevel && this.spawnCounter % 11 === 7 && this.nextSpawnZ >= 140) {
+        const entryLen = 8.0;
+        const tunnelLen = 28.0;
+        const exitLen = 8.0;
+        this.createPlatform(0, 0, this.nextSpawnZ + entryLen * 0.5, 8.2, 2, entryLen, false, false);
+        this.spawnGravityTunnel(this.nextSpawnZ + entryLen, tunnelLen);
+        this.spawnCoinLine(0, 5.4, this.nextSpawnZ + entryLen + 4, 7);
+        this.createPlatform(0, 0, this.nextSpawnZ + entryLen + tunnelLen + exitLen * 0.5, 8.4, 2, exitLen, false, false);
+        this.spawnSpeedPad(0, 0.05, this.nextSpawnZ + entryLen + tunnelLen + 2.5);
+        this.nextSpawnZ += entryLen + tunnelLen + exitLen + 1.5;
+        continue;
+      }
+
+      // Timed Speed-Gate Ring Bonus Lanes on regular segments
+      if (!isEasyLevel && this.spawnCounter % 6 === 1 && this.nextSpawnZ >= 90) {
+        const gateLane = lanes[this.spawnCounter % lanes.length];
+        this.spawnSpeedGateRing(gateLane, 1.55, this.nextSpawnZ + 9, 0xfacc15);
       }
 
       // Red Glass Collapsible Skybridge between major obstacle sections (Level 6+ & Endless)
@@ -3618,6 +4159,61 @@ export class WorldManager {
         return true;
       });
     }
+
+    if (this.skyRails.length > 8) {
+      this.skyRails = this.skyRails.filter((r) => {
+        if (r.zEnd < cutoffZ) {
+          this.scene.remove(r.mesh);
+          this.disposeObject3D(r.mesh);
+          return false;
+        }
+        return true;
+      });
+    }
+
+    if (this.glideZones.length > 6) {
+      this.glideZones = this.glideZones.filter((g) => {
+        if (g.zEnd < cutoffZ) {
+          this.scene.remove(g.mesh);
+          this.disposeObject3D(g.mesh);
+          return false;
+        }
+        return true;
+      });
+    }
+
+    if (this.wallRuns.length > 6) {
+      this.wallRuns = this.wallRuns.filter((w) => {
+        if (w.zEnd < cutoffZ) {
+          this.scene.remove(w.mesh);
+          this.disposeObject3D(w.mesh);
+          return false;
+        }
+        return true;
+      });
+    }
+
+    if (this.grappleAnchors.length > 6) {
+      this.grappleAnchors = this.grappleAnchors.filter((ga) => {
+        if (ga.z < cutoffZ) {
+          this.scene.remove(ga.mesh);
+          this.disposeObject3D(ga.mesh);
+          return false;
+        }
+        return true;
+      });
+    }
+
+    if (this.speedGates.length > 10) {
+      this.speedGates = this.speedGates.filter((g) => {
+        if (g.z < cutoffZ) {
+          this.scene.remove(g.mesh);
+          this.disposeObject3D(g.mesh);
+          return false;
+        }
+        return true;
+      });
+    }
   }
 
   // --- Platform Creation with 3-Lane Visual Markings ---
@@ -3858,6 +4454,601 @@ export class WorldManager {
       collected: false,
       value: 1,
     });
+  }
+
+  public spawnWallRunSegment(side: -1 | 1, zStart: number, length: number) {
+    const group = new THREE.Group();
+    const xWall = side * 3.85;
+    const zEnd = zStart + length;
+    const midZ = zStart + length * 0.5;
+    const wallHeight = 4.2;
+
+    const panelGeo = new THREE.BoxGeometry(0.28, wallHeight, length);
+    const panelMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      emissive: side === -1 ? 0x06b6d4 : 0xa855f7,
+      emissiveIntensity: 0.72,
+      roughness: 0.2,
+      metalness: 0.75,
+      transparent: true,
+      opacity: 0.86,
+    });
+    const wallMesh = new THREE.Mesh(panelGeo, panelMat);
+    wallMesh.position.y = wallHeight * 0.5 + 0.1;
+    group.add(wallMesh);
+
+    const railGeo = new THREE.BoxGeometry(0.36, 0.16, length + 0.4);
+    const railMat = new THREE.MeshBasicMaterial({
+      color: side === -1 ? 0x67e8f9 : 0xe879f9,
+    });
+    const topRail = new THREE.Mesh(railGeo, railMat);
+    topRail.position.y = wallHeight + 0.18;
+    const botRail = new THREE.Mesh(railGeo, railMat);
+    botRail.position.y = 0.2;
+    group.add(topRail, botRail);
+
+    // Animated inner neon chevron markers guiding player momentum along the wall face
+    const chevronMeshes: THREE.Mesh[] = [];
+    const chevGeo = new THREE.BoxGeometry(0.08, 1.35, 0.45);
+    const chevMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+    });
+    const chevCount = Math.max(4, Math.floor(length / 3.8));
+    for (let i = 0; i < chevCount; i++) {
+      const cz = -length * 0.44 + (i / Math.max(1, chevCount - 1)) * (length * 0.88);
+      const chev = new THREE.Mesh(chevGeo, chevMat);
+      chev.position.set(-side * 0.18, 2.05, cz);
+      chev.rotation.x = 0.48;
+      group.add(chev);
+      chevronMeshes.push(chev);
+    }
+
+    group.position.set(xWall, 0, midZ);
+    this.scene.add(group);
+
+    this.wallRuns.push({
+      id: `wallrun_${Math.round(zStart)}_${side}`,
+      side,
+      xWall,
+      yBottom: 0.4,
+      yTop: wallHeight + 0.25,
+      zStart,
+      zEnd,
+      mesh: group,
+      chevronMeshes,
+    });
+  }
+
+  public spawnSpeedGateRing(
+    x: number,
+    y: number,
+    z: number,
+    colorHex: number = 0x22d3ee
+  ) {
+    const group = new THREE.Group();
+    const radius = 1.68;
+
+    const outerGeo = new THREE.TorusGeometry(radius, 0.11, 10, 28);
+    const outerMat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.96,
+      blending: THREE.AdditiveBlending,
+    });
+    const outerRing = new THREE.Mesh(outerGeo, outerMat);
+    group.add(outerRing);
+
+    const timerGeo = new THREE.TorusGeometry(radius - 0.28, 0.065, 8, 24);
+    const timerMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.88,
+      blending: THREE.AdditiveBlending,
+    });
+    const timerRing = new THREE.Mesh(timerGeo, timerMat);
+    group.add(timerRing);
+
+    // Subtle ground beacon pole so airborne/ground gates stay crystal clear from afar
+    if (y > 0.8) {
+      const beaconGeo = new THREE.CylinderGeometry(0.05, 0.09, Math.max(0.2, y - radius * 0.85), 6);
+      const beaconMat = new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.42,
+      });
+      const beacon = new THREE.Mesh(beaconGeo, beaconMat);
+      beacon.position.y = -(y * 0.5);
+      group.add(beacon);
+    }
+
+    group.position.set(x, y, z);
+    this.scene.add(group);
+
+    this.speedGates.push({
+      id: `sgate_${Math.round(z)}_${Math.round(x * 10)}`,
+      x,
+      y,
+      z,
+      radius,
+      triggered: false,
+      expired: false,
+      countdown: 9.5,
+      maxCountdown: 9.5,
+      mesh: group,
+      outerRing,
+      timerRing,
+    });
+  }
+
+  public spawnGrappleAnchor(x: number, y: number, z: number) {
+    const group = new THREE.Group();
+    const core = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.62, 0),
+      new THREE.MeshBasicMaterial({ color: 0xfde047 })
+    );
+    group.add(core);
+
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(1.45, 0.1, 10, 28),
+      new THREE.MeshBasicMaterial({
+        color: 0x22d3ee,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    group.add(ring);
+
+    // Subtle vertical beacon stem so players spot grapple hooks early
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.04, 0.08, 4.4, 6),
+      new THREE.MeshBasicMaterial({
+        color: 0x22d3ee,
+        transparent: true,
+        opacity: 0.35,
+      })
+    );
+    beam.position.y = -2.2;
+    group.add(beam);
+
+    group.position.set(x, y, z);
+    this.scene.add(group);
+
+    this.grappleAnchors.push({
+      id: `grapple_${Math.round(z)}_${Math.round(x * 10)}`,
+      x,
+      y,
+      z,
+      used: false,
+      mesh: group,
+      ring,
+    });
+  }
+
+  public updateGrappleRope(from: THREE.Vector3, toX: number, toY: number, toZ: number) {
+    if (!this.grappleRopeLine) {
+      const geo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(),
+        new THREE.Vector3(),
+      ]);
+      const mat = new THREE.LineBasicMaterial({
+        color: 0x67e8f9,
+        transparent: true,
+        opacity: 0.98,
+      });
+      this.grappleRopeLine = new THREE.Line(geo, mat);
+      this.grappleRopeLine.frustumCulled = false;
+      this.scene.add(this.grappleRopeLine);
+    }
+    const posAttr = this.grappleRopeLine.geometry.getAttribute('position') as THREE.BufferAttribute;
+    posAttr.setXYZ(0, from.x, from.y + 1.25, from.z);
+    posAttr.setXYZ(1, toX, toY, toZ);
+    posAttr.needsUpdate = true;
+    this.grappleRopeLine.visible = true;
+  }
+
+  public hideGrappleRope() {
+    if (this.grappleRopeLine) {
+      this.grappleRopeLine.visible = false;
+    }
+  }
+
+  public spawnGravityTunnel(zStart: number, length: number) {
+    const ceilingY = 7.4;
+    const group = new THREE.Group();
+    const archMeshes: THREE.Mesh[] = [];
+
+    // Inverted overhead sky deck
+    const deck = new THREE.Mesh(
+      new THREE.BoxGeometry(8.4, 0.65, length),
+      new THREE.MeshStandardMaterial({
+        color: 0x1e1b4b,
+        emissive: 0x4c1d95,
+        emissiveIntensity: 0.45,
+        roughness: 0.25,
+        metalness: 0.72,
+      })
+    );
+    deck.position.set(0, ceilingY, zStart + length * 0.5);
+    group.add(deck);
+
+    // Side glowing neon rails along the ceiling deck
+    const railMat = new THREE.MeshBasicMaterial({ color: 0xe879f9 });
+    for (const side of [-1, 1]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, length), railMat);
+      rail.position.set(side * 4.15, ceilingY - 0.32, zStart + length * 0.5);
+      group.add(rail);
+    }
+
+    // Entry (magenta) and Exit (cyan) gravity flip arches
+    [
+      { z: zStart + 0.6, color: 0xe879f9 },
+      { z: zStart + length * 0.5, color: 0xa855f7 },
+      { z: zStart + length - 0.6, color: 0x22d3ee },
+    ].forEach((cfg) => {
+      const arch = new THREE.Mesh(
+        new THREE.TorusGeometry(4.35, 0.22, 10, 32),
+        new THREE.MeshBasicMaterial({
+          color: cfg.color,
+          transparent: true,
+          opacity: 0.9,
+          blending: THREE.AdditiveBlending,
+        })
+      );
+      arch.position.set(0, 3.6, cfg.z);
+      group.add(arch);
+      archMeshes.push(arch);
+    });
+
+    this.scene.add(group);
+    this.gravityTunnels.push({
+      id: `grav_${Math.round(zStart)}`,
+      zStart,
+      zEnd: zStart + length,
+      ceilingY,
+      mesh: group,
+      archMeshes,
+    });
+  }
+
+  public spawnSupplyDrop(x: number, y: number, z: number) {
+    const group = new THREE.Group();
+    const crateMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1.15, 1.15, 1.15),
+      new THREE.MeshStandardMaterial({
+        color: 0xfacc15,
+        emissive: 0xd97706,
+        emissiveIntensity: 0.7,
+        roughness: 0.22,
+        metalness: 0.85,
+      })
+    );
+    group.add(crateMesh);
+
+    const ringMesh = new THREE.Mesh(
+      new THREE.TorusGeometry(1.25, 0.08, 8, 24),
+      new THREE.MeshBasicMaterial({
+        color: 0x22d3ee,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    ringMesh.rotation.x = Math.PI * 0.5;
+    group.add(ringMesh);
+
+    const beacon = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.45, 9.5, 10, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0xfde047,
+        transparent: true,
+        opacity: 0.26,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    beacon.position.y = 4.5;
+    group.add(beacon);
+
+    group.position.set(x, y, z);
+    this.scene.add(group);
+
+    this.supplyDrops.push({
+      id: `drop_${Math.round(z)}_${Date.now() % 10000}`,
+      x,
+      y,
+      z,
+      collected: false,
+      mesh: group,
+      crateMesh,
+      ringMesh,
+    });
+  }
+
+  public ensureGhostRunner(colorHex: number = 0x38bdf8) {
+    if (!this.ghostRunnerGroup) {
+      const group = new THREE.Group();
+      const bodyMat = new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.42,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      this.ghostBodyMat = bodyMat;
+
+      const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.72, 4, 8), bodyMat);
+      torso.position.y = 0.96;
+      group.add(torso);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.25, 10, 8), bodyMat);
+      head.position.y = 1.66;
+      group.add(head);
+
+      const visor = new THREE.Mesh(
+        new THREE.BoxGeometry(0.36, 0.1, 0.18),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.82 })
+      );
+      visor.position.set(0, 1.66, 0.18);
+      group.add(visor);
+
+      const haloGeo = new THREE.RingGeometry(0.48, 0.66, 20);
+      haloGeo.rotateX(-Math.PI / 2);
+      const haloMat = new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.65,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const halo = new THREE.Mesh(haloGeo, haloMat);
+      halo.position.y = 0.08;
+      group.add(halo);
+      this.ghostHaloRing = halo;
+
+      const crown = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.18, 0),
+        new THREE.MeshBasicMaterial({
+          color: 0xfde047,
+          transparent: true,
+          opacity: 0.92,
+          blending: THREE.AdditiveBlending,
+        })
+      );
+      crown.position.y = 2.18;
+      group.add(crown);
+
+      group.visible = false;
+      this.scene.add(group);
+      this.ghostRunnerGroup = group;
+    }
+
+    if (this.ghostColorHex !== colorHex && this.ghostBodyMat) {
+      this.ghostColorHex = colorHex;
+      this.ghostBodyMat.color.setHex(colorHex);
+      if (this.ghostHaloRing?.material instanceof THREE.MeshBasicMaterial) {
+        this.ghostHaloRing.material.color.setHex(colorHex);
+      }
+    }
+  }
+
+  public updateGhostRunner(x: number, y: number, z: number, colorHex: number, active: boolean) {
+    if (!active) {
+      if (this.ghostRunnerGroup) this.ghostRunnerGroup.visible = false;
+      return;
+    }
+    this.ensureGhostRunner(colorHex);
+    if (this.ghostRunnerGroup) {
+      this.ghostRunnerGroup.visible = true;
+      this.ghostRunnerGroup.position.set(x, y, z);
+    }
+  }
+
+  public hideGhostRunner() {
+    if (this.ghostRunnerGroup) {
+      this.ghostRunnerGroup.visible = false;
+    }
+  }
+
+  public spawnSkyRail(
+    x: number,
+    y: number,
+    zStart: number,
+    length: number,
+    colorHex: number = 0x38bdf8,
+    withBoostRamp: boolean = true
+  ) {
+    const group = new THREE.Group();
+    const zEnd = zStart + length;
+    const midZ = zStart + length * 0.5;
+
+    const coreGeo = new THREE.CylinderGeometry(0.12, 0.12, length, 10);
+    coreGeo.rotateX(Math.PI / 2);
+    const railMat = new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      metalness: 0.94,
+      roughness: 0.12,
+      emissive: colorHex,
+      emissiveIntensity: 0.95,
+    });
+    const railMesh = new THREE.Mesh(coreGeo, railMat);
+    group.add(railMesh);
+
+    // Twin magnetic guide wires flanking the core grind rail
+    const wireGeo = new THREE.CylinderGeometry(0.035, 0.035, length, 6);
+    wireGeo.rotateX(Math.PI / 2);
+    const wireMat = new THREE.MeshBasicMaterial({
+      color: 0x67e8f9,
+      transparent: true,
+      opacity: 0.9,
+    });
+    const leftWire = new THREE.Mesh(wireGeo, wireMat);
+    leftWire.position.set(-0.22, -0.02, 0);
+    const rightWire = new THREE.Mesh(wireGeo, wireMat);
+    rightWire.position.set(0.22, -0.02, 0);
+    group.add(leftWire, rightWire);
+
+    const trimGeo = new THREE.BoxGeometry(0.42, 0.07, length);
+    const trimMat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.88,
+    });
+    const trimMesh = new THREE.Mesh(trimGeo, trimMat);
+    trimMesh.position.y = -0.08;
+    group.add(trimMesh);
+
+    // Magnetic Flux Induction Rings along the rail
+    const magRingGeo = new THREE.TorusGeometry(0.56, 0.045, 8, 22);
+    const magRingMat = new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      transparent: true,
+      opacity: 0.86,
+      blending: THREE.AdditiveBlending,
+    });
+    const ringCount = Math.max(2, Math.floor(length / 5.5));
+    for (let r = 0; r < ringCount; r++) {
+      const rz = -length * 0.42 + (r / Math.max(1, ringCount - 1)) * (length * 0.84);
+      const ring = new THREE.Mesh(magRingGeo, magRingMat);
+      ring.position.set(0, 0.25, rz);
+      group.add(ring);
+    }
+
+    const pylonGeo = new THREE.CylinderGeometry(0.09, 0.14, y + 0.4, 8);
+    const startPylon = new THREE.Mesh(pylonGeo, this.stoneMaterial);
+    startPylon.position.set(0, -(y + 0.4) * 0.5, -length * 0.5 + 0.4);
+    const endPylon = new THREE.Mesh(pylonGeo, this.stoneMaterial);
+    endPylon.position.set(0, -(y + 0.4) * 0.5, length * 0.5 - 0.4);
+    group.add(startPylon, endPylon);
+
+    // Glowing Entry Speed Boost Ramp launching hero cleanly onto the magnetic rail
+    if (withBoostRamp) {
+      const rampSlopeLen = Math.max(2.6, Math.hypot(2.3, y - 0.1));
+      const rampGeo = new THREE.BoxGeometry(1.55, 0.18, rampSlopeLen);
+      const rampMat = new THREE.MeshStandardMaterial({
+        color: 0x0f172a,
+        emissive: colorHex,
+        emissiveIntensity: 0.8,
+        roughness: 0.25,
+        metalness: 0.65,
+      });
+      const rampDeck = new THREE.Mesh(rampGeo, rampMat);
+      const pitchAngle = -Math.atan2(y - 0.12, 2.35);
+      rampDeck.position.set(0, -y * 0.5 + 0.08, -length * 0.5 - 1.15);
+      rampDeck.rotation.x = pitchAngle;
+      group.add(rampDeck);
+
+      // Luminous chevron boost bars on the ramp surface
+      const chevGeo = new THREE.BoxGeometry(1.15, 0.05, 0.28);
+      const chevMat = new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        transparent: true,
+        opacity: 0.96,
+      });
+      for (let c = 0; c < 3; c++) {
+        const chev = new THREE.Mesh(chevGeo, chevMat);
+        const t = (c + 0.5) / 3;
+        chev.position.set(
+          0,
+          -y * (1 - t) + 0.16,
+          -length * 0.5 - 2.2 + t * 2.1
+        );
+        chev.rotation.x = pitchAngle;
+        group.add(chev);
+      }
+    }
+
+    group.position.set(x, y, midZ);
+    this.scene.add(group);
+
+    this.skyRails.push({
+      id: `rail_${this.spawnCounter}_${zStart}`,
+      x,
+      y,
+      zStart,
+      zEnd,
+      mesh: group,
+      colorHex,
+      hasBoostRamp: withBoostRamp,
+      rampZStart: withBoostRamp ? zStart - 2.4 : zStart,
+    });
+
+    const coinSteps = Math.max(3, Math.floor(length / 3.0));
+    for (let i = 0; i < coinSteps; i++) {
+      const cz = zStart + 1.5 + i * 2.8;
+      if (i === coinSteps - 1) {
+        this.spawnCrystal(x, y + 1.05, cz);
+      } else {
+        this.spawnCoinLine(x, y + 0.92, cz, 1);
+      }
+    }
+  }
+
+  public spawnGlideSection(zStart: number, length: number, hasFloor: boolean = false) {
+    const group = new THREE.Group();
+    const ringMeshes: THREE.Mesh[] = [];
+    const zEnd = zStart + length;
+
+    const gateMat = new THREE.MeshBasicMaterial({
+      color: 0x34d399,
+      transparent: true,
+      opacity: 0.92,
+    });
+    const pillarGeo = new THREE.BoxGeometry(0.45, 4.4, 0.45);
+    const leftPillar = new THREE.Mesh(pillarGeo, this.stoneMaterial);
+    leftPillar.position.set(-3.4, 2.2, 0);
+    const rightPillar = new THREE.Mesh(pillarGeo, this.stoneMaterial);
+    rightPillar.position.set(3.4, 2.2, 0);
+    group.add(leftPillar, rightPillar);
+
+    const launchRingGeo = new THREE.TorusGeometry(2.6, 0.14, 10, 32);
+    const launchRing = new THREE.Mesh(launchRingGeo, gateMat);
+    launchRing.position.set(0, 2.5, 0);
+    group.add(launchRing);
+    ringMeshes.push(launchRing);
+
+    const airRingCount = 2;
+    for (let i = 1; i <= airRingCount; i++) {
+      const rZ = (length * i) / (airRingCount + 1);
+      const airRing = new THREE.Mesh(
+        new THREE.TorusGeometry(2.1, 0.11, 8, 28),
+        new THREE.MeshBasicMaterial({
+          color: 0x22d3ee,
+          transparent: true,
+          opacity: 0.85,
+        })
+      );
+      airRing.position.set(0, 3.6, rZ);
+      group.add(airRing);
+      ringMeshes.push(airRing);
+
+      const lanes: (-2.6 | 0 | 2.6)[] = [-2.6, 0, 2.6];
+      const rewardLane = lanes[(this.spawnCounter + i) % lanes.length];
+      this.spawnCrystal(rewardLane, 3.6, zStart + rZ);
+      this.spawnCoinArc(0, 3.2, zStart + rZ - 3.0, 3);
+    }
+
+    group.position.set(0, 0, zStart);
+    this.scene.add(group);
+
+    this.glideZones.push({
+      id: `glide_${this.spawnCounter}_${zStart}`,
+      zStart,
+      zEnd,
+      launchY: 3.8,
+      mesh: group,
+      ringMeshes,
+    });
+
+    if (!hasFloor) {
+      // Landing deck safely ready at end of air gap
+      this.createPlatform(0, 0, zEnd + 7, 8.6, 2, 16, false, false);
+    }
   }
 
   public ensureSafePlatformAt(z: number) {
@@ -4261,8 +5452,13 @@ export class WorldManager {
     this.disposeCurrentBoss();
 
     const isBossRush = levelId === BOSS_RUSH_LEVEL_ID;
-    const isEliteStage = levelId === ELITE_BOSS_LEVEL_ID;
-    const archetypeIndex = isEliteStage
+    const isDailyRaid = levelId === DAILY_RAID_LEVEL_ID;
+    const isEliteStage = levelId === ELITE_BOSS_LEVEL_ID || isDailyRaid;
+    const dailyRotationIdx = Math.floor(Date.now() / 86400000) % 7;
+    const raidArchetypeMap = [1, 2, 3, 4, 0, 5, 3];
+    const archetypeIndex = isDailyRaid
+      ? raidArchetypeMap[((dailyRotationIdx % 7) + 7) % 7]
+      : isEliteStage
       ? 5
       : isBossRush
       ? bossNumber - 1
@@ -4270,7 +5466,7 @@ export class WorldManager {
       ? 4
       : Math.max(0, Math.floor(levelId / 5) - 1);
     const spec = getBossArchetype(archetypeIndex);
-    const isElite = isEliteStage || spec.element === 'celestial' || spec.element === 'omega' || bossNumber >= 2 || (!isBossRush && levelId % 10 === 0);
+    const isElite = isEliteStage || isDailyRaid || spec.element === 'celestial' || spec.element === 'omega' || bossNumber >= 2 || (!isBossRush && levelId % 10 === 0);
 
     const group = new THREE.Group();
 
@@ -4409,6 +5605,61 @@ export class WorldManager {
       ? Math.round(280 * (1 + (bossNumber - 1) * 0.22))
       : (isElite ? 440 : 280) + Math.min(340, Math.floor(Math.max(0, levelId - 5) / 35) * 14);
 
+    // Aegis Shield Energy Barrier (broken cleanly via Counter-Parry or Weak-Point Shatter!)
+    const shieldMaxHp = isElite || bossNumber >= 2 ? 180 : 125;
+    const startWithShield = isElite || bossNumber >= 2 || levelId >= 8;
+    const shieldGeo = new THREE.IcosahedronGeometry(3.85, 1);
+    const shieldMat = new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      transparent: true,
+      opacity: 0.34,
+      wireframe: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const shieldMesh = new THREE.Mesh(shieldGeo, shieldMat);
+    shieldMesh.visible = startWithShield;
+    group.add(shieldMesh);
+
+    // 3 Shootable Weak-Point Pylons aligned cleanly with Left (-1), Center (0), Right (+1) lanes
+    const weakPointNodes: BossWeakPointNode[] = [];
+    const wpLanes: Array<-1 | 0 | 1> = [-1, 0, 1];
+    const wpCoreGeo = new THREE.OctahedronGeometry(0.68, 0);
+    const wpRingGeo = new THREE.TorusGeometry(1.02, 0.11, 8, 24);
+    for (const wpLane of wpLanes) {
+      const wpGroup = new THREE.Group();
+      const wpCore = new THREE.Mesh(
+        wpCoreGeo,
+        new THREE.MeshBasicMaterial({ color: 0x475569 })
+      );
+      const wpRing = new THREE.Mesh(
+        wpRingGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xfde047,
+          transparent: true,
+          opacity: 0.85,
+          side: THREE.DoubleSide,
+        })
+      );
+      wpGroup.add(wpCore);
+      wpGroup.add(wpRing);
+      wpGroup.position.set(
+        wpLane * 2.55,
+        wpLane === 0 ? -2.25 : -1.45,
+        -2.35
+      );
+      group.add(wpGroup);
+      weakPointNodes.push({
+        lane: wpLane,
+        group: wpGroup,
+        coreMesh: wpCore,
+        ringMesh: wpRing,
+      });
+    }
+
+    const initialWeakLane = wpLanes[(bossNumber + levelId) % wpLanes.length];
+    const initialWeakHp = isElite ? 95 : 70;
+
     const bossName = isEliteStage
       ? `ELITE · ${spec.title}`
       : isBossRush
@@ -4419,6 +5670,8 @@ export class WorldManager {
       group,
       bodyMesh,
       coreMesh,
+      shieldMesh,
+      weakPointNodes,
       crownRing,
       leftWing,
       rightWing,
@@ -4449,8 +5702,38 @@ export class WorldManager {
         isElite,
         counterOrbsActive: 0,
         counteredHits: 0,
+        shieldActive: startWithShield,
+        shieldHealth: startWithShield ? shieldMaxHp : 0,
+        shieldMaxHealth: shieldMaxHp,
+        weakPointActive: true,
+        weakPointLane: initialWeakLane,
+        weakPointHealth: initialWeakHp,
+        weakPointMaxHealth: initialWeakHp,
+        weakPointsDestroyed: 0,
+        lastCombatCallout: null,
       },
     };
+  }
+
+  public activateBossWeakPointAndShield(activateShield: boolean = true) {
+    if (!this.boss || !this.boss.state.active) return;
+    const b = this.boss;
+    const lanes: Array<-1 | 0 | 1> = [-1, 0, 1];
+    const currentLane = b.state.weakPointLane ?? 0;
+    const nextCandidates = lanes.filter((l) => l !== currentLane);
+    const nextLane =
+      nextCandidates[Math.floor(this.nextRand() * nextCandidates.length)] ?? 0;
+    const wpMax = b.state.isElite ? 95 : 70;
+    b.state.weakPointActive = true;
+    b.state.weakPointLane = nextLane;
+    b.state.weakPointHealth = wpMax;
+    b.state.weakPointMaxHealth = wpMax;
+    if (activateShield) {
+      const shMax = b.state.shieldMaxHealth || 140;
+      b.state.shieldActive = true;
+      b.state.shieldHealth = shMax;
+      b.shieldMesh.visible = true;
+    }
   }
 
   public spawnCounterOrb(laneX: number, y: number, z: number, speed: number = 23) {
@@ -4496,6 +5779,7 @@ export class WorldManager {
     this.manualAtmosphereOffset = (this.manualAtmosphereOffset + 1) % ENDLESS_ATMOSPHERES.length;
     const pool: GameplayWeatherKind[] = [
       'Clear Sky',
+      'Aurora Borealis',
       'Neon Nebula',
       'Meteor Shower',
       'Thunderstorm',
@@ -4521,6 +5805,15 @@ export class WorldManager {
     gravityMult: number;
     lightningFlash: boolean;
   } {
+    if (this.dynamicWeather === 'Aurora Borealis') {
+      return {
+        weatherKind: 'Aurora Borealis',
+        windForceX: Math.sin(this.weatherWindGustPhase * 0.7) * 0.1,
+        speedMult: 1.04,
+        gravityMult: 0.94,
+        lightningFlash: false,
+      };
+    }
     if (this.dynamicWeather === 'Neon Nebula') {
       return {
         weatherKind: 'Neon Nebula',
@@ -4655,6 +5948,7 @@ export class WorldManager {
     if (this.dynamicWeatherTimer <= 0) {
       const pool: GameplayWeatherKind[] = [
         'Clear Sky',
+        'Aurora Borealis',
         'Neon Nebula',
         'Meteor Shower',
         'Thunderstorm',
@@ -4675,14 +5969,14 @@ export class WorldManager {
     const targetSolar = this.dynamicWeather === 'Solar Storm' ? 1.0 : 0.0;
     const targetNebula = this.dynamicWeather === 'Neon Nebula' ? 1.0 : 0.0;
     const targetAurora =
-      this.currentAtmosphereLabel.includes('Aurora')
-        ? 0.95
+      this.dynamicWeather === 'Aurora Borealis' || this.currentAtmosphereLabel.includes('Aurora')
+        ? 1.0
         : this.dynamicWeather === 'Clear Sky'
         ? 0.42
         : this.dynamicWeather === 'Meteor Shower'
-        ? 0.68
+        ? 0.72
         : this.dynamicWeather === 'Neon Nebula'
-        ? 0.48
+        ? 0.52
         : 0.12;
     this.skyUniforms.uMeteorIntensity.value = THREE.MathUtils.lerp(
       this.skyUniforms.uMeteorIntensity.value,
@@ -4706,7 +6000,20 @@ export class WorldManager {
     );
     this.skyUniforms.uLightningFlash.value = this.lightningFlashIntensity;
 
-    if (this.dynamicWeather === 'Neon Nebula') {
+    this.updateWeatherStructures3D(dt, heroZ, now, targetAurora, targetNebula);
+
+    if (this.dynamicWeather === 'Aurora Borealis') {
+      this.currentWeatherType = 'snow';
+      this.hemiLight.intensity = THREE.MathUtils.lerp(this.hemiLight.intensity, 1.14, dt * 4);
+      if (this.activeLevelConfig.id !== ENDLESS_LEVEL_ID) {
+        this.currentAtmosphereLabel = 'Aurora Borealis · Sky';
+        this.skyUniforms.uTopColor.value.lerp(_targetSkyColor.setHex(0x041e2e), dt * 0.9);
+        this.skyUniforms.uHorizonColor.value.lerp(_targetHorizonColor.setHex(0x0d9488), dt * 0.9);
+        this.skyUniforms.uSunColor.value.lerp(_targetSunColor.setHex(0x5eead4), dt * 0.9);
+        this.skyUniforms.uStarOpacity.value = THREE.MathUtils.lerp(this.skyUniforms.uStarOpacity.value, 0.85, dt * 0.9);
+        this.updateWeatherParticles(dt, heroZ, now, 'snow', 0x5eead4, 0.28, 0.72);
+      }
+    } else if (this.dynamicWeather === 'Neon Nebula') {
       this.currentWeatherType = 'nebula';
       if (this.activeLevelConfig.id !== ENDLESS_LEVEL_ID) {
         this.currentAtmosphereLabel = 'Neon Nebula · Storm';
@@ -4774,6 +6081,93 @@ export class WorldManager {
         this.updateWeatherParticles(dt, heroZ, now, 'clear', 0xffffff, 0.25, 0);
       }
     }
+  }
+
+  private updateWeatherStructures3D(
+    dt: number,
+    heroZ: number,
+    now: number,
+    auroraLevel: number,
+    nebulaLevel: number
+  ) {
+    const blend = Math.min(1, dt * 2.2);
+    const stormActive =
+      this.dynamicWeather === 'Thunderstorm' || this.dynamicWeather === 'Solar Storm';
+    const targetStormOpacity = this.dynamicWeather === 'Thunderstorm' ? 0.86 : this.dynamicWeather === 'Solar Storm' ? 0.62 : 0;
+
+    let anyStormVisible = stormActive;
+    for (let i = 0; i < this.stormClouds.length; i++) {
+      const sc = this.stormClouds[i];
+      if (sc.z < heroZ - 35) {
+        sc.z += this.stormClouds.length * 24;
+      }
+      sc.shellMat.opacity = THREE.MathUtils.lerp(sc.shellMat.opacity, targetStormOpacity, blend);
+      const flashBoost = this.lightningFlashIntensity * 0.92;
+      const targetCoreOp =
+        this.dynamicWeather === 'Thunderstorm'
+          ? 0.22 + flashBoost
+          : this.dynamicWeather === 'Solar Storm'
+          ? 0.32 + 0.14 * Math.sin(now * 3.0 + sc.phase)
+          : 0;
+      sc.coreMat.opacity = THREE.MathUtils.lerp(sc.coreMat.opacity, targetCoreOp, Math.min(1, dt * 8));
+      sc.coreMat.color.setHex(this.dynamicWeather === 'Solar Storm' ? 0xfb923c : 0x7dd3fc);
+      if (sc.shellMat.opacity > 0.03) anyStormVisible = true;
+      sc.group.position.set(
+        sc.baseX + Math.sin(now * sc.driftSpeed + sc.phase) * 1.4,
+        sc.baseY + Math.cos(now * 0.9 + sc.phase) * 0.55,
+        sc.z
+      );
+    }
+    this.stormCloudGroup.visible = anyStormVisible;
+
+    // 3D Aurora Ribbon Curtains along left/right sky corridors
+    const targetAuroraOp = Math.min(0.68, auroraLevel * 0.58);
+    let anyAuroraVisible = targetAuroraOp > 0.03;
+    for (let i = 0; i < this.auroraCurtains.length; i++) {
+      const ac = this.auroraCurtains[i];
+      if (ac.z < heroZ - 55) {
+        ac.z += this.auroraCurtains.length * 32;
+      }
+      const waveShimmer = 0.78 + 0.22 * Math.sin(now * 1.55 + ac.phase);
+      ac.mat.opacity = THREE.MathUtils.lerp(ac.mat.opacity, targetAuroraOp * waveShimmer, blend);
+      if (ac.mat.opacity > 0.03) anyAuroraVisible = true;
+      ac.mesh.position.set(
+        ac.baseX + Math.sin(now * 0.45 + ac.phase) * 1.8,
+        ac.baseY + Math.sin(now * 0.8 + ac.phase) * 0.9,
+        ac.z
+      );
+    }
+    this.auroraCurtainGroup.visible = anyAuroraVisible;
+
+    // 3D Starry Nebula Mist & Twinkling Star Clusters
+    const targetNebulaOp =
+      this.dynamicWeather === 'Neon Nebula'
+        ? 0.72
+        : this.dynamicWeather === 'Meteor Shower'
+        ? 0.48
+        : nebulaLevel * 0.5;
+    let anyNebulaVisible = targetNebulaOp > 0.03;
+    for (let i = 0; i < this.nebulaClusters.length; i++) {
+      const nc = this.nebulaClusters[i];
+      if (nc.z < heroZ - 45) {
+        nc.z += this.nebulaClusters.length * 26;
+      }
+      nc.hazeMat.opacity = THREE.MathUtils.lerp(nc.hazeMat.opacity, targetNebulaOp, blend);
+      const starPulse = 0.65 + 0.35 * Math.sin(now * 3.2 + nc.phase);
+      nc.starMat.opacity = THREE.MathUtils.lerp(
+        nc.starMat.opacity,
+        Math.min(0.95, targetNebulaOp * 1.25 * starPulse),
+        blend
+      );
+      if (nc.hazeMat.opacity > 0.03) anyNebulaVisible = true;
+      nc.group.position.set(
+        nc.baseX + Math.cos(now * 0.4 + nc.phase) * 1.2,
+        nc.baseY + Math.sin(now * 0.65 + nc.phase) * 0.85,
+        nc.z
+      );
+      nc.group.rotation.z = Math.sin(now * 0.35 + nc.phase) * 0.16;
+    }
+    this.nebulaClusterGroup.visible = anyNebulaVisible;
   }
 
   private updateAdventureDayCycle(dt: number, heroZ: number) {
@@ -4886,7 +6280,9 @@ export class WorldManager {
     this.currentAtmosphereLabel = `${this.dynamicWeather} · ${preset.label.split('·')[0].trim()}`;
 
     const activeKind: WeatherKind =
-      this.dynamicWeather === 'Neon Nebula'
+      this.dynamicWeather === 'Aurora Borealis'
+        ? 'snow'
+        : this.dynamicWeather === 'Neon Nebula'
         ? 'nebula'
         : this.dynamicWeather === 'Thunderstorm'
         ? 'rain'
@@ -4948,8 +6344,8 @@ export class WorldManager {
     if (this.scene.fog instanceof THREE.Fog) {
       _targetFogColor.setHex(targetFogHex);
       this.scene.fog.color.lerp(_targetFogColor, blend);
-      this.scene.fog.near = 145;
-      const targetFar = preset.weather === 'rain' ? 430 : 500;
+      this.scene.fog.near = 265;
+      const targetFar = preset.weather === 'rain' ? 600 : 680;
       this.scene.fog.far = THREE.MathUtils.lerp(this.scene.fog.far, targetFar, blend);
     }
 
@@ -5042,60 +6438,63 @@ export class WorldManager {
       this.cloudsInstanced.instanceMatrix.needsUpdate = true;
     }
 
-    // Drift & recycle peripheral sky wisps cleanly outside the running corridor
-    const windSpeedX = this.dynamicWeather === 'Thunderstorm' ? 1.5 : 0.65;
-    for (let i = 0; i < this.cloudWispData.length; i++) {
-      const w = this.cloudWispData[i];
-      w.x += w.vx * windSpeedX * dt;
-      w.z += w.vz * dt;
-      if (w.y < 19.5) {
-        // Keep mid-altitude wisps strictly in far left/right scenic lanes (never crossing track center)
-        if (w.x > -20 && w.x < 20) {
-          w.x = w.vx >= 0 ? 22 : -22;
-        } else if (w.x > 56) {
-          w.x = 22;
-          w.vx = -Math.abs(w.vx);
-        } else if (w.x < -56) {
-          w.x = -22;
-          w.vx = Math.abs(w.vx);
-        }
-      } else {
-        if (w.x > 52) w.x = -52;
-        else if (w.x < -52) w.x = 52;
+    // Pulse Hover-Glide Thermal Rings cleanly
+    for (const gz of this.glideZones) {
+      for (const ring of gz.ringMeshes) {
+        ring.rotation.z += dt * 1.8;
       }
-      if (w.z < heroZ + 8) {
-        w.z += this.cloudWispData.length * 9 + 14;
-      } else if (w.z > heroZ + 240) {
-        w.z -= this.cloudWispData.length * 9;
-      }
-      const bobY = w.y + Math.sin(now * 0.95 + w.phase) * 0.3;
-      _dummy.position.set(w.x, bobY, w.z);
-      _dummy.rotation.set(0, Math.sin(now * 0.2 + w.phase) * 0.06, 0);
-      _dummy.scale.set(w.sx, w.sy, w.sz);
-      _dummy.updateMatrix();
-      this.cloudWispsInstanced.setMatrixAt(i, _dummy.matrix);
     }
-    this.cloudWispsInstanced.instanceMatrix.needsUpdate = true;
 
-    const wispColorHex =
-      this.lightningFlashIntensity > 0.18
-        ? 0xe0f2fe
-        : this.dynamicWeather === 'Thunderstorm'
-        ? 0x64748b
-        : this.dynamicWeather === 'Neon Nebula'
-        ? 0xf0abfc
-        : this.dynamicWeather === 'Solar Storm' || this.dynamicWeather === 'Golden Hour'
-        ? 0xfde68a
-        : this.currentAtmosphereLabel.includes('Aurora')
-        ? 0x99f6e4
-        : 0xe0f2fe;
-    this.cloudWispMat.color.lerp(_targetSkyColor.setHex(wispColorHex), Math.min(1, dt * 3.5));
-    this.cloudWispMat.opacity =
-      this.lightningFlashIntensity > 0.18
-        ? 0.26
-        : this.dynamicWeather === 'Thunderstorm'
-        ? 0.19
-        : 0.13;
+    // Pulse Wall-Run neon chevrons
+    for (const wr of this.wallRuns) {
+      for (let i = 0; i < wr.chevronMeshes.length; i++) {
+        const chev = wr.chevronMeshes[i];
+        const wave = 0.55 + 0.45 * Math.sin(now * 9 - i * 0.9);
+        chev.scale.y = 0.85 + wave * 0.25;
+      }
+    }
+
+    // Rotate & tick Timed Speed-Gate Rings
+    for (const gate of this.speedGates) {
+      if (gate.triggered || gate.expired) continue;
+      gate.outerRing.rotation.z += dt * 2.2;
+      gate.timerRing.rotation.z -= dt * 3.1;
+      const distAhead = gate.z - heroZ;
+      if (distAhead < 65 && distAhead > -4) {
+        gate.countdown = Math.max(0, gate.countdown - dt);
+        const frac = gate.countdown / gate.maxCountdown;
+        gate.timerRing.scale.setScalar(0.55 + frac * 0.5);
+        if (gate.countdown <= 0) {
+          gate.expired = true;
+          gate.mesh.visible = false;
+        }
+      }
+    }
+
+    // Pulse Ghost Runner halo gently
+    if (this.ghostRunnerGroup?.visible && this.ghostHaloRing) {
+      const gScale = 1 + Math.sin(now * 6) * 0.14;
+      this.ghostHaloRing.scale.set(gScale, gScale, 1);
+    }
+
+    // Pulse Grapple Anchor rings & Gravity Tunnel arches
+    for (const ga of this.grappleAnchors) {
+      ga.ring.rotation.z += dt * 2.4;
+      const gScale = 0.92 + Math.sin(now * 6 + ga.z) * 0.12;
+      ga.ring.scale.setScalar(gScale);
+    }
+    for (const gt of this.gravityTunnels) {
+      for (const arch of gt.archMeshes) {
+        arch.rotation.z += dt * 1.1;
+      }
+    }
+    for (const sd of this.supplyDrops) {
+      if (sd.collected) continue;
+      sd.crateMesh.rotation.y += dt * 2.2;
+      sd.crateMesh.rotation.x = Math.sin(now * 3.5) * 0.25;
+      sd.ringMesh.rotation.z -= dt * 3.0;
+      sd.mesh.position.y = sd.y + Math.sin(now * 4.5 + sd.z) * 0.28;
+    }
 
     // Recycle distant floating islands ahead
     for (const isl of this.distantIslands) {
@@ -5361,6 +6760,35 @@ export class WorldManager {
         );
       }
 
+      // Animate Aegis Shield dome & shootable Weak-Point Pylons
+      if (b.shieldMesh) {
+        b.shieldMesh.visible = Boolean(b.state.shieldActive);
+        if (b.state.shieldActive) {
+          b.shieldMesh.rotation.y += dt * 1.4;
+          b.shieldMesh.rotation.x += dt * 0.7;
+          const pulse = 1.0 + Math.sin(now * 5.2) * 0.04;
+          b.shieldMesh.scale.setScalar(pulse);
+        }
+      }
+      for (const wp of b.weakPointNodes) {
+        const isTarget = Boolean(b.state.weakPointActive && b.state.weakPointLane === wp.lane);
+        wp.group.visible = isTarget || b.state.phase >= 1;
+        wp.ringMesh.visible = isTarget;
+        const coreMat = wp.coreMesh.material as THREE.MeshBasicMaterial;
+        const ringMat = wp.ringMesh.material as THREE.MeshBasicMaterial;
+        if (isTarget) {
+          coreMat.color.setHex(0xf43f5e);
+          ringMat.color.setHex(0xfde047);
+          const pulseScale = 1.18 + Math.sin(now * 11) * 0.16;
+          wp.group.scale.setScalar(pulseScale);
+          wp.ringMesh.rotation.z += dt * 5.5;
+          wp.coreMesh.rotation.y += dt * 4.5;
+        } else {
+          coreMat.color.setHex(0x334155);
+          wp.group.scale.setScalar(0.68);
+        }
+      }
+
       // Evaluate Multi-Phase threshold transitions (Phase 1 -> Phase 2 -> Phase 3)
       const hpRatio = b.state.currentHealth / Math.max(1, b.state.maxHealth);
       const targetPhase = hpRatio <= 0.33 ? 3 : hpRatio <= 0.66 ? 2 : 1;
@@ -5368,6 +6796,7 @@ export class WorldManager {
         b.state.phase = targetPhase;
         b.state.isStunned = false;
         b.state.attackTimer = 0.6;
+        this.activateBossWeakPointAndShield(true);
         soundManager.playBossPhaseShift(targetPhase);
         this.spawnBossHitExplosion(b.group.position, b.coreColorHex, false);
         const burstSw = b.shockwaves.find((s) => !s.active);
@@ -5390,13 +6819,16 @@ export class WorldManager {
 
       if (b.state.isStunned) {
         b.state.stunTimer -= dt;
-        b.state.attackPatternLabel = 'Core Exposed · 2.2x Crit!';
+        b.state.attackPatternLabel = 'Core Exposed · 2.5x Crit!';
         (b.coreMesh.material as THREE.MeshBasicMaterial).color.setHex(0xfde047);
         b.coreMesh.scale.setScalar(1.25 + Math.sin(now * 16) * 0.15);
         if (b.state.stunTimer <= 0) {
           b.state.isStunned = false;
           b.coreMesh.scale.setScalar(1.0);
           (b.coreMesh.material as THREE.MeshBasicMaterial).color.setHex(b.coreColorHex);
+          if (!b.state.weakPointActive) {
+            this.activateBossWeakPointAndShield(false);
+          }
         }
       } else {
         b.coreMesh.scale.setScalar(1.0);
@@ -5516,6 +6948,8 @@ export class WorldManager {
 
   public dispose() {
     this.platforms.forEach((p) => this.disposeObject3D(p.mesh));
+    this.skyRails.forEach((r) => this.disposeObject3D(r.mesh));
+    this.glideZones.forEach((g) => this.disposeObject3D(g.mesh));
     this.obstacles.forEach((o) => this.disposeObject3D(o.mesh));
     this.collectibles.forEach((c) => this.disposeObject3D(c.mesh));
     this.tutorialGuides.forEach((g) => this.disposeObject3D(g));
@@ -5556,6 +6990,11 @@ export class WorldManager {
     this.weatherPoints.geometry.dispose();
     this.weatherMaterial.dispose();
     this.weatherSpriteTexture?.dispose();
+    this.auroraTexture?.dispose();
+    this.nebulaTexture?.dispose();
+    this.scene.remove(this.stormCloudGroup);
+    this.scene.remove(this.auroraCurtainGroup);
+    this.scene.remove(this.nebulaClusterGroup);
     this.stoneDeckTexture?.dispose();
     this.stoneBumpTexture?.dispose();
     this.stoneRoughTexture?.dispose();

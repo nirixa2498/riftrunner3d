@@ -30,7 +30,9 @@ export type RewardedBonusType =
   | 'multiplier_token_bundle'
   | 'triple_mega_bonus'
   | 'mystery_crate'
-  | 'refresh_daily_quests';
+  | 'refresh_daily_quests'
+  | 'battle_pass_xp'
+  | 'jackpot_double_up';
 
 interface RewardedBonusModalProps {
   rewardType: RewardedBonusType;
@@ -257,6 +259,22 @@ export const RewardedBonusModal: React.FC<RewardedBonusModalProps> = ({
           cta: 'Refresh Daily Quests',
           accentClass: 'bg-cyan-500/20 border-cyan-400/70 text-cyan-300',
           icon: <RotateCw className="w-8 h-8" />,
+        };
+      case 'battle_pass_xp':
+        return {
+          title: 'Free +250 Battle Pass XP',
+          desc: 'Instantly advance one full tier on Season 1: Astral Zenith to unlock Free & Mythic loot!',
+          cta: 'Claim +250 Pass XP',
+          accentClass: 'bg-gradient-to-br from-fuchsia-500/25 to-cyan-500/25 border-fuchsia-400/80 text-fuchsia-200',
+          icon: <Crown className="w-8 h-8" />,
+        };
+      case 'jackpot_double_up':
+        return {
+          title: '2x Boss Jackpot Double-Up',
+          desc: 'Sponsor Jackpot Boost: Receive a full SECOND copy of your Boss Victory Jackpot Wheel prize!',
+          cta: 'Double My Jackpot (2x)!',
+          accentClass: 'bg-gradient-to-br from-amber-500/30 to-rose-500/25 border-amber-300/85 text-amber-200',
+          icon: <Sparkles className="w-8 h-8" />,
         };
     }
   })();

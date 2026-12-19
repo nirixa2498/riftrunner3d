@@ -9,9 +9,12 @@ import {
   CustomHudLayout,
   DailyChallengesState,
   DifficultyMode,
+  HeroMasteryModifiers,
+  HeroMasterySnapshot,
   LevelProgress,
   NotificationReminderSettings,
   ParticleLodLevel,
+  PlayerStats,
   PreRunBoosterId,
   RunJitterRecord,
   RunPerformanceSample,
@@ -19,7 +22,7 @@ import {
   TouchButtonTransform,
   UserSettings,
 } from '../types/game';
-import { TOTAL_CAMPAIGN_LEVELS } from './levels';
+import { HERO_CHARACTERS, TOTAL_CAMPAIGN_LEVELS } from './levels';
 import { syncDailyStateWithToday } from './dailyChallenges';
 
 export const PRE_RUN_BOOSTERS: Array<{
@@ -68,6 +71,7 @@ export interface GameSaveData {
   lastPassiveClaimAt?: number;
   boosterInventory?: Record<PreRunBoosterId, number>;
   academyStats?: SkillAcademyStats;
+  heroMasteryXp?: Record<string, number>;
 }
 
 export const DEFAULT_AUDIO_EQUALIZER: AudioEqualizerSettings = {
@@ -172,6 +176,12 @@ function createDefaultSaveData(): GameSaveData {
       decoderCorrectTotal: 0,
       rhythmBestScore: 0,
       drillsCompleted: 0,
+    },
+    heroMasteryXp: {
+      hero_kael: 0,
+      hero_nyx: 0,
+      hero_valkyrie: 0,
+      hero_titan: 0,
     },
   };
 }
@@ -393,6 +403,22 @@ export function normalizeGameSaveData(parsedInput: unknown): GameSaveData {
           finiteNum(parsed.academyStats?.drillsCompleted, 0, 0, 100_000)
         ),
       },
+      heroMasteryXp: (() => {
+        const out: Record<string, number> = {
+          hero_kael: 0,
+          hero_nyx: 0,
+          hero_valkyrie: 0,
+          hero_titan: 0,
+        };
+        if (parsed.heroMasteryXp && typeof parsed.heroMasteryXp === 'object') {
+          for (const [k, v] of Object.entries(parsed.heroMasteryXp)) {
+            if (typeof k === 'string' && typeof v === 'number' && Number.isFinite(v)) {
+              out[k] = Math.max(0, Math.min(1_000_000, Math.round(v)));
+            }
+          }
+        }
+        return out;
+      })(),
     };
     return merged;
 }
@@ -636,3 +662,134 @@ export function saveSettings(settings: UserSettings): void {
     console.error('Failed to write settings to localStorage:', err);
   }
 }
+
+export function getHeroMasteryModifiers(
+  heroId: string,
+  level: number
+): HeroMasteryModifiers {
+  const mods: HeroMasteryModifiers = {
+    level,
+    maxHpBonus: 0,
+    startShield: false,
+    dashRegenBonusMult: 1,
+    damageMult: 1,
+    weakPointCritMult: 1,
+    parryWindowBonus: 0,
+    glideFuelMult: 1,
+    magnetBonusRadius: 0,
+    coinMult: 1,
+    crystalMult: 1,
+    grindEnergyRegenPerSec: 0,
+    damageTakenMult: 1,
+    dashSmashRefund: 0,
+    bossPhaseHeal: 0,
+  };
+
+  if (heroId === 'hero_kael') {
+    if (level >= 2) {
+      mods.startShield = true;
+      mods.dashRegenBonusMult *= 1.05;
+    }
+    if (level >= 3) mods.damageMult *= 1.15;
+    if (level >= 4) mods.dashSmashRefund += 22;
+    if (level >= 5) {
+      mods.coinMult *= 1.2;
+      mods.crystalMult *= 1.2;
+      mods.bossPhaseHeal += 18;
+    }
+  } else if (heroId === 'hero_nyx') {
+    if (level >= 2) mods.parryWindowBonus += 0.25;
+    if (level >= 3) {
+      mods.dashRegenBonusMult *= 1.15;
+      mods.damageTakenMult *= 0.85;
+    }
+    if (level >= 4) mods.magnetBonusRadius += 2.5;
+    if (level >= 5) {
+      mods.weakPointCritMult *= 1.35;
+      mods.coinMult *= 1.15;
+    }
+  } else if (heroId === 'hero_valkyrie') {
+    if (level >= 2) mods.glideFuelMult *= 1.35;
+    if (level >= 3) mods.grindEnergyRegenPerSec += 12;
+    if (level >= 4) {
+      mods.maxHpBonus += 20;
+      mods.startShield = true;
+    }
+    if (level >= 5) {
+      mods.crystalMult *= 1.25;
+      mods.weakPointCritMult *= 1.2;
+    }
+  } else if (heroId === 'hero_titan') {
+    if (level >= 2) {
+      mods.damageMult *= 1.2;
+      mods.weakPointCritMult *= 1.2;
+    }
+    if (level >= 3) {
+      mods.maxHpBonus += 30;
+      mods.damageTakenMult *= 0.75;
+    }
+    if (level >= 4) {
+      mods.grindEnergyRegenPerSec += 12;
+      mods.dashSmashRefund += 20;
+    }
+    if (level >= 5) {
+      mods.weakPointCritMult *= 1.45;
+      mods.coinMult *= 1.2;
+    }
+  }
+
+  return mods;
+}
+
+export function getHeroMasterySnapshot(
+  heroId: string,
+  xpMap?: Record<string, number>
+): HeroMasterySnapshot {
+  const hero = HERO_CHARACTERS.find((h) => h.id === heroId) || HERO_CHARACTERS[0];
+  const tiers = hero.masteryTiers || [];
+  const xp = Math.max(0, Math.round(xpMap?.[hero.id] || 0));
+
+  let level = 1;
+  let currentTierXp = 0;
+  for (const tier of tiers) {
+    if (xp >= tier.xpRequired) {
+      level = tier.level;
+      currentTierXp = tier.xpRequired;
+    }
+  }
+
+  const nextTier = tiers.find((t) => t.level === level + 1) || null;
+  const nextLevelXp = nextTier ? nextTier.xpRequired : null;
+  const progressPct =
+    nextLevelXp !== null && nextLevelXp > currentTierXp
+      ? Math.max(
+          0,
+          Math.min(100, Math.round(((xp - currentTierXp) / (nextLevelXp - currentTierXp)) * 100))
+        )
+      : 100;
+
+  return {
+    heroId: hero.id,
+    level,
+    xp,
+    currentTierXp,
+    nextLevelXp,
+    progressPct,
+    isMaxLevel: nextLevelXp === null,
+    tiers,
+    modifiers: getHeroMasteryModifiers(hero.id, level),
+  };
+}
+
+export function calculateRunMasteryXp(stats: PlayerStats, reachedGoal: boolean): number {
+  const distXp = Math.floor((stats.distance || 0) * 0.55);
+  const scoreXp = Math.floor((stats.score || 0) / 140);
+  const obstacleXp = (stats.obstaclesCleared || 0) * 4;
+  const combatXp =
+    (stats.bossesDefeated || 0) * 165 +
+    (stats.weakPointsBroken || 0) * 45 +
+    (stats.parriesLanded || 0) * 35;
+  const finishBonus = reachedGoal ? 85 : 0;
+  return Math.max(15, distXp + scoreXp + obstacleXp + combatXp + finishBonus);
+}
+

@@ -4,7 +4,7 @@
  */
 
 import * as THREE from 'three';
-import { PlayerStats } from '../types/game';
+import { HeroMasteryModifiers, PlayerStats } from '../types/game';
 import { HeroCharacter } from './hero';
 import { WorldManager } from './world';
 import { soundManager } from './audio';
@@ -31,11 +31,12 @@ const _boxCenter = new THREE.Vector3();
 const _boxSize = new THREE.Vector3();
 
 const TUTORIAL_PROMPTS: Array<{ maxZ: number; step: number; hint: string }> = [
-  { maxZ: 40, step: 1, hint: 'Swipe LEFT / RIGHT or use A / D to follow the glowing coin lanes.' },
-  { maxZ: 68, step: 2, hint: 'Swipe UP or press SPACE at the Cyan Arch to Jump over the spinning blade!' },
-  { maxZ: 96, step: 3, hint: 'Swipe DOWN or press C / S at the Amber Gate to Slide beneath the laser!' },
-  { maxZ: 128, step: 4, hint: 'Tap DASH or press SHIFT inside the Blue Tunnel to shatter the Energy Gate!' },
-  { maxZ: 220, step: 5, hint: 'Tap SLASH or press J near the Crimson Target, grab the Rift Orb, and enter the Portal!' },
+  { maxZ: 42, step: 1, hint: 'Swipe LEFT / RIGHT or press A / D to dodge into the coin lanes!' },
+  { maxZ: 72, step: 2, hint: 'Swipe UP or press SPACE to Jump cleanly over the spinning blade!' },
+  { maxZ: 102, step: 3, hint: 'Swipe DOWN or press C / S to Slide beneath the laser beam!' },
+  { maxZ: 146, step: 4, hint: 'Tap DASH (SHIFT) through the Gate, then Jump onto the Glowing Sky-Rail!' },
+  { maxZ: 186, step: 5, hint: 'Ride the Updraft Thermal & hold JUMP in mid-air to Hover-Glide!' },
+  { maxZ: 265, step: 6, hint: 'Tap SLASH (J) to smash the Drone & enter the Rift Portal (+55 Rewards)!' },
 ];
 
 export class PhysicsEngine {
@@ -72,6 +73,33 @@ export class PhysicsEngine {
   private hazardApproachStart: Map<string, number> = new Map();
   private nearMissIds: Set<string> = new Set();
 
+  // Sky-Rail Grind & Hover-Glide states
+  private activeRailId: string | null = null;
+  private railGrindSparkAccum: number = 0;
+  private railGrindScoreAccum: number = 0;
+  private railGrindSfxAccum: number = 0;
+  private railJumpOffCooldown: number = 0;
+  private glideTrailAccum: number = 0;
+  private activeGlideZoneId: string | null = null;
+
+  // Hit-stop freeze juice, Wall-Run Canyon & Speed-Gate state
+  private hitStopTimer: number = 0;
+  private activeWallRunId: string | null = null;
+  private wallRunSparkAccum: number = 0;
+  private wallRunScoreAccum: number = 0;
+  private wallJumpOffCooldown: number = 0;
+
+  // Grapple-Hook Swing state
+  private activeGrappleId: string | null = null;
+  private grappleCooldown: number = 0;
+  private grappleStartY: number = 0;
+
+  // Gravity-Flip Inverted Sky Tunnel, Mystery Supply Drop & Companion Drone state
+  private activeGravityTunnelId: string | null = null;
+  private lastSupplyDropMilestone: number = 0;
+  private droneCoinPullBonus: number = 0;
+  private droneScoreBonusMult: number = 0;
+
   // Hero Bounding Box
   public heroBox: THREE.Box3 = new THREE.Box3();
 
@@ -93,6 +121,23 @@ export class PhysicsEngine {
     this.speedBoostTimer = 0;
     this.dashCrackleAccumulator = 0;
     this.runTrailAccumulator = 0;
+    this.activeRailId = null;
+    this.railGrindSparkAccum = 0;
+    this.railGrindScoreAccum = 0;
+    this.railGrindSfxAccum = 0;
+    this.railJumpOffCooldown = 0;
+    this.glideTrailAccum = 0;
+    this.activeGlideZoneId = null;
+    this.hitStopTimer = 0;
+    this.activeWallRunId = null;
+    this.wallRunSparkAccum = 0;
+    this.wallRunScoreAccum = 0;
+    this.wallJumpOffCooldown = 0;
+    this.activeGrappleId = null;
+    this.grappleCooldown = 0;
+    this.grappleStartY = 0;
+    this.activeGravityTunnelId = null;
+    this.lastSupplyDropMilestone = 0;
     this.screenShakeUtil.reset();
     this.currentLane = 0;
     this.laneCooldownTimer = 0;
@@ -117,6 +162,8 @@ export class PhysicsEngine {
     this.slideBufferTimer = 0;
     this.dashCrackleAccumulator = 0;
     this.runTrailAccumulator = 0;
+    this.activeRailId = null;
+    this.activeGlideZoneId = null;
     this.nearMissIds.clear();
     this.screenShakeUtil.reset();
 
@@ -129,20 +176,43 @@ export class PhysicsEngine {
     stats.isInvulnerable = true;
     stats.isDashing = false;
     stats.isSliding = false;
+    stats.isGrinding = false;
+    stats.isWallRunning = false;
+    stats.isGliding = false;
+    stats.glideFuel = 100;
     stats.hasShield = true;
+    this.hitStopTimer = 0;
+    this.activeWallRunId = null;
+    this.activeGrappleId = null;
+    this.grappleCooldown = 0;
+    this.activeGravityTunnelId = null;
+    stats.isGrappling = false;
+    stats.isGravityFlipped = false;
+    world.hideGrappleRope();
+  }
+
+  public setDronePerks(coinPullBonus: number, scoreBonusMult: number) {
+    this.droneCoinPullBonus = Math.max(0, coinPullBonus);
+    this.droneScoreBonusMult = Math.max(0, scoreBonusMult);
+  }
+
+  public triggerHitStop(durationSec: number) {
+    this.hitStopTimer = Math.max(this.hitStopTimer, Math.min(0.14, durationSec));
   }
 
   private applyObstacleDamage(
     stats: PlayerStats,
     damage: number,
     heroPos: THREE.Vector3,
-    world: WorldManager
+    world: WorldManager,
+    damageTakenMult: number = 1.0
   ) {
     if (stats.isInvulnerable) return;
 
     if (stats.hasShield) {
       stats.hasShield = false;
       this.invulnerableTimer = 1.2;
+      this.triggerHitStop(0.055);
       this.screenShakeUtil.triggerImpact(0.28, 0.22);
       world.spawnPickupBurst(heroPos, 0x34d399);
       soundManager.playCrystal();
@@ -150,8 +220,10 @@ export class PhysicsEngine {
       return;
     }
 
-    stats.currentHealth = Math.max(0, stats.currentHealth - damage);
+    const scaledDmg = Math.max(1, Math.round(damage * damageTakenMult));
+    stats.currentHealth = Math.max(0, stats.currentHealth - scaledDmg);
     this.invulnerableTimer = 1.0;
+    this.triggerHitStop(0.065);
     this.screenShakeUtil.triggerCollision();
     this.resetCombo(stats);
     soundManager.playHit();
@@ -216,6 +288,11 @@ export class PhysicsEngine {
       }
       soundManager.playCrystal();
       vibrationManager.vibrateSkyFever();
+      if (world && pos && newBracket > this.lastSupplyDropMilestone) {
+        this.lastSupplyDropMilestone = newBracket;
+        const dropLane = ((newBracket % 3) - 1) * 2.55;
+        world.spawnSupplyDrop(dropLane, 1.35, pos.z + 22);
+      }
     }
   }
 
@@ -300,11 +377,25 @@ export class PhysicsEngine {
     swordDamageMultiplier: number,
     isTutorial: boolean = false,
     jumpBoostMultiplier: number = 1.0,
-    isBossRush: boolean = false
+    isBossRush: boolean = false,
+    masteryMods?: HeroMasteryModifiers
   ): { died: boolean; reachedGoal: boolean; bossDefeated: boolean } {
     let died = false;
     let reachedGoal = false;
     let bossDefeated = false;
+
+    const mDamageMult = masteryMods?.damageMult ?? 1.0;
+    const mWeakPointCritMult = masteryMods?.weakPointCritMult ?? 1.0;
+    const mParryBonus = masteryMods?.parryWindowBonus ?? 0;
+    const mGlideFuelMult = masteryMods?.glideFuelMult ?? 1.0;
+    const mMagnetBonus = masteryMods?.magnetBonusRadius ?? 0;
+    const mCoinMult = masteryMods?.coinMult ?? 1.0;
+    const mCrystalMult = masteryMods?.crystalMult ?? 1.0;
+    const mGrindEnergyRegen = masteryMods?.grindEnergyRegenPerSec ?? 0;
+    const mDamageTakenMult = masteryMods?.damageTakenMult ?? 1.0;
+    const mDashSmashRefund = masteryMods?.dashSmashRefund ?? 0;
+    const mBossPhaseHeal = masteryMods?.bossPhaseHeal ?? 0;
+    const effectiveSwordMult = swordDamageMultiplier * mDamageMult;
 
     const pos = hero.group.position;
     const nowMs = performance.now();
@@ -318,6 +409,13 @@ export class PhysicsEngine {
       } else if (dz < -5) {
         this.hazardApproachStart.delete(obs.id);
       }
+    }
+
+    // Brief impact hit-stop freeze frame (keeps camera shake responsive for juicy feel)
+    if (this.hitStopTimer > 0) {
+      this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
+      this.screenShakeUtil.update(dt);
+      return { died: false, reachedGoal: false, bossDefeated: false };
     }
 
     // Update dedicated Screen Shake utility
@@ -422,6 +520,13 @@ export class PhysicsEngine {
     const wantsSlide = input.slide || input.slidePressed;
     input.slidePressed = false;
     if (wantsSlide) {
+      if (stats.isGliding || stats.isGrinding) {
+        // Fast-dive cancel out of glide or hop off rail cleanly
+        stats.isGliding = false;
+        stats.isGrinding = false;
+        this.activeRailId = null;
+        this.railJumpOffCooldown = 0.24;
+      }
       if (!stats.grounded && !stats.isDashing) {
         // Subway Surfers / Temple Run fast-fall drop straight into slide
         this.velocity.y = Math.min(this.velocity.y, -30.0);
@@ -433,7 +538,7 @@ export class PhysicsEngine {
       this.slideBufferTimer -= dt;
     }
 
-    if (this.slideBufferTimer > 0 && stats.grounded && this.slideTimer <= 0 && !stats.isDashing) {
+    if (this.slideBufferTimer > 0 && stats.grounded && !stats.isGrinding && this.slideTimer <= 0 && !stats.isDashing) {
       this.slideBufferTimer = 0;
       this.slideTimer = this.slideDuration;
       stats.isSliding = true;
@@ -520,36 +625,63 @@ export class PhysicsEngine {
         }
       }
 
-      // Check Boss melee hit, Sword Counter-Parry on incoming Counter-Orbs & launch homing Rift Blade Wave
+      // Check Boss melee hit, Sword Counter-Parry on incoming Counter-Orbs & launch lane-aimed Rift Blade Shot
       if (world.boss && world.boss.state.active) {
-        world.launchBladeWave(pos, world.boss.coreColorHex, swordDamageMultiplier);
+        const shotLane: -1 | 0 | 1 = pos.x < -1.3 ? -1 : pos.x > 1.3 ? 1 : 0;
+        world.launchBladeWave(pos, world.boss.coreColorHex, effectiveSwordMult, shotLane);
 
+        const parryReachX = 3.1 * (1 + mParryBonus);
+        const parryReachZ = 6.4 * (1 + mParryBonus * 0.5);
         for (const orb of world.boss.counterOrbs) {
           if (orb.active && !orb.reflected) {
             const dz = orb.pos.z - pos.z;
             const dx = Math.abs(orb.pos.x - pos.x);
-            if (dz >= -1.8 && dz <= 6.2 && dx <= 3.1) {
+            if (dz >= -1.9 && dz <= parryReachZ && dx <= parryReachX) {
               orb.reflected = true;
-              orb.speed = 84;
+              orb.speed = 86;
               (orb.coreMesh.material as THREE.MeshBasicMaterial).color.setHex(0x34d399);
               (orb.ringMesh.material as THREE.MeshBasicMaterial).color.setHex(0xfde047);
-              orb.mesh.scale.setScalar(1.35);
+              orb.mesh.scale.setScalar(1.38);
               soundManager.playSwordParry();
               vibrationManager.vibrateBossHit();
+              this.triggerHitStop(0.085);
               world.spawnRiftDashShockwave(orb.pos, true);
               this.screenShakeUtil.triggerBossHit();
               stats.obstaclesCleared += 1;
+              stats.parriesLanded = (stats.parriesLanded || 0) + 1;
               this.registerCombo(stats, 4, world, orb.pos);
-              stats.score += Math.round(250 * stats.comboMultiplier * activeScoreBoost);
+              stats.score += Math.round(280 * stats.comboMultiplier * activeScoreBoost);
             }
           }
         }
 
         const bossDist = world.boss.group.position.distanceTo(pos);
         if (bossDist < 8.5) {
-          const baseDmg = world.boss.state.isStunned ? 84 : 38;
-          const dmg = Math.round(baseDmg * swordDamageMultiplier);
+          const prevPhase = world.boss.state.phase;
+          const shieldMod = world.boss.state.shieldActive ? 0.35 : 1.0;
+          const baseDmg = world.boss.state.isStunned ? 92 : 40;
+          const dmg = Math.round(baseDmg * effectiveSwordMult * shieldMod);
+          if (world.boss.state.shieldActive && (world.boss.state.shieldHealth || 0) > 0) {
+            world.boss.state.shieldHealth = Math.max(
+              0,
+              (world.boss.state.shieldHealth || 0) - Math.round(52 * effectiveSwordMult)
+            );
+            if (world.boss.state.shieldHealth <= 0) {
+              world.boss.state.shieldActive = false;
+              world.boss.state.isStunned = true;
+              world.boss.state.stunTimer = Math.max(world.boss.state.stunTimer, 2.2);
+              world.boss.state.lastCombatCallout = {
+                label: 'AEGIS SHIELD SHATTERED · 2.5X CRIT!',
+                tone: 'cyan',
+                id: Math.round(nowMs) + 11,
+              };
+              soundManager.playShieldBreak();
+            }
+          }
           world.boss.state.currentHealth = Math.max(0, world.boss.state.currentHealth - dmg);
+          if (mBossPhaseHeal > 0 && world.boss.state.currentHealth / Math.max(1, world.boss.state.maxHealth) <= (prevPhase === 1 ? 0.66 : 0.33)) {
+            stats.currentHealth = Math.min(stats.maxHealth, stats.currentHealth + mBossPhaseHeal);
+          }
           this.registerCombo(stats, 2, world, pos);
           world.spawnBossHitExplosion(world.boss.group.position, world.boss.coreColorHex, false);
           soundManager.playHit();
@@ -565,33 +697,110 @@ export class PhysicsEngine {
       }
     }
 
-    // 6b. Update Active Blade Wave Projectiles
+    // 6b. Update Active Blade Wave Shots (Lane-Aimed Weak-Point Targeting & Shield/Core Damage)
     for (const wave of world.bladeWaves) {
       if (!wave.active) continue;
       wave.life -= dt;
       wave.pos.z += wave.speed * dt;
       if (world.boss && world.boss.state.active) {
-        wave.pos.x = THREE.MathUtils.damp(wave.pos.x, world.boss.group.position.x, 8, dt);
-        wave.pos.y = THREE.MathUtils.damp(wave.pos.y, world.boss.group.position.y - 0.5, 8, dt);
+        const b = world.boss;
+        const hitsWeakPointLane =
+          Boolean(b.state.weakPointActive) && wave.targetLane === b.state.weakPointLane;
+        const aimX = hitsWeakPointLane
+          ? b.group.position.x + wave.targetLane * 2.55
+          : b.group.position.x + wave.targetLane * 1.45;
+        const aimY = hitsWeakPointLane
+          ? b.group.position.y - (wave.targetLane === 0 ? 2.15 : 1.45)
+          : b.group.position.y - 0.5;
+        wave.pos.x = THREE.MathUtils.damp(wave.pos.x, aimX, 11, dt);
+        wave.pos.y = THREE.MathUtils.damp(wave.pos.y, aimY, 11, dt);
         wave.mesh.position.copy(wave.pos);
 
-        const hitDist = Math.hypot(
-          wave.pos.x - world.boss.group.position.x,
-          wave.pos.z - world.boss.group.position.z
-        );
-        if (hitDist < 3.8) {
+        const hitDist = Math.hypot(wave.pos.x - aimX, wave.pos.z - (b.group.position.z - 2.1));
+        if (hitDist < 3.4 || wave.pos.z >= b.group.position.z - 0.4) {
           wave.active = false;
           wave.mesh.visible = false;
-          const baseDmg = world.boss.state.isStunned ? 78 : 34;
-          const dmg = Math.round(baseDmg * wave.damageMultiplier);
-          world.boss.state.currentHealth = Math.max(0, world.boss.state.currentHealth - dmg);
-          this.registerCombo(stats, 2, world, world.boss.group.position);
-          world.spawnBossHitExplosion(world.boss.group.position, world.boss.coreColorHex, false);
-          soundManager.playHit();
+          const prevPhase = b.state.phase;
+
+          if (hitsWeakPointLane && (b.state.weakPointHealth || 0) > 0) {
+            // Direct Shootable Weak-Point Impact!
+            const wpDmg = Math.round(52 * wave.damageMultiplier * mWeakPointCritMult);
+            const bossCritDmg = Math.round(46 * wave.damageMultiplier * mWeakPointCritMult);
+            b.state.weakPointHealth = Math.max(0, (b.state.weakPointHealth || 0) - wpDmg);
+            b.state.currentHealth = Math.max(0, b.state.currentHealth - bossCritDmg);
+            this.registerCombo(stats, 3, world, wave.pos);
+            stats.score += Math.round(180 * stats.comboMultiplier * activeScoreBoost);
+
+            if (b.state.weakPointHealth <= 0) {
+              b.state.weakPointActive = false;
+              b.state.weakPointsDestroyed = (b.state.weakPointsDestroyed || 0) + 1;
+              stats.weakPointsBroken = (stats.weakPointsBroken || 0) + 1;
+              b.state.shieldActive = false;
+              b.state.shieldHealth = 0;
+              b.state.isStunned = true;
+              b.state.stunTimer = Math.max(b.state.stunTimer, 2.4);
+              this.triggerHitStop(0.095);
+              b.state.lastCombatCallout = {
+                label: 'WEAK POINT SHATTERED · SHIELD DOWN!',
+                tone: 'amber',
+                id: Math.round(nowMs) + 21,
+              };
+              stats.score += Math.round(550 * stats.comboMultiplier * activeScoreBoost);
+              world.spawnCrystal(0, 1.45, pos.z + 10);
+              world.spawnBossHitExplosion(wave.pos, 0xfde047, false);
+              world.spawnRiftDashShockwave(b.group.position, true);
+              soundManager.playWeakPointShatter();
+            } else {
+              b.state.lastCombatCallout = {
+                label: 'WEAK POINT HIT!',
+                tone: 'amber',
+                id: Math.round(nowMs) + 22,
+              };
+              world.spawnBossHitExplosion(wave.pos, 0xf43f5e, false);
+              soundManager.playHit();
+            }
+          } else if (b.state.shieldActive && (b.state.shieldHealth || 0) > 0) {
+            // Shield absorbs most body hits — incentivize Counter-Parry or Weak-Point lane alignment!
+            const shieldDmg = Math.round(44 * wave.damageMultiplier);
+            const bleedDmg = Math.round(12 * wave.damageMultiplier);
+            b.state.shieldHealth = Math.max(0, (b.state.shieldHealth || 0) - shieldDmg);
+            b.state.currentHealth = Math.max(0, b.state.currentHealth - bleedDmg);
+            this.registerCombo(stats, 1, world, wave.pos);
+            world.spawnBossHitExplosion(wave.pos, 0x22d3ee, false);
+
+            if (b.state.shieldHealth <= 0) {
+              b.state.shieldActive = false;
+              b.state.isStunned = true;
+              b.state.stunTimer = Math.max(b.state.stunTimer, 2.1);
+              b.state.lastCombatCallout = {
+                label: 'AEGIS SHIELD BROKEN · 2.5X CRIT!',
+                tone: 'cyan',
+                id: Math.round(nowMs) + 23,
+              };
+              soundManager.playShieldBreak();
+            } else {
+              soundManager.playHit();
+            }
+          } else {
+            // Unshielded Core Strike
+            const baseDmg = b.state.isStunned ? 86 : 36;
+            const dmg = Math.round(
+              baseDmg * wave.damageMultiplier * (b.state.isStunned ? mWeakPointCritMult : 1)
+            );
+            b.state.currentHealth = Math.max(0, b.state.currentHealth - dmg);
+            this.registerCombo(stats, 2, world, b.group.position);
+            world.spawnBossHitExplosion(b.group.position, b.coreColorHex, false);
+            soundManager.playHit();
+          }
+
+          if (mBossPhaseHeal > 0 && b.state.currentHealth / Math.max(1, b.state.maxHealth) <= (prevPhase === 1 ? 0.66 : 0.33)) {
+            stats.currentHealth = Math.min(stats.maxHealth, stats.currentHealth + mBossPhaseHeal);
+          }
+
           vibrationManager.vibrateBossHit();
           this.screenShakeUtil.triggerBossHit();
 
-          if (world.boss.state.currentHealth <= 0) {
+          if (b.state.currentHealth <= 0) {
             if (this.handleBossDefeat(world, stats, pos, activeScoreBoost, isBossRush)) {
               bossDefeated = true;
             }
@@ -608,7 +817,7 @@ export class PhysicsEngine {
       }
     }
 
-    // 6c. Update Boss Counter-Orb Projectiles (Incoming Parry Targets & Reflected Counter-Strikes)
+    // 6c. Update Boss Counter-Orb Projectiles (Incoming Parry Targets & Shield-Break Counter-Strikes)
     if (world.boss && world.boss.state.active) {
       let incomingCount = 0;
       for (const orb of world.boss.counterOrbs) {
@@ -629,16 +838,32 @@ export class PhysicsEngine {
           if (hitDist < 3.9 || orb.pos.z >= world.boss.group.position.z + 1.5) {
             orb.active = false;
             orb.mesh.visible = false;
-            const counterDmg = Math.round(98 * swordDamageMultiplier);
+            const brokeShield = Boolean(world.boss.state.shieldActive);
+            world.boss.state.shieldActive = false;
+            world.boss.state.shieldHealth = 0;
+            const counterDmg = Math.round(
+              (brokeShield ? 132 : 104) * effectiveSwordMult * mWeakPointCritMult
+            );
             world.boss.state.currentHealth = Math.max(0, world.boss.state.currentHealth - counterDmg);
             world.boss.state.counteredHits = (world.boss.state.counteredHits || 0) + 1;
             world.boss.state.isStunned = true;
-            world.boss.state.stunTimer = Math.max(world.boss.state.stunTimer, 1.6);
-            stats.score += Math.round(450 * stats.comboMultiplier * activeScoreBoost);
+            world.boss.state.stunTimer = Math.max(world.boss.state.stunTimer, brokeShield ? 2.6 : 1.9);
+            world.boss.state.lastCombatCallout = {
+              label: brokeShield
+                ? 'SHIELD-BREAK PARRY · 2.5X CRIT!'
+                : 'COUNTER PARRY IMPACT · CORE STUNNED!',
+              tone: 'emerald',
+              id: Math.round(nowMs) + 31,
+            };
+            stats.score += Math.round((brokeShield ? 620 : 460) * stats.comboMultiplier * activeScoreBoost);
             this.registerCombo(stats, 3, world, world.boss.group.position);
             world.spawnRiftDashShockwave(world.boss.group.position, true);
             world.spawnBossHitExplosion(world.boss.group.position, 0x34d399, false);
-            soundManager.playBossPhaseShift(3);
+            if (brokeShield) {
+              soundManager.playShieldBreak();
+            } else {
+              soundManager.playBossPhaseShift(3);
+            }
             vibrationManager.vibrateBossHit();
             this.screenShakeUtil.triggerBossHit();
 
@@ -664,7 +889,7 @@ export class PhysicsEngine {
           ) {
             orb.active = false;
             orb.mesh.visible = false;
-            this.applyObstacleDamage(stats, 18, pos, world);
+            this.applyObstacleDamage(stats, 18, pos, world, mDamageTakenMult);
           } else if (orb.pos.z < pos.z - 4.0) {
             orb.active = false;
             orb.mesh.visible = false;
@@ -691,11 +916,22 @@ export class PhysicsEngine {
     }
 
     if (this.jumpBufferTimer > 0) {
-      if (this.coyoteTimer > 0) {
+      if (this.coyoteTimer > 0 || stats.isGrinding || stats.isWallRunning) {
         this.velocity.y = this.jumpVelocity * jumpBoostMultiplier;
         this.coyoteTimer = 0;
         this.jumpBufferTimer = 0;
         stats.grounded = false;
+        if (stats.isGrinding) {
+          stats.isGrinding = false;
+          this.activeRailId = null;
+          this.railJumpOffCooldown = 0.25;
+        }
+        if (stats.isWallRunning) {
+          stats.isWallRunning = false;
+          this.activeWallRunId = null;
+          this.wallJumpOffCooldown = 0.26;
+          this.speedBoostTimer = Math.max(this.speedBoostTimer, 0.75);
+        }
         stats.jumpsCount = (stats.jumpsCount || 0) + 1;
         hero.animState = 'jump';
         world.spawnTrailParticleBurst(pos, 'jump', false);
@@ -705,6 +941,7 @@ export class PhysicsEngine {
       } else if (stats.canDoubleJump && !stats.grounded) {
         this.velocity.y = this.doubleJumpVelocity * jumpBoostMultiplier;
         stats.canDoubleJump = false;
+        stats.isGliding = false;
         this.jumpBufferTimer = 0;
         stats.jumpsCount = (stats.jumpsCount || 0) + 1;
         hero.animState = 'double_jump';
@@ -783,9 +1020,57 @@ export class PhysicsEngine {
       Math.min(44.0, (basePresetSpeed + difficultyTier * 2.5) * overdriveSpeedMult * difficultySpeedMult) *
       weatherMod.speedMult;
 
+    // 9b. Thermal Air-Section & Manual Wing Hover-Glide Evaluation
+    const activeThermal = world.glideZones.find(
+      (gz) => pos.z >= gz.zStart - 0.8 && pos.z <= gz.zEnd
+    );
+    if (activeThermal && !stats.isDashing && !stats.isSliding) {
+      if (this.activeGlideZoneId !== activeThermal.id) {
+        this.activeGlideZoneId = activeThermal.id;
+        stats.glideFuel = 100;
+        stats.canDoubleJump = true;
+        this.velocity.y = Math.max(this.velocity.y, 13.2);
+        stats.grounded = false;
+        soundManager.playGlideDeploy();
+        vibrationManager.vibrateJump();
+        world.spawnTrailParticleBurst(pos, 'glide', true);
+      }
+      stats.isGliding = true;
+    } else {
+      if (activeThermal === undefined) {
+        this.activeGlideZoneId = null;
+      }
+      // Allow holding Jump mid-air during descent to engage Hover-Glide Wings across bottomless chasms
+      const canManualGlide =
+        !stats.grounded &&
+        !stats.isGrinding &&
+        !stats.isDashing &&
+        !stats.isSliding &&
+        input.jump &&
+        this.velocity.y <= -0.3 &&
+        (stats.glideFuel ?? 100) > 1;
+
+      if (canManualGlide) {
+        if (!stats.isGliding) {
+          soundManager.playGlideDeploy();
+          world.spawnTrailParticleBurst(pos, 'glide', true);
+        }
+        stats.isGliding = true;
+        stats.glideFuel = Math.max(0, (stats.glideFuel ?? 100) - (dt * 28) / mGlideFuelMult);
+      } else {
+        stats.isGliding = false;
+      }
+    }
+
     let forwardSpeed = scaledBaseSpeed;
     if (stats.isDashing) {
       forwardSpeed = Math.max(this.dashSpeed, scaledBaseSpeed * 1.6);
+    } else if (stats.isWallRunning) {
+      forwardSpeed = scaledBaseSpeed * 1.28;
+    } else if (stats.isGrinding) {
+      forwardSpeed = this.speedBoostTimer > 0 ? scaledBaseSpeed * 1.46 : scaledBaseSpeed * 1.24;
+    } else if (stats.isGliding) {
+      forwardSpeed = scaledBaseSpeed * 1.14;
     } else if (this.speedBoostTimer > 0) {
       forwardSpeed = scaledBaseSpeed * 1.5;
     } else if (input.moveZ > 0.8) {
@@ -794,8 +1079,30 @@ export class PhysicsEngine {
 
     this.velocity.z = forwardSpeed;
 
-    // Apply gravity (scaled subtly by dynamic weather)
-    this.velocity.y += this.gravity * weatherMod.gravityMult * dt;
+    // Apply gravity (low-gravity Hover-Glide thermal control when gliding)
+    if (stats.isGliding) {
+      this.velocity.y += this.gravity * 0.18 * dt;
+      if (activeThermal) {
+        // Gentle thermal buoyancy inside air section so player glides smoothly across gaps
+        if (pos.y < 3.1) {
+          this.velocity.y = Math.max(this.velocity.y, 4.6);
+        } else {
+          this.velocity.y = Math.max(this.velocity.y, -1.6);
+        }
+      } else {
+        this.velocity.y = Math.max(this.velocity.y, -2.0);
+      }
+      if (!stats.isAttacking) {
+        hero.animState = 'glide';
+      }
+      this.glideTrailAccum += dt;
+      if (this.glideTrailAccum >= 0.065) {
+        this.glideTrailAccum = 0;
+        world.spawnTrailParticleBurst(pos, 'glide', false);
+      }
+    } else {
+      this.velocity.y += this.gravity * weatherMod.gravityMult * dt;
+    }
 
     // Update Hero Position
     pos.z += this.velocity.z * dt;
@@ -806,8 +1113,9 @@ export class PhysicsEngine {
     const dxToLane = targetLaneX - pos.x;
     pos.x = THREE.MathUtils.damp(pos.x, targetLaneX, 15, dt);
 
-    // Subtle lateral banking lean into screen-left/screen-right turns
-    const targetTiltZ = THREE.MathUtils.clamp(-dxToLane * 0.08, -0.22, 0.22);
+    // Subtle lateral banking lean into screen-left/screen-right turns (accentuated during glide)
+    const bankMult = stats.isGliding ? 0.14 : 0.08;
+    const targetTiltZ = THREE.MathUtils.clamp(-dxToLane * bankMult, -0.34, 0.34);
     hero.group.rotation.z = THREE.MathUtils.damp(hero.group.rotation.z, targetTiltZ, 12, dt);
 
     // Guaranteed floor safety in starting safe runway, Tutorial, or Boss Rush pursuit deck
@@ -825,29 +1133,376 @@ export class PhysicsEngine {
     _boxSize.set(0.65, boxHeight, 0.65);
     this.heroBox.setFromCenterAndSize(_boxCenter, _boxSize);
 
-    // 10. Platform Ground Collision Detection
+    // 10. Platform & Sky-Rail Ground Collision Detection
+    if (this.railJumpOffCooldown > 0) {
+      this.railJumpOffCooldown -= dt;
+    }
+
     let onPlatform = false;
+    let onSkyRail = false;
     let overCollapsed = false;
-    for (const plat of world.platforms) {
-      if (plat.isCollapsed) {
-        if (pos.z >= plat.zCenter - 16 && pos.z <= plat.zEnd + 1) {
-          overCollapsed = true;
+
+    // 10a. Check Magnetic Sky-Rail Boost Ramp & Grinding Latch
+    if (this.railJumpOffCooldown <= 0 && !stats.isDashing && !stats.isSliding) {
+      // Gentle magnetic attraction pull toward approaching Sky-Rail within outer funnel
+      const magneticCandidate = world.skyRails.find(
+        (rail) =>
+          pos.z >= (rail.rampZStart ?? rail.zStart) - 0.8 &&
+          pos.z <= rail.zEnd + 0.5 &&
+          Math.abs(pos.x - rail.x) <= 2.35 &&
+          pos.y >= rail.y - 1.15 &&
+          pos.y <= rail.y + 2.15 &&
+          this.velocity.y <= 5.5
+      );
+      if (magneticCandidate && this.activeRailId !== magneticCandidate.id) {
+        pos.x = THREE.MathUtils.damp(pos.x, magneticCandidate.x, 12, dt);
+        if (Math.abs(pos.x - magneticCandidate.x) <= 2.05) {
+          pos.y = THREE.MathUtils.damp(pos.y, magneticCandidate.y + 0.12, 10, dt);
         }
-        continue;
       }
 
-      if (this.heroBox.intersectsBox(plat.box)) {
-        const platTop = plat.box.max.y;
-        if (pos.y >= platTop - 0.5 && this.velocity.y <= 0) {
-          pos.y = platTop;
-          this.velocity.y = 0;
-          onPlatform = true;
+      const matchedRail = world.skyRails.find(
+        (rail) =>
+          pos.z >= (rail.rampZStart ?? rail.zStart) - 0.25 &&
+          pos.z <= rail.zEnd + 0.55 &&
+          Math.abs(pos.x - rail.x) <= 1.85 &&
+          pos.y >= rail.y - 1.05 &&
+          pos.y <= rail.y + 1.55 &&
+          this.velocity.y <= 5.5
+      );
 
-          if (plat.isCollapsible && plat.collapseTimer === 0) {
-            plat.collapseTimer = 0.75;
-            vibrationManager.vibrateJump();
+      if (matchedRail) {
+        onSkyRail = true;
+        onPlatform = true;
+        stats.isGliding = false;
+        stats.glideFuel = 100;
+        stats.canDoubleJump = true;
+
+        // Elevate hero smoothly along the entry Speed Boost Ramp up onto the rail deck
+        if (
+          matchedRail.hasBoostRamp &&
+          matchedRail.rampZStart !== undefined &&
+          pos.z < matchedRail.zStart
+        ) {
+          const rampSpan = Math.max(0.5, matchedRail.zStart - matchedRail.rampZStart);
+          const rampProgress = THREE.MathUtils.clamp((pos.z - matchedRail.rampZStart) / rampSpan, 0, 1);
+          pos.y = THREE.MathUtils.lerp(0.24, matchedRail.y + 0.08, rampProgress);
+        } else {
+          pos.y = matchedRail.y + 0.08;
+        }
+        pos.x = THREE.MathUtils.damp(pos.x, matchedRail.x, 24, dt);
+        this.velocity.y = 0;
+
+        if (this.activeRailId !== matchedRail.id) {
+          this.activeRailId = matchedRail.id;
+          this.railGrindSparkAccum = 0;
+          this.railGrindScoreAccum = 0;
+          this.railGrindSfxAccum = 0;
+          if (matchedRail.hasBoostRamp) {
+            this.speedBoostTimer = Math.max(this.speedBoostTimer, 1.35);
+            soundManager.playRiftDash();
           }
-          break;
+          soundManager.playRailLatch();
+          vibrationManager.vibrateLaneSwitch();
+          world.spawnTrailParticleBurst(pos, 'grind', true);
+          this.registerCombo(stats, 1, world, pos);
+        }
+
+        if (!stats.isAttacking) {
+          hero.animState = 'grind';
+        }
+        this.railGrindSparkAccum += dt;
+        if (this.railGrindSparkAccum >= 0.036) {
+          this.railGrindSparkAccum = 0;
+          world.spawnTrailParticleBurst(pos, 'grind', false);
+        }
+        this.railGrindSfxAccum += dt;
+        if (this.railGrindSfxAccum >= 0.19) {
+          this.railGrindSfxAccum = 0;
+          soundManager.playRailGrindSpark();
+        }
+        this.railGrindScoreAccum += dt;
+        if (this.railGrindScoreAccum >= 0.2) {
+          this.railGrindScoreAccum = 0;
+          stats.score += Math.round(14 * stats.comboMultiplier * activeScoreBoost);
+        }
+        if (mGrindEnergyRegen > 0) {
+          stats.currentEnergy = Math.min(stats.maxEnergy, stats.currentEnergy + mGrindEnergyRegen * dt);
+        }
+      }
+    }
+
+    if (!onSkyRail) {
+      if (this.activeRailId !== null) {
+        // Grant smooth chasm exit lift + spark shower when launching off the end of a magnetic sky-rail
+        this.velocity.y = Math.max(this.velocity.y, 4.4);
+        this.speedBoostTimer = Math.max(this.speedBoostTimer, 0.85);
+        world.spawnTrailParticleBurst(pos, 'grind', true);
+      }
+      this.activeRailId = null;
+      stats.isGrinding = false;
+    } else {
+      stats.isGrinding = true;
+    }
+
+    // 10b. Holographic Wall-Run Canyon Detection & Momentum Assist
+    if (this.wallJumpOffCooldown > 0) {
+      this.wallJumpOffCooldown -= dt;
+    }
+    let onWallRun = false;
+    if (!onSkyRail && this.wallJumpOffCooldown <= 0 && !stats.isDashing) {
+      const matchedWall = world.wallRuns.find(
+        (wr) =>
+          pos.z >= wr.zStart - 0.5 &&
+          pos.z <= wr.zEnd + 0.35 &&
+          Math.abs(pos.x - wr.xWall) <= 2.35 &&
+          pos.y >= wr.yBottom - 0.45 &&
+          pos.y <= wr.yTop
+      );
+      if (matchedWall) {
+        onWallRun = true;
+        onPlatform = true;
+        stats.isGliding = false;
+        stats.glideFuel = 100;
+        stats.canDoubleJump = true;
+
+        const clingX = matchedWall.xWall - matchedWall.side * 0.78;
+        pos.x = THREE.MathUtils.damp(pos.x, clingX, 20, dt);
+        pos.y = THREE.MathUtils.damp(pos.y, Math.max(1.85, pos.y), 12, dt);
+        this.velocity.y = 0;
+        hero.group.rotation.z = THREE.MathUtils.damp(
+          hero.group.rotation.z,
+          matchedWall.side * 0.42,
+          14,
+          dt
+        );
+
+        if (this.activeWallRunId !== matchedWall.id) {
+          this.activeWallRunId = matchedWall.id;
+          this.wallRunSparkAccum = 0;
+          this.wallRunScoreAccum = 0;
+          soundManager.playRailLatch();
+          vibrationManager.vibrateLaneSwitch();
+          world.spawnTrailParticleBurst(pos, 'grind', true);
+          this.registerCombo(stats, 1, world, pos);
+        }
+
+        this.wallRunSparkAccum += dt;
+        if (this.wallRunSparkAccum >= 0.045) {
+          this.wallRunSparkAccum = 0;
+          world.spawnTrailParticleBurst(pos, 'grind', false);
+        }
+        this.wallRunScoreAccum += dt;
+        if (this.wallRunScoreAccum >= 0.22) {
+          this.wallRunScoreAccum = 0;
+          stats.score += Math.round(18 * stats.comboMultiplier * activeScoreBoost);
+        }
+      }
+    }
+    if (!onWallRun) {
+      if (this.activeWallRunId !== null) {
+        this.velocity.y = Math.max(this.velocity.y, 4.2);
+        this.speedBoostTimer = Math.max(this.speedBoostTimer, 0.9);
+      }
+      this.activeWallRunId = null;
+      stats.isWallRunning = false;
+    } else {
+      stats.isWallRunning = true;
+    }
+
+    // 10c. Timed Speed-Gate Ring Pass-Through Chaining
+    for (const gate of world.speedGates) {
+      if (gate.triggered || gate.expired) continue;
+      if (Math.abs(pos.z - gate.z) <= 1.45) {
+        const dx = pos.x - gate.x;
+        const dy = pos.y + 0.95 - gate.y;
+        if (Math.hypot(dx, dy) <= gate.radius + 0.95) {
+          gate.triggered = true;
+          gate.mesh.visible = false;
+          const nextChain = (stats.speedGateChain || 0) + 1;
+          stats.speedGateChain = nextChain;
+          this.speedBoostTimer = Math.max(this.speedBoostTimer, 1.65);
+          stats.currentEnergy = Math.min(stats.maxEnergy, stats.currentEnergy + 28);
+          stats.score += Math.round(150 * Math.min(5, nextChain) * activeScoreBoost);
+          this.registerCombo(stats, 2, world, pos);
+          this.triggerHitStop(0.03);
+          this.screenShakeUtil.triggerImpact(0.18, 0.16);
+          world.spawnPickupBurst(pos, 0xfde047);
+          soundManager.playRiftDash();
+          soundManager.playCrystal();
+          vibrationManager.vibrateCrystalPickup();
+        }
+      }
+    }
+
+    // 10d. Grapple-Hook Auto-Latch Swings Across Broken Sky Chasms
+    if (this.grappleCooldown > 0) {
+      this.grappleCooldown -= dt;
+    }
+    let isGrapplingNow = false;
+    if (this.grappleCooldown <= 0 && !onSkyRail && !onWallRun) {
+      const activeAnchor = this.activeGrappleId
+        ? world.grappleAnchors.find((ga) => ga.id === this.activeGrappleId)
+        : undefined;
+      const candidate =
+        activeAnchor ||
+        world.grappleAnchors.find(
+          (ga) =>
+            !ga.used &&
+            pos.z >= ga.z - 10.5 &&
+            pos.z <= ga.z + 1.5 &&
+            Math.abs(pos.x - ga.x) <= 3.9
+        );
+
+      if (candidate && pos.z <= candidate.z + 10.0) {
+        isGrapplingNow = true;
+        onPlatform = true;
+        stats.isGliding = false;
+        stats.glideFuel = 100;
+        stats.canDoubleJump = true;
+
+        if (this.activeGrappleId !== candidate.id) {
+          this.activeGrappleId = candidate.id;
+          this.grappleStartY = Math.max(0.4, pos.y);
+          candidate.used = true;
+          this.speedBoostTimer = Math.max(this.speedBoostTimer, 1.35);
+          stats.score += Math.round(120 * stats.comboMultiplier * activeScoreBoost);
+          this.registerCombo(stats, 1, world, pos);
+          this.triggerHitStop(0.025);
+          this.screenShakeUtil.triggerImpact(0.14, 0.14);
+          world.spawnPickupBurst(new THREE.Vector3(candidate.x, candidate.y, candidate.z), 0x22d3ee);
+          soundManager.playRailLatch();
+          vibrationManager.vibrateLaneSwitch();
+        }
+
+        // Smooth sinusoidal upward swing arc through the chasm
+        const swingSpan = 20.5;
+        const progress = THREE.MathUtils.clamp((pos.z - (candidate.z - 10.5)) / swingSpan, 0, 1);
+        const arcDip = Math.sin(progress * Math.PI);
+        const targetSwingY = Math.max(this.grappleStartY, 1.2) + arcDip * 2.55;
+        pos.y = THREE.MathUtils.damp(pos.y, targetSwingY, 16, dt);
+        pos.x = THREE.MathUtils.damp(pos.x, candidate.x, 8, dt);
+        this.velocity.y = 0;
+        hero.group.rotation.x = THREE.MathUtils.damp(hero.group.rotation.x, (progress - 0.5) * -0.45, 14, dt);
+        world.updateGrappleRope(pos, candidate.x, candidate.y, candidate.z);
+      }
+    }
+    if (!isGrapplingNow) {
+      if (this.activeGrappleId !== null) {
+        this.activeGrappleId = null;
+        this.grappleCooldown = 0.25;
+        this.velocity.y = Math.max(this.velocity.y, 6.2);
+        this.speedBoostTimer = Math.max(this.speedBoostTimer, 1.0);
+        hero.group.rotation.x = THREE.MathUtils.damp(hero.group.rotation.x, 0, 18, dt);
+      }
+      stats.isGrappling = false;
+      world.hideGrappleRope();
+    } else {
+      stats.isGrappling = true;
+    }
+
+    // 10e. Gravity-Flip Inverted Sky Tunnel Sections
+    const matchedTunnel =
+      !onSkyRail && !onWallRun && !isGrapplingNow
+        ? world.gravityTunnels.find((gt) => pos.z >= gt.zStart - 0.5 && pos.z <= gt.zEnd + 0.5)
+        : undefined;
+    if (matchedTunnel) {
+      onPlatform = true;
+      stats.isGliding = false;
+      stats.glideFuel = 100;
+      stats.canDoubleJump = true;
+      if (this.activeGravityTunnelId !== matchedTunnel.id) {
+        this.activeGravityTunnelId = matchedTunnel.id;
+        this.speedBoostTimer = Math.max(this.speedBoostTimer, 1.6);
+        stats.score += Math.round(
+          130 * stats.comboMultiplier * activeScoreBoost * (1 + this.droneScoreBonusMult)
+        );
+        this.registerCombo(stats, 1, world, pos);
+        this.triggerHitStop(0.03);
+        soundManager.playRiftDash();
+        vibrationManager.vibrateLaneSwitch();
+      }
+      const invertedY = matchedTunnel.ceilingY - 1.95;
+      pos.y = THREE.MathUtils.damp(pos.y, invertedY, 14, dt);
+      this.velocity.y = 0;
+      hero.group.rotation.z = THREE.MathUtils.damp(hero.group.rotation.z, Math.PI, 12, dt);
+      stats.isGravityFlipped = true;
+    } else {
+      if (this.activeGravityTunnelId !== null) {
+        this.activeGravityTunnelId = null;
+        this.velocity.y = Math.max(this.velocity.y, 3.0);
+        this.speedBoostTimer = Math.max(this.speedBoostTimer, 1.0);
+      }
+      stats.isGravityFlipped = false;
+      if (!onWallRun) {
+        hero.group.rotation.z = THREE.MathUtils.damp(hero.group.rotation.z, 0, 14, dt);
+      }
+    }
+
+    // 10f. Combo-Triggered Mystery Supply Drop Pickup
+    for (const sd of world.supplyDrops) {
+      if (sd.collected) continue;
+      if (Math.abs(pos.z - sd.z) <= 1.8 && Math.abs(pos.x - sd.x) <= 1.9 && Math.abs(pos.y + 0.9 - sd.y) <= 2.3) {
+        sd.collected = true;
+        sd.mesh.visible = false;
+        const roll = Math.random();
+        let rewardLabel = '+150 Coins!';
+        let tone: 'amber' | 'cyan' | 'emerald' | 'fuchsia' = 'amber';
+        if (roll < 0.3) {
+          stats.coins += 150;
+          rewardLabel = 'DROP: +150 Coins!';
+          tone = 'amber';
+        } else if (roll < 0.58) {
+          stats.crystals += 12;
+          rewardLabel = 'DROP: +12 Crystals!';
+          tone = 'cyan';
+        } else if (roll < 0.82) {
+          stats.hasShield = true;
+          stats.feverTimer = Math.max(stats.feverTimer, 6.0);
+          stats.feverMaxTime = Math.max(stats.feverMaxTime, 6.0);
+          rewardLabel = 'DROP: Shield + Fever!';
+          tone = 'emerald';
+        } else {
+          const bonus = Math.round(350 * (1 + this.droneScoreBonusMult));
+          stats.score += bonus;
+          rewardLabel = `DROP: +${bonus} Score!`;
+          tone = 'fuchsia';
+        }
+        stats.lastSupplyDropReward = {
+          label: rewardLabel,
+          tone,
+          id: Date.now() + Math.random(),
+        };
+        this.triggerHitStop(0.035);
+        this.screenShakeUtil.triggerImpact(0.2, 0.16);
+        world.spawnPickupBurst(new THREE.Vector3(sd.x, sd.y, sd.z), 0xfacc15);
+        soundManager.playVictory();
+        vibrationManager.vibrateCrystalPickup();
+      }
+    }
+
+    if (!onSkyRail && !isGrapplingNow && !matchedTunnel) {
+      for (const plat of world.platforms) {
+        if (plat.isCollapsed) {
+          if (pos.z >= plat.zCenter - 16 && pos.z <= plat.zEnd + 1) {
+            overCollapsed = true;
+          }
+          continue;
+        }
+
+        if (this.heroBox.intersectsBox(plat.box)) {
+          const platTop = plat.box.max.y;
+          if (pos.y >= platTop - 0.5 && this.velocity.y <= 0) {
+            pos.y = platTop;
+            this.velocity.y = 0;
+            onPlatform = true;
+
+            if (plat.isCollapsible && plat.collapseTimer === 0) {
+              plat.collapseTimer = 0.75;
+              vibrationManager.vibrateJump();
+            }
+            break;
+          }
         }
       }
     }
@@ -857,8 +1512,12 @@ export class PhysicsEngine {
     }
 
     stats.grounded = onPlatform;
+    if (stats.grounded) {
+      stats.isGliding = false;
+      stats.glideFuel = 100;
+    }
 
-    // Re-sync hero hitbox cleanly after platform ground clamping
+    // Re-sync hero hitbox cleanly after platform/rail ground clamping
     _boxCenter.set(pos.x, pos.y + boxHeight / 2, pos.z);
     this.heroBox.setFromCenterAndSize(_boxCenter, _boxSize);
 
@@ -874,8 +1533,10 @@ export class PhysicsEngine {
 
     // 11. Collectibles Check (Exact Euclidean Magnet Proximity & Precise Hitbox Intersection)
     _heroCenter.set(pos.x, pos.y + (stats.isSliding ? 0.45 : 0.95), pos.z);
-    const magnetActive = stats.magnetTimer > 0;
-    const effectiveMagnetRadius = magnetRadius;
+    const passivePull = mMagnetBonus + this.droneCoinPullBonus;
+    const magnetActive = stats.magnetTimer > 0 || passivePull > 0;
+    const effectiveMagnetRadius =
+      stats.magnetTimer > 0 ? magnetRadius + passivePull : passivePull;
 
     for (const item of world.collectibles) {
       if (item.collected) continue;
@@ -914,7 +1575,7 @@ export class PhysicsEngine {
         if (item.type === 'coin') {
           stats.coins += 1;
           this.registerCombo(stats, 1, world, itemPos);
-          stats.score += Math.round(10 * stats.comboMultiplier * activeScoreBoost);
+          stats.score += Math.round(10 * mCoinMult * stats.comboMultiplier * activeScoreBoost);
           world.spawnCoinSparks(itemPos);
           soundManager.playCoin();
           vibrationManager.vibrateCoinPickup();
@@ -923,7 +1584,7 @@ export class PhysicsEngine {
           stats.crystalFlashAt = Math.round(nowMs);
           this.registerCombo(stats, 2, world, itemPos);
           const crystalMult = stats.crystalScoreMultiplier ?? diffTuning.crystalScoreMult;
-          stats.score += Math.round(50 * crystalMult * stats.comboMultiplier * activeScoreBoost);
+          stats.score += Math.round(50 * crystalMult * mCrystalMult * stats.comboMultiplier * activeScoreBoost);
           world.spawnCrystalSparks(itemPos);
           soundManager.playCrystal();
           vibrationManager.vibrateCrystalPickup();
@@ -970,13 +1631,16 @@ export class PhysicsEngine {
             world.spawnRiftDashShockwave(obs.mesh.position, true);
             this.screenShakeUtil.triggerImpact(0.32, 0.25);
             stats.obstaclesCleared += 1;
+            if (mDashSmashRefund > 0) {
+              stats.currentEnergy = Math.min(stats.maxEnergy, stats.currentEnergy + mDashSmashRefund);
+            }
             this.registerCombo(stats, 3);
             stats.score += Math.round(200 * stats.comboMultiplier * activeScoreBoost);
             soundManager.playCrystal();
             vibrationManager.vibrateCrystalPickup();
           } else if (!stats.isInvulnerable) {
             obs.clearedCounted = true;
-            this.applyObstacleDamage(stats, isTutorial ? 5 : 25, pos, world);
+            this.applyObstacleDamage(stats, isTutorial ? 5 : 25, pos, world, mDamageTakenMult);
             pos.z -= 2.0;
           }
         } else if (obs.type === 'speed_pad') {
@@ -994,17 +1658,17 @@ export class PhysicsEngine {
         } else if (obs.type === 'roller') {
           if (!stats.isSliding && !stats.isInvulnerable) {
             obs.clearedCounted = true;
-            this.applyObstacleDamage(stats, isTutorial ? 5 : 25, pos, world);
+            this.applyObstacleDamage(stats, isTutorial ? 5 : 25, pos, world, mDamageTakenMult);
           }
         } else if (obs.type === 'laser') {
           if (!stats.isSliding && !stats.isInvulnerable) {
             obs.clearedCounted = true;
-            this.applyObstacleDamage(stats, isTutorial ? 5 : 30, pos, world);
+            this.applyObstacleDamage(stats, isTutorial ? 5 : 30, pos, world, mDamageTakenMult);
           }
         } else if (obs.type === 'blade') {
           if (!stats.isInvulnerable) {
             obs.clearedCounted = true;
-            this.applyObstacleDamage(stats, isTutorial ? 5 : 25, pos, world);
+            this.applyObstacleDamage(stats, isTutorial ? 5 : 25, pos, world, mDamageTakenMult);
           }
         } else if (obs.type === 'sweeper_drone') {
           if (stats.isDashing || stats.isAttacking) {
@@ -1023,7 +1687,7 @@ export class PhysicsEngine {
             obs.clearedCounted = true;
             obs.mesh.visible = false;
             world.spawnPickupBurst(obs.mesh.position, 0xf43f5e);
-            this.applyObstacleDamage(stats, isTutorial ? 5 : 25, pos, world);
+            this.applyObstacleDamage(stats, isTutorial ? 5 : 25, pos, world, mDamageTakenMult);
           }
         } else if (obs.type === 'pulse_barrier') {
           if (stats.isDashing) {
@@ -1039,7 +1703,7 @@ export class PhysicsEngine {
             vibrationManager.vibrateCrystalPickup();
           } else if (!stats.isInvulnerable) {
             obs.clearedCounted = true;
-            this.applyObstacleDamage(stats, isTutorial ? 5 : 28, pos, world);
+            this.applyObstacleDamage(stats, isTutorial ? 5 : 28, pos, world, mDamageTakenMult);
           }
         } else if (obs.type === 'crusher_piston') {
           if (stats.isDashing) {
@@ -1055,7 +1719,7 @@ export class PhysicsEngine {
             vibrationManager.vibrateCrystalPickup();
           } else if (!stats.isInvulnerable) {
             obs.clearedCounted = true;
-            this.applyObstacleDamage(stats, isTutorial ? 5 : 30, pos, world);
+            this.applyObstacleDamage(stats, isTutorial ? 5 : 30, pos, world, mDamageTakenMult);
             pos.z -= 1.1;
           }
         } else if (obs.type === 'shock_ring') {
@@ -1075,7 +1739,7 @@ export class PhysicsEngine {
             obs.clearedCounted = true;
             obs.mesh.visible = false;
             world.spawnPickupBurst(obs.mesh.position, 0xf43f5e);
-            this.applyObstacleDamage(stats, isTutorial ? 5 : 26, pos, world);
+            this.applyObstacleDamage(stats, isTutorial ? 5 : 26, pos, world, mDamageTakenMult);
           }
         } else if (obs.type === 'plasma_mine') {
           if (stats.isDashing || stats.isAttacking) {
@@ -1094,7 +1758,7 @@ export class PhysicsEngine {
             obs.clearedCounted = true;
             obs.mesh.visible = false;
             world.spawnPickupBurst(obs.mesh.position, 0xd946ef);
-            this.applyObstacleDamage(stats, isTutorial ? 5 : 28, pos, world);
+            this.applyObstacleDamage(stats, isTutorial ? 5 : 28, pos, world, mDamageTakenMult);
           }
         } else if (obs.type === 'surge_ring') {
           obs.isActive = false;
@@ -1151,7 +1815,7 @@ export class PhysicsEngine {
             pos.z - sw.mesh.position.z
           );
           if (Math.abs(heroDistToCenter - sw.radius) < 1.2) {
-            this.applyObstacleDamage(stats, 20, pos, world);
+            this.applyObstacleDamage(stats, 20, pos, world, mDamageTakenMult);
           }
         }
       }

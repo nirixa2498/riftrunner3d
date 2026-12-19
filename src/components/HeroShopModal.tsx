@@ -18,6 +18,10 @@ import {
   CheckCircle2,
   Eye,
   Orbit,
+  Award,
+  Lock,
+  Bot,
+  Palette,
 } from 'lucide-react';
 import {
   HERO_CHARACTERS,
@@ -34,9 +38,12 @@ import {
   TrailCosmetic,
 } from '../types/game';
 import { soundManager } from '../game/audio';
+import { getHeroMasterySnapshot } from '../game/storage';
 import { NativeAdPayload } from '../game/admob';
 import { NativeAdCard } from './NativeAdCard';
 import { HeroShop3DPreview } from './HeroShop3DPreview';
+import { COMPANION_DRONES, CompanionDroneConfig, getDroneById } from '../game/drones';
+import { CustomNeonColors, NEON_STUDIO_SWATCHES } from '../game/neonStudio';
 
 interface HeroShopModalProps {
   coins: number;
@@ -53,6 +60,7 @@ interface HeroShopModalProps {
   unlockedArmors: string[];
   unlockedSwords: string[];
   upgrades: { [id: string]: number };
+  heroMasteryXp?: Record<string, number>;
   onEquipHero: (hero: HeroCharacterConfig) => void;
   onBuyHero: (hero: HeroCharacterConfig, payWith: 'coins' | 'crystals') => void;
   onEquipTrail: (trail: TrailCosmetic) => void;
@@ -68,7 +76,13 @@ interface HeroShopModalProps {
   onWatchMultiplierTokenAd?: () => void;
   onNativeFallbackAction?: (action?: NativeAdPayload['fallbackAction']) => void;
   onBack: () => void;
-  initialTab?: 'heroes' | 'trails' | 'auras' | 'armor' | 'swords' | 'upgrades';
+  initialTab?: 'heroes' | 'trails' | 'auras' | 'armor' | 'swords' | 'upgrades' | 'drones' | 'neon';
+  selectedDroneId?: string;
+  unlockedDroneIds?: string[];
+  onEquipDrone?: (drone: CompanionDroneConfig) => void;
+  onBuyDrone?: (drone: CompanionDroneConfig, payWith: 'coins' | 'crystals') => void;
+  customNeonColors?: CustomNeonColors;
+  onChangeCustomNeonColors?: (next: CustomNeonColors) => void;
 }
 
 const ARCHETYPE_LABELS: Record<HeroCharacterConfig['archetype'], string> = {
@@ -102,6 +116,7 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
   unlockedArmors,
   unlockedSwords,
   upgrades,
+  heroMasteryXp = {},
   onEquipHero,
   onBuyHero,
   onEquipTrail,
@@ -118,13 +133,22 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
   onNativeFallbackAction,
   onBack,
   initialTab = 'heroes',
+  selectedDroneId = 'drone_aether',
+  unlockedDroneIds = ['drone_aether'],
+  onEquipDrone,
+  onBuyDrone,
+  customNeonColors,
+  onChangeCustomNeonColors,
 }) => {
-  const [tab, setTab] = useState<'heroes' | 'trails' | 'auras' | 'armor' | 'swords' | 'upgrades'>(initialTab);
+  const [tab, setTab] = useState<
+    'heroes' | 'trails' | 'auras' | 'armor' | 'swords' | 'upgrades' | 'drones' | 'neon'
+  >(initialTab);
   const [previewHeroId, setPreviewHeroId] = useState<string>(selectedHeroId);
   const [previewTrailId, setPreviewTrailId] = useState<string>(selectedTrailId);
   const [previewArmorId, setPreviewArmorId] = useState<string>(selectedArmorId);
   const [previewSwordId, setPreviewSwordId] = useState<string>(selectedSwordId);
   const [previewAuraId, setPreviewAuraId] = useState<string | undefined>(selectedAuraId);
+  const [previewDroneId, setPreviewDroneId] = useState<string>(selectedDroneId);
 
   const previewHero =
     HERO_CHARACTERS.find((h) => h.id === previewHeroId) || HERO_CHARACTERS[0];
@@ -135,13 +159,15 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
   const previewSword =
     SWORD_COSMETICS.find((s) => s.id === previewSwordId) || SWORD_COSMETICS[0];
   const previewAura = VANITY_AURAS.find((a) => a.id === previewAuraId);
+  const previewDrone = getDroneById(previewDroneId);
 
   const isPreviewDiffering =
     previewHero.id !== selectedHeroId ||
     previewTrail.id !== selectedTrailId ||
     previewArmor.id !== selectedArmorId ||
     previewSword.id !== selectedSwordId ||
-    previewAuraId !== selectedAuraId;
+    previewAuraId !== selectedAuraId ||
+    previewDroneId !== selectedDroneId;
 
   const resetPreviewToEquipped = () => {
     setPreviewHeroId(selectedHeroId);
@@ -149,6 +175,7 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
     setPreviewArmorId(selectedArmorId);
     setPreviewSwordId(selectedSwordId);
     setPreviewAuraId(selectedAuraId);
+    setPreviewDroneId(selectedDroneId);
   };
 
   const activePreviewLabel = `${previewHero.name.split('·')[0].trim()} · ${previewTrail.name}${
@@ -203,6 +230,8 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
             sword={previewSword}
             trail={previewTrail}
             vanityAuraColor={previewAura?.color}
+            drone={previewDrone}
+            customNeonColors={customNeonColors}
             previewLabel={activePreviewLabel}
             isPreviewLocked={isPreviewDiffering}
             onResetToEquipped={resetPreviewToEquipped}
@@ -381,6 +410,30 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
           <Zap className="w-4 h-4 shrink-0" />
           Upgrades
         </button>
+        <button
+          type="button"
+          onClick={() => setTab('drones')}
+          className={`px-3.5 py-2 rounded-xl font-game font-bold text-xs sm:text-sm tracking-wider uppercase flex items-center justify-center gap-2 transition whitespace-nowrap shrink-0 ${
+            tab === 'drones'
+              ? 'bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 shadow-md shadow-emerald-500/30'
+              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+          }`}
+        >
+          <Bot className="w-4 h-4 shrink-0" />
+          Drones
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('neon')}
+          className={`px-3.5 py-2 rounded-xl font-game font-bold text-xs sm:text-sm tracking-wider uppercase flex items-center justify-center gap-2 transition whitespace-nowrap shrink-0 ${
+            tab === 'neon'
+              ? 'bg-gradient-to-r from-fuchsia-400 to-amber-300 text-slate-950 shadow-md shadow-fuchsia-500/30'
+              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+          }`}
+        >
+          <Palette className="w-4 h-4 shrink-0" />
+          Neon Studio
+        </button>
       </div>
 
       {/* Tab Content */}
@@ -393,6 +446,7 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
               const isEquipped = selectedHeroId === hero.id;
               const canAffordCoins = coins >= hero.costCoins;
               const canAffordCrystals = crystals >= hero.costCrystals;
+              const mastery = getHeroMasterySnapshot(hero.id, heroMasteryXp);
 
               return (
                 <div
@@ -421,6 +475,9 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
                       <span className="absolute bottom-2 right-2 text-[10px] font-cyber font-bold text-slate-200 uppercase">
                         {ARCHETYPE_LABELS[hero.archetype]}
                       </span>
+                      <span className="absolute top-2 right-2 text-[10px] font-cyber bg-slate-950/90 border border-amber-400/60 text-amber-300 px-2 py-0.5 rounded font-black tabular-nums">
+                        {mastery.isMaxLevel ? 'MASTER' : `LV.${mastery.level}`}
+                      </span>
                       {isEquipped && (
                         <span className="absolute top-2 left-2 text-[10px] font-cyber bg-cyan-400 text-slate-950 px-2 py-0.5 rounded font-black">
                           ACTIVE HERO
@@ -432,12 +489,60 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
                       {hero.title}
                     </div>
                     <h3 className="font-game font-bold text-lg text-white mb-1">{hero.name}</h3>
-                    <p className="text-xs text-slate-400 leading-relaxed mb-3">
+                    <p className="text-xs text-slate-400 leading-relaxed mb-2.5">
                       {hero.description}
                     </p>
 
-                    <div className="text-xs font-cyber text-cyan-300 font-bold mb-4 border-t border-slate-800 pt-2">
+                    <div className="text-xs font-cyber text-cyan-300 font-bold mb-2.5 border-t border-slate-800 pt-2">
                       Perk: {hero.perkLabel}
+                    </div>
+
+                    {/* Hero Mastery XP & Signature Passive Perks */}
+                    <div className="mb-3 rounded-xl bg-slate-950/85 border border-slate-800 p-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between text-[10px] font-cyber">
+                        <span className="flex items-center gap-1 font-bold text-amber-300 uppercase">
+                          <Award className="w-3 h-3 shrink-0" />
+                          Mastery Lv.{mastery.level}/5
+                        </span>
+                        <span className="text-slate-300 tabular-nums font-bold">
+                          {mastery.nextLevelXp !== null
+                            ? `${mastery.xp}/${mastery.nextLevelXp} XP`
+                            : `${mastery.xp} XP · MAX`}
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                        <div
+                          className="h-full bg-gradient-to-r from-amber-400 to-cyan-400 transition-all"
+                          style={{ width: `${mastery.progressPct}%` }}
+                        />
+                      </div>
+                      {mastery.tiers.length > 0 && (
+                        <div className="pt-1 space-y-1">
+                          {mastery.tiers.map((tier) => {
+                            const tierUnlocked = mastery.level >= tier.level;
+                            return (
+                              <div
+                                key={`${hero.id}_tier_${tier.level}`}
+                                className={`flex items-start gap-1.5 text-[10px] leading-tight ${
+                                  tierUnlocked ? 'text-emerald-300' : 'text-slate-500'
+                                }`}
+                              >
+                                {tierUnlocked ? (
+                                  <CheckCircle2 className="w-3 h-3 shrink-0 mt-0.5 text-emerald-400" />
+                                ) : (
+                                  <Lock className="w-3 h-3 shrink-0 mt-0.5 text-slate-600" />
+                                )}
+                                <span>
+                                  <strong className={tierUnlocked ? 'text-white' : 'text-slate-400'}>
+                                    Lv.{tier.level} {tier.title}:
+                                  </strong>{' '}
+                                  {tier.perkSummary}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -981,6 +1086,205 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {/* Flying Companion Drones Tab */}
+        {tab === 'drones' && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {COMPANION_DRONES.map((drone) => {
+              const isUnlocked =
+                (drone.costCoins === 0 && drone.costCrystals === 0) ||
+                unlockedDroneIds.includes(drone.id);
+              const isEquipped = selectedDroneId === drone.id;
+              const canAffordCoins = drone.costCoins > 0 && coins >= drone.costCoins;
+              const canAffordCrystals = drone.costCrystals > 0 && crystals >= drone.costCrystals;
+              return (
+                <div
+                  key={drone.id}
+                  className={`rounded-2xl border p-4 flex flex-col justify-between gap-3 transition ${
+                    isEquipped
+                      ? 'border-emerald-400 bg-emerald-950/30 ring-1 ring-emerald-400'
+                      : 'border-slate-800 bg-slate-900/80'
+                  }`}
+                >
+                  <div>
+                    <div
+                      className="h-20 rounded-xl border border-slate-700/80 mb-3 flex items-center justify-between px-4"
+                      style={{
+                        background: `linear-gradient(135deg, ${drone.bodyColor} 0%, #020617 65%, ${drone.glowColor}33 100%)`,
+                      }}
+                    >
+                      <div
+                        className="w-11 h-11 rounded-2xl border-2 flex items-center justify-center shadow-lg"
+                        style={{
+                          borderColor: drone.glowColor,
+                          boxShadow: `0 0 20px ${drone.glowColor}88`,
+                        }}
+                      >
+                        <Bot className="w-6 h-6" style={{ color: drone.glowColor }} />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewDroneId(drone.id)}
+                        className="px-2.5 py-1 rounded-lg bg-slate-950/85 border border-cyan-400/50 text-cyan-200 text-[10px] font-game font-bold uppercase flex items-center gap-1 hover:border-cyan-200"
+                      >
+                        <Eye className="w-3 h-3" />
+                        Preview 3D
+                      </button>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="font-game font-black text-base text-white">{drone.name}</h4>
+                      <span className="text-[10px] font-cyber font-bold uppercase text-cyan-300">
+                        {drone.title}
+                      </span>
+                    </div>
+                    <p className="text-[11px] font-cyber text-slate-300 mt-1">{drone.description}</p>
+                    <div className="mt-2 px-2.5 py-1 rounded-lg bg-slate-950/90 border border-emerald-500/40 text-emerald-300 text-[10px] font-cyber font-bold">
+                      {drone.perkLabel}
+                    </div>
+                  </div>
+                  {isUnlocked ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPreviewDroneId(drone.id);
+                        onEquipDrone?.(drone);
+                      }}
+                      className={`w-full py-2 rounded-xl font-game font-black text-xs uppercase tracking-wider transition ${
+                        isEquipped
+                          ? 'bg-emerald-500/25 border border-emerald-400 text-emerald-200'
+                          : 'bg-gradient-to-r from-cyan-500 to-emerald-400 text-slate-950 hover:brightness-110'
+                      }`}
+                    >
+                      {isEquipped ? 'Equipped' : 'Equip Drone'}
+                    </button>
+                  ) : (
+                    <div className="flex gap-2">
+                      {drone.costCoins > 0 && (
+                        <button
+                          type="button"
+                          disabled={!canAffordCoins}
+                          onClick={() => onBuyDrone?.(drone, 'coins')}
+                          className={`flex-1 py-2 rounded-xl font-game font-bold text-[11px] uppercase flex items-center justify-center gap-1 ${
+                            canAffordCoins
+                              ? 'bg-amber-400 text-slate-950 hover:brightness-110'
+                              : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                          }`}
+                        >
+                          <Coins className="w-3.5 h-3.5" />
+                          {drone.costCoins}
+                        </button>
+                      )}
+                      {drone.costCrystals > 0 && (
+                        <button
+                          type="button"
+                          disabled={!canAffordCrystals}
+                          onClick={() => onBuyDrone?.(drone, 'crystals')}
+                          className={`flex-1 py-2 rounded-xl font-game font-bold text-[11px] uppercase flex items-center justify-center gap-1 ${
+                            canAffordCrystals
+                              ? 'bg-cyan-400 text-slate-950 hover:brightness-110'
+                              : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                          }`}
+                        >
+                          <Gem className="w-3.5 h-3.5" />
+                          {drone.costCrystals}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Custom Neon Color Studio Tab */}
+        {tab === 'neon' && customNeonColors && onChangeCustomNeonColors && (
+          <div className="rounded-2xl border border-fuchsia-400/50 bg-slate-900/90 p-5 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="font-game font-black text-lg text-white flex items-center gap-2">
+                  <Palette className="w-5 h-5 text-fuchsia-300" />
+                  Custom Neon Color Studio
+                </h3>
+                <p className="text-xs font-cyber text-slate-300">
+                  Live-paint your hero armor accents, visor glow, and 8D trail stream in real time.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeCustomNeonColors({
+                    ...customNeonColors,
+                    enabled: !customNeonColors.enabled,
+                  })
+                }
+                className={`px-4 py-2 rounded-xl font-game font-black text-xs uppercase tracking-wider border transition ${
+                  customNeonColors.enabled
+                    ? 'bg-gradient-to-r from-fuchsia-500 to-cyan-400 border-white text-slate-950 shadow-lg shadow-fuchsia-500/30'
+                    : 'bg-slate-800 border-slate-600 text-slate-300 hover:border-cyan-400'
+                }`}
+              >
+                {customNeonColors.enabled ? 'Studio Override: ON' : 'Studio Override: OFF'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {[
+                { key: 'heroAccentHex' as const, label: 'Hero Armor & Cape Accent' },
+                { key: 'heroGlowHex' as const, label: 'Visor & Wing Neon Glow' },
+                { key: 'trailColorHex' as const, label: 'Trail Stream Core' },
+              ].map((field) => (
+                <div
+                  key={field.key}
+                  className="rounded-2xl border border-slate-700/80 bg-slate-950/90 p-3.5 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-game font-bold text-xs uppercase text-white">
+                      {field.label}
+                    </span>
+                    <input
+                      type="color"
+                      value={customNeonColors[field.key]}
+                      onChange={(e) =>
+                        onChangeCustomNeonColors({
+                          ...customNeonColors,
+                          enabled: true,
+                          [field.key]: e.target.value,
+                        })
+                      }
+                      aria-label={field.label}
+                      className="w-8 h-8 rounded-lg border border-slate-600 bg-transparent cursor-pointer"
+                    />
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {NEON_STUDIO_SWATCHES.map((sw) => {
+                      const active =
+                        customNeonColors[field.key].toLowerCase() === sw.hex.toLowerCase();
+                      return (
+                        <button
+                          key={sw.hex}
+                          type="button"
+                          title={sw.name}
+                          onClick={() =>
+                            onChangeCustomNeonColors({
+                              ...customNeonColors,
+                              enabled: true,
+                              [field.key]: sw.hex,
+                            })
+                          }
+                          className={`h-7 rounded-lg border-2 transition active:scale-95 ${
+                            active ? 'border-white scale-105' : 'border-slate-700 hover:border-slate-400'
+                          }`}
+                          style={{ backgroundColor: sw.hex }}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 

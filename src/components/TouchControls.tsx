@@ -127,6 +127,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
         inputState.current.moveX = 1 * invertMult;
       } else if (dir === 'up') {
         inputState.current.jumpPressed = true;
+        inputState.current.jump = true;
       } else {
         inputState.current.slidePressed = true;
       }
@@ -216,6 +217,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
 
       gestureRef.current = null;
       inputState.current.moveX = 0;
+      inputState.current.jump = false;
     },
     [evaluateDeltaMove, getCalibratedThresholdPx, inputState]
   );
@@ -355,6 +357,15 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
   const triggerJump = (e: React.PointerEvent<HTMLButtonElement>, active: boolean) => {
     e.stopPropagation();
     setShowControlTip(false);
+    try {
+      if (active) {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } else if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore if pointer capture is unavailable
+    }
     inputState.current.jump = active;
     if (active) {
       inputState.current.jumpPressed = true;
@@ -417,11 +428,11 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
       onPointerDown={(e) => triggerJump(e, true)}
       onPointerUp={(e) => triggerJump(e, false)}
       onPointerCancel={(e) => triggerJump(e, false)}
-      aria-label="Quick Jump"
+      aria-label="Jump and Hold to Hover-Glide"
       className={`relative overflow-visible w-15 h-15 sm:w-[70px] sm:h-16 [@media(max-height:460px)]:w-13 [@media(max-height:460px)]:h-13 rounded-2xl border-2 border-emerald-300/85 bg-gradient-to-b from-emerald-500/85 to-teal-900/95 active:scale-90 active:bg-emerald-400 text-white flex flex-col items-center justify-center shadow-xl shadow-emerald-500/35 transition-transform ${
         rippleIds.jump ? 'animate-touch-press' : ''
-      }`}
-      title="Quick Jump / Double Jump (Tap / Space)"
+      } ${playerStats.isGliding ? 'ring-2 ring-cyan-300 bg-teal-500' : ''}`}
+      title="Jump / Hold Mid-Air to Hover-Glide (Space / W)"
     >
       {rippleIds.jump > 0 && (
         <span
@@ -432,7 +443,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
       )}
       <ArrowUp className="w-6 h-6 [@media(max-height:460px)]:w-5 [@media(max-height:460px)]:h-5 stroke-[2.75]" />
       <span className="text-[10px] [@media(max-height:460px)]:text-[9px] font-game uppercase font-extrabold tracking-wider mt-0.5">
-        Jump
+        {playerStats.isGliding ? 'Glide' : 'Jump'}
       </span>
     </button>
   );

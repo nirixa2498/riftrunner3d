@@ -26,12 +26,17 @@ import {
   VolumeX,
   Timer,
   Orbit,
+  Wind,
+  Anchor,
+  Gift,
+  ArrowUpDown,
 } from 'lucide-react';
 import { PlayerStats, LevelConfig, BossState, GameState, SplitTimeSnapshot } from '../types/game';
 import { BOSS_RUSH_LEVEL_ID, ENDLESS_LEVEL_ID } from '../game/levels';
 import { soundManager } from '../game/audio';
 import { vibrationManager } from '../game/vibration';
 import { ComboMeter } from './ComboMeter';
+import { NeonAuraOverlay } from './NeonAuraOverlay';
 
 interface GameHUDProps {
   gameState: GameState;
@@ -47,6 +52,7 @@ interface GameHUDProps {
   onToggleMute?: () => void;
   onPause: () => void;
   onCycleAtmosphere?: () => void;
+  onSkipTutorial?: () => void;
 }
 
 const RING_RADIUS = 14;
@@ -130,9 +136,15 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
   onToggleMute,
   onPause,
   onCycleAtmosphere,
+  onSkipTutorial,
 }) => {
   const hpPercent = Math.max(0, Math.min(100, (playerStats.currentHealth / playerStats.maxHealth) * 100));
   const energyPercent = Math.max(0, Math.min(100, (playerStats.currentEnergy / playerStats.maxEnergy) * 100));
+  const glideFuelPercent = Math.max(0, Math.min(100, playerStats.glideFuel ?? 100));
+  const showGlideMeter =
+    gameState === 'running' &&
+    (Boolean(playerStats.isGliding) || !playerStats.grounded || glideFuelPercent < 99.5);
+  const isLowGlideFuel = glideFuelPercent < 30;
   const isLowHp = hpPercent < 25;
   const isLowEnergy = energyPercent < 25;
   const isEndless = levelConfig.id === ENDLESS_LEVEL_ID;
@@ -150,6 +162,23 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
 
   const milestoneId = playerStats.lastComboMilestone?.id;
   const milestoneCount = playerStats.lastComboMilestone?.count;
+
+  const [activeSupplyDrop, setActiveSupplyDrop] = useState<{
+    label: string;
+    tone: 'amber' | 'cyan' | 'emerald' | 'fuchsia';
+    id: number;
+  } | null>(null);
+  const supplyDropId = playerStats.lastSupplyDropReward?.id;
+  const supplyDropLabel = playerStats.lastSupplyDropReward?.label;
+  const supplyDropTone = playerStats.lastSupplyDropReward?.tone;
+  useEffect(() => {
+    if (!supplyDropId || !supplyDropLabel || !supplyDropTone) return;
+    setActiveSupplyDrop({ id: supplyDropId, label: supplyDropLabel, tone: supplyDropTone });
+    const t = window.setTimeout(() => {
+      setActiveSupplyDrop((prev) => (prev && prev.id === supplyDropId ? null : prev));
+    }, 2600);
+    return () => window.clearTimeout(t);
+  }, [supplyDropId, supplyDropLabel, supplyDropTone]);
 
   useEffect(() => {
     if (!milestoneId || !milestoneCount || gameState !== 'running') return;
@@ -242,6 +271,28 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
     return () => window.clearTimeout(timer);
   }, [worldAlertId, worldAlertTitle, worldAlertTone, gameState]);
 
+  const [activeBossCallout, setActiveBossCallout] = useState<{
+    label: string;
+    tone: 'emerald' | 'amber' | 'cyan' | 'rose';
+    id: number;
+  } | null>(null);
+  const bossCalloutId = bossState?.lastCombatCallout?.id;
+  const bossCalloutLabel = bossState?.lastCombatCallout?.label;
+  const bossCalloutTone = bossState?.lastCombatCallout?.tone || 'cyan';
+
+  useEffect(() => {
+    if (!bossCalloutId || !bossCalloutLabel || gameState !== 'running') return;
+    setActiveBossCallout({
+      label: bossCalloutLabel,
+      tone: bossCalloutTone,
+      id: bossCalloutId,
+    });
+    const timer = window.setTimeout(() => {
+      setActiveBossCallout((prev) => (prev?.id === bossCalloutId ? null : prev));
+    }, 1750);
+    return () => window.clearTimeout(timer);
+  }, [bossCalloutId, bossCalloutLabel, bossCalloutTone, gameState]);
+
   const triggerHudButtonFeedback = (kind: 'atmo' | 'mute' | 'pause') => {
     setHudPulseBtn(kind);
     window.setTimeout(() => {
@@ -262,6 +313,20 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
       )}
 
       {/* Peripheral-only crystal pickup edge vignette flash */}
+      {/* Dynamic 8D Fluid Particle Aura (reacts to combo, Fever & Boss/Raid combat) */}
+      {gameState === 'running' && (
+        <NeonAuraOverlay
+          variant={bossState?.active ? 'raid' : 'hud'}
+          intensity={
+            bossState?.active
+              ? 0.62
+              : playerStats.feverTimer > 0
+              ? 0.85
+              : Math.min(0.68, 0.28 + (playerStats.comboCount || 0) * 0.015)
+          }
+        />
+      )}
+
       {crystalFlashKey > 0 && gameState === 'running' && (
         <div
           key={`crystal-${crystalFlashKey}`}
@@ -347,13 +412,24 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
 
       {/* --- Interactive Tutorial Bottom-Edge Prompt Card (flush bottom edge so 3D center runner stays unobstructed) --- */}
       {gameState === 'running' && isTutorial && playerStats.tutorialHint && (
-        <div className="fixed bottom-[max(0.35rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-30 pointer-events-none max-w-[230px] sm:max-w-md w-[54%] sm:w-[70%]">
-          <div className="rounded-xl bg-slate-950/88 border border-cyan-400/75 px-2.5 sm:px-3 py-1 [@media(max-height:460px)]:py-0.5 shadow-[0_0_20px_rgba(56,189,248,0.3)] text-center">
-            <div className="flex items-center justify-center gap-1.5 text-[9px] sm:text-[10px] font-cyber font-bold text-cyan-300 uppercase tracking-wider">
-              <GraduationCap className="w-3 h-3 text-amber-300" />
-              <span>
-                Tutorial {playerStats.tutorialStep || 1}/{playerStats.tutorialTotalSteps || 5}
+        <div className="fixed bottom-[max(0.35rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-30 pointer-events-none max-w-[260px] sm:max-w-md w-[62%] sm:w-[70%]">
+          <div className="rounded-xl bg-slate-950/92 border border-cyan-400/75 px-2.5 sm:px-3 py-1.5 [@media(max-height:460px)]:py-0.5 shadow-[0_0_20px_rgba(56,189,248,0.3)] text-center">
+            <div className="flex items-center justify-between gap-2 text-[9px] sm:text-[10px] font-cyber font-bold text-cyan-300 uppercase tracking-wider">
+              <span className="flex items-center gap-1">
+                <GraduationCap className="w-3 h-3 text-amber-300" />
+                <span>
+                  30s Tutorial {playerStats.tutorialStep || 1}/{playerStats.tutorialTotalSteps || 6}
+                </span>
               </span>
+              {onSkipTutorial && (
+                <button
+                  type="button"
+                  onClick={onSkipTutorial}
+                  className="pointer-events-auto px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[9px] font-cyber font-bold text-slate-200 hover:text-white transition"
+                >
+                  Skip →
+                </button>
+              )}
             </div>
             <p className="text-[10px] sm:text-xs font-game font-bold text-white mt-0.5 leading-snug">
               {playerStats.tutorialHint}
@@ -366,8 +442,8 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
       <div className="flex items-start justify-between gap-2 sm:gap-4 w-full animate-hud-slide-in">
         {/* Left: Health, Energy, Combo Meter & Active Power-Ups */}
         <div className="flex flex-col items-start gap-1 sm:gap-1.5">
-          <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-3 bg-slate-950/85 border border-slate-800/90 rounded-xl sm:rounded-2xl p-1.5 [@media(max-height:460px)]:p-1 sm:p-2.5 shadow-xl backdrop-blur-none">
-            <div className="w-7 h-7 [@media(max-height:460px)]:w-6 [@media(max-height:460px)]:h-6 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-gradient-to-br from-cyan-400 via-sky-500 to-blue-700 flex items-center justify-center border border-cyan-200 shadow-md shadow-cyan-500/40 shrink-0">
+          <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-3 hud-neon-panel-cyan border rounded-xl sm:rounded-2xl p-1.5 [@media(max-height:460px)]:p-1 sm:p-2.5 backdrop-blur-none transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]">
+            <div className="w-7 h-7 [@media(max-height:460px)]:w-6 [@media(max-height:460px)]:h-6 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-gradient-to-br from-cyan-300 via-sky-400 to-blue-600 flex items-center justify-center border border-cyan-100 shadow-[0_0_16px_rgba(34,211,238,0.6)] shrink-0">
               <Shield className="w-3.5 h-3.5 sm:w-5 sm:h-5 text-slate-950" />
             </div>
 
@@ -375,66 +451,136 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
               <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-cyber font-bold">
                 <span
                   className={`flex items-center gap-1 ${
-                    isLowHp ? 'text-rose-300 animate-pulse' : 'text-rose-400'
+                    isLowHp ? 'text-rose-200 animate-pulse hud-neon-text-rose' : 'text-rose-300'
                   }`}
                 >
-                  <Heart className="w-3 h-3 fill-rose-500 text-rose-500" />
+                  <Heart className="w-3 h-3 fill-rose-500 text-rose-400 drop-shadow-[0_0_6px_rgba(244,63,94,0.85)]" />
                   HP
                 </span>
-                <span className={`tabular-nums ${isLowHp ? 'text-rose-200 animate-pulse' : 'text-slate-200'}`}>
+                <span className={`tabular-nums ${isLowHp ? 'text-rose-100 animate-pulse hud-neon-text-rose' : 'text-white'}`}>
                   {Math.ceil(playerStats.currentHealth)}/{playerStats.maxHealth}
                 </span>
               </div>
               <div
-                className={`w-full h-2 bg-slate-900 rounded-full overflow-hidden border transition-shadow ${
+                className={`relative w-full h-2 bg-slate-900/95 rounded-full overflow-hidden border transition-all duration-200 ${
                   isLowHp
-                    ? 'border-rose-400 animate-hud-low-hp'
-                    : 'border-rose-950/80 shadow-[0_0_10px_rgba(244,63,94,0.3)]'
+                    ? 'border-rose-300 animate-hud-low-hp'
+                    : 'border-emerald-500/45 shadow-[0_0_10px_rgba(16,185,129,0.28)]'
                 }`}
               >
                 <div
                   style={{ width: `${hpPercent}%` }}
-                  className={`h-full transition-all duration-150 rounded-full ${
+                  className={`relative h-full overflow-hidden transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] rounded-full ${
                     hpPercent > 50
-                      ? 'bg-gradient-to-r from-emerald-500 to-emerald-300'
+                      ? 'bg-gradient-to-r from-emerald-500 via-emerald-300 to-cyan-200 shadow-[0_0_10px_rgba(52,211,153,0.75)]'
                       : !isLowHp
-                      ? 'bg-gradient-to-r from-amber-500 to-yellow-300'
-                      : 'bg-gradient-to-r from-rose-600 via-rose-400 to-amber-300 animate-pulse'
+                      ? 'bg-gradient-to-r from-amber-500 via-amber-300 to-yellow-200 shadow-[0_0_10px_rgba(251,191,36,0.75)]'
+                      : 'bg-gradient-to-r from-rose-600 via-rose-400 to-amber-300 animate-pulse shadow-[0_0_12px_rgba(244,63,94,0.9)]'
                   }`}
-                />
+                >
+                  <span className="animate-hud-neon-sweep pointer-events-none absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-white/45 to-transparent" />
+                </div>
               </div>
 
               <div className="flex items-center justify-between text-[9px] sm:text-[10px] font-cyber font-bold mt-0.5">
                 <span
                   className={`flex items-center gap-1 ${
-                    isLowEnergy ? 'text-cyan-200 animate-pulse' : 'text-cyan-400'
+                    isLowEnergy ? 'text-cyan-100 animate-pulse hud-neon-text-cyan' : 'text-cyan-300 hud-neon-text-cyan'
                   }`}
                 >
-                  <Zap className="w-2.5 h-2.5 fill-cyan-400 text-cyan-400" />
+                  <Zap className="w-2.5 h-2.5 fill-cyan-300 text-cyan-300 drop-shadow-[0_0_6px_rgba(34,211,238,0.9)]" />
                   DASH
                 </span>
-                <span className={`tabular-nums ${isLowEnergy ? 'text-cyan-200 animate-pulse' : 'text-cyan-300'}`}>
+                <span className={`tabular-nums ${isLowEnergy ? 'text-cyan-100 animate-pulse' : 'text-cyan-200'}`}>
                   {Math.floor(playerStats.currentEnergy)}%
                 </span>
               </div>
               <div
-                className={`w-full h-1.5 bg-slate-900 rounded-full overflow-hidden border transition-shadow ${
+                className={`relative w-full h-1.5 bg-slate-900/95 rounded-full overflow-hidden border transition-all duration-200 ${
                   isLowEnergy
-                    ? 'border-cyan-300 animate-hud-low-dash'
-                    : 'border-cyan-950/80'
+                    ? 'border-cyan-200 animate-hud-low-dash'
+                    : 'border-cyan-400/50 shadow-[0_0_8px_rgba(34,211,238,0.28)]'
                 }`}
               >
                 <div
                   style={{ width: `${energyPercent}%` }}
-                  className={`h-full transition-all duration-100 rounded-full ${
+                  className={`relative h-full overflow-hidden transition-all duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] rounded-full ${
                     isLowEnergy
-                      ? 'bg-gradient-to-r from-cyan-400 via-sky-300 to-white animate-pulse'
-                      : 'bg-gradient-to-r from-cyan-500 to-sky-300'
+                      ? 'bg-gradient-to-r from-cyan-400 via-sky-200 to-white animate-pulse'
+                      : 'bg-gradient-to-r from-sky-500 via-cyan-300 to-cyan-100 shadow-[0_0_10px_rgba(34,211,238,0.8)]'
                   }`}
-                />
+                >
+                  <span className="animate-hud-neon-sweep pointer-events-none absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-white/50 to-transparent" />
+                </div>
               </div>
             </div>
           </div>
+
+          {/* Custom Hover-Glide Energy Depletion Meter (visible while gliding or airborne) */}
+          {showGlideMeter && (
+            <div
+              className={`animate-hud-smooth-reveal w-[126px] sm:w-[196px] rounded-xl border px-2 py-1.5 transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                playerStats.isGliding
+                  ? isLowGlideFuel
+                    ? 'hud-neon-panel-rose'
+                    : 'hud-neon-panel-emerald'
+                  : 'hud-neon-panel-cyan'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1.5 text-[9px] sm:text-[10px] font-cyber font-bold uppercase tracking-wider">
+                <span
+                  className={`flex items-center gap-1 truncate ${
+                    isLowGlideFuel
+                      ? 'text-rose-200 hud-neon-text-rose'
+                      : playerStats.isGliding
+                      ? 'text-emerald-200'
+                      : 'text-cyan-200 hud-neon-text-cyan'
+                  }`}
+                >
+                  <Wind className="w-3 h-3 shrink-0" />
+                  {playerStats.isGliding
+                    ? isLowGlideFuel
+                      ? 'Low Wing Fuel'
+                      : 'Gliding'
+                    : 'Hold Jump · Glide'}
+                </span>
+                <span
+                  className={`tabular-nums shrink-0 ${
+                    isLowGlideFuel ? 'text-rose-100' : 'text-emerald-100'
+                  }`}
+                >
+                  {Math.round(glideFuelPercent)}%
+                </span>
+              </div>
+              <div
+                aria-label={`Hover-glide energy ${Math.round(glideFuelPercent)}%`}
+                className="mt-1 grid grid-cols-10 gap-0.5 h-1.5"
+              >
+                {Array.from({ length: 10 }, (_, segIdx) => {
+                  const segThreshold = (segIdx + 1) * 10;
+                  const segStart = segIdx * 10;
+                  const filled = glideFuelPercent >= segThreshold;
+                  const partial = !filled && glideFuelPercent > segStart;
+                  return (
+                    <div
+                      key={segIdx}
+                      className={`h-full rounded-[2px] transition-all duration-100 ease-out ${
+                        filled
+                          ? isLowGlideFuel
+                            ? 'bg-gradient-to-t from-rose-500 to-amber-200 shadow-[0_0_6px_rgba(244,63,94,0.85)]'
+                            : 'bg-gradient-to-t from-emerald-400 to-cyan-200 shadow-[0_0_6px_rgba(52,211,153,0.8)]'
+                          : partial
+                          ? isLowGlideFuel
+                            ? 'bg-rose-400/60'
+                            : 'bg-emerald-400/60'
+                          : 'bg-slate-800/95'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <ComboMeter
             comboCount={playerStats.comboCount}
@@ -443,8 +589,8 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
             comboMaxTime={playerStats.comboMaxTime}
           />
 
-          {/* Combo Milestone & Near-Miss Toasts kept compact in Top-Left Perimeter */}
-          {gameState === 'running' && (activeMilestone || activeNearMiss) && (
+          {/* Combo Milestone, Near-Miss & Mystery Supply Drop Toasts kept compact in Top-Left Perimeter */}
+          {gameState === 'running' && (activeMilestone || activeNearMiss || activeSupplyDrop) && (
             <div className="flex flex-wrap items-center gap-1 max-w-[195px] sm:max-w-[340px]">
               {activeMilestone && (
                 <div
@@ -483,15 +629,42 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                   </span>
                 </div>
               )}
+
+              {activeSupplyDrop && (
+                <div
+                  key={activeSupplyDrop.id}
+                  className={`animate-milestone-pop px-2.5 py-1 rounded-xl border shadow-lg flex items-center gap-1 whitespace-nowrap ${
+                    activeSupplyDrop.tone === 'cyan'
+                      ? 'border-cyan-300 bg-cyan-950/95 text-cyan-200 shadow-cyan-500/30'
+                      : activeSupplyDrop.tone === 'emerald'
+                      ? 'border-emerald-300 bg-emerald-950/95 text-emerald-200 shadow-emerald-500/30'
+                      : activeSupplyDrop.tone === 'fuchsia'
+                      ? 'border-fuchsia-300 bg-fuchsia-950/95 text-fuchsia-200 shadow-fuchsia-500/30'
+                      : 'border-amber-300 bg-amber-950/95 text-amber-200 shadow-amber-500/30'
+                  }`}
+                >
+                  <Gift className="w-3 h-3 shrink-0" />
+                  <span className="font-game font-black text-[10px] sm:text-[11px] tracking-wider uppercase">
+                    {activeSupplyDrop.label}
+                  </span>
+                </div>
+              )}
             </div>
           )}
 
-          {/* Active Power-Up, 2x-5x Rift Orb Multiplier, Shield & Sky Fever Circular Countdown Rings */}
+          {/* Active Power-Up, 2x-5x Rift Orb Multiplier, Shield, Rail Grind, Wall-Run, Gate & Ghost Badges */}
           {(playerStats.hasShield ||
             playerStats.magnetTimer > 0 ||
             playerStats.scoreMultiplierTimer > 0 ||
             playerStats.feverTimer > 0 ||
-            streakBonusPct > 0) && (
+            streakBonusPct > 0 ||
+            playerStats.overdriveMode ||
+            playerStats.isGrinding ||
+            playerStats.isWallRunning ||
+            playerStats.isGrappling ||
+            playerStats.isGravityFlipped ||
+            (playerStats.speedGateChain || 0) > 0 ||
+            playerStats.ghostActive) && (
             <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 max-w-[185px] sm:max-w-[360px]">
               {playerStats.scoreMultiplierTimer > 0 && (
                 <PowerUpRingBadge
@@ -558,6 +731,59 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                   <span>OVERDRIVE +35%</span>
                 </div>
               )}
+
+              {playerStats.isGrinding && (
+                <div className="flex items-center gap-1 px-2 py-1 rounded-xl bg-amber-950/92 border border-amber-300/85 text-amber-200 text-[10px] font-game font-black uppercase whitespace-nowrap shadow-[0_0_12px_rgba(250,204,21,0.45)] animate-pulse">
+                  <Zap className="w-3 h-3 text-amber-300" />
+                  <span>MAG-RAIL · 1.24X</span>
+                </div>
+              )}
+
+              {playerStats.isWallRunning && (
+                <div className="flex items-center gap-1 px-2 py-1 rounded-xl bg-purple-950/92 border border-fuchsia-400/90 text-fuchsia-100 text-[10px] font-game font-black uppercase whitespace-nowrap shadow-[0_0_14px_rgba(232,121,249,0.55)] animate-pulse">
+                  <Wind className="w-3 h-3 text-fuchsia-300" />
+                  <span>WALL-RUN · 1.28X</span>
+                </div>
+              )}
+
+              {playerStats.isGrappling && (
+                <div className="flex items-center gap-1 px-2 py-1 rounded-xl bg-sky-950/92 border border-cyan-300/90 text-cyan-100 text-[10px] font-game font-black uppercase whitespace-nowrap shadow-[0_0_14px_rgba(34,211,238,0.55)] animate-pulse">
+                  <Anchor className="w-3 h-3 text-amber-300" />
+                  <span>GRAPPLE · 1.26X</span>
+                </div>
+              )}
+
+              {playerStats.isGravityFlipped && (
+                <div className="flex items-center gap-1 px-2 py-1 rounded-xl bg-fuchsia-950/95 border border-fuchsia-300/90 text-fuchsia-100 text-[10px] font-game font-black uppercase whitespace-nowrap shadow-[0_0_16px_rgba(232,121,249,0.65)] animate-pulse">
+                  <ArrowUpDown className="w-3 h-3 text-cyan-300" />
+                  <span>GRAVITY FLIP · 1.30X</span>
+                </div>
+              )}
+
+              {(playerStats.speedGateChain || 0) > 0 && (
+                <div className="flex items-center gap-1 px-2 py-1 rounded-xl bg-cyan-950/92 border border-cyan-300/85 text-cyan-100 text-[10px] font-game font-black uppercase whitespace-nowrap shadow-[0_0_14px_rgba(34,211,238,0.45)] tabular-nums">
+                  <Orbit className="w-3 h-3 text-cyan-300" />
+                  <span>GATE ×{playerStats.speedGateChain}</span>
+                </div>
+              )}
+
+              {playerStats.ghostActive && playerStats.ghostName && (
+                <div
+                  className={`flex items-center gap-1 px-2 py-1 rounded-xl border text-[10px] font-cyber font-bold uppercase whitespace-nowrap tabular-nums ${
+                    (playerStats.ghostDeltaMeters || 0) >= 0
+                      ? 'bg-emerald-950/92 border-emerald-400/85 text-emerald-200 shadow-[0_0_12px_rgba(52,211,153,0.4)]'
+                      : 'bg-fuchsia-950/92 border-fuchsia-400/85 text-fuchsia-200 shadow-[0_0_12px_rgba(232,121,249,0.4)]'
+                  }`}
+                >
+                  <Sparkles className="w-3 h-3 shrink-0" />
+                  <span className="max-w-[78px] truncate">{playerStats.ghostName}</span>
+                  <span>
+                    {(playerStats.ghostDeltaMeters || 0) >= 0
+                      ? `+${playerStats.ghostDeltaMeters || 0}m`
+                      : `${playerStats.ghostDeltaMeters || 0}m`}
+                  </span>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -566,8 +792,8 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
         <div className="flex-1 pointer-events-none" />
 
         {bossState && bossState.active && (
-          <div className="fixed top-[max(3.1rem,calc(env(safe-area-inset-top)+2.7rem))] sm:top-[max(0.45rem,env(safe-area-inset-top))] [@media(max-height:460px)]:top-[max(0.4rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-30 pointer-events-auto flex flex-col items-center bg-slate-950/92 border border-rose-500/70 sm:border-2 rounded-xl sm:rounded-2xl px-2 sm:px-3 py-1 shadow-2xl w-[min(74vw,15rem)] sm:w-[19rem] [@media(max-height:460px)]:w-[15rem]">
-            <div className="flex items-center justify-between w-full gap-2 text-[10px] sm:text-[11px] font-cyber font-bold text-rose-300">
+          <div className="animate-hud-smooth-reveal fixed top-[max(3.1rem,calc(env(safe-area-inset-top)+2.7rem))] sm:top-[max(0.45rem,env(safe-area-inset-top))] [@media(max-height:460px)]:top-[max(0.4rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-30 pointer-events-auto flex flex-col items-center hud-neon-panel-rose border sm:border-2 rounded-xl sm:rounded-2xl px-2 sm:px-3 py-1 w-[min(76vw,16.5rem)] sm:w-[20.5rem] [@media(max-height:460px)]:w-[16rem] transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]">
+            <div className="flex items-center justify-between w-full gap-2 text-[10px] sm:text-[11px] font-cyber font-bold text-rose-200 hud-neon-text-rose">
               <span className="flex items-center gap-1.5 truncate">
                 <Swords className="w-3.5 h-3.5 text-rose-400 shrink-0" />
                 {bossState.name}
@@ -576,18 +802,42 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                 {bossState.currentHealth}/{bossState.maxHealth}
               </span>
             </div>
-            <div className="w-full h-2 bg-slate-900 rounded-full overflow-hidden border border-rose-900 mt-1">
+            <div className="relative w-full h-2 bg-slate-900/95 rounded-full overflow-hidden border border-rose-500/60 mt-1 shadow-[0_0_12px_rgba(244,63,94,0.35)]">
               <div
                 style={{ width: `${Math.max(0, (bossState.currentHealth / bossState.maxHealth) * 100)}%` }}
-                className={`h-full transition-all duration-150 rounded-full ${
+                className={`relative h-full overflow-hidden transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] rounded-full ${
                   bossState.phase >= 3
-                    ? 'bg-gradient-to-r from-fuchsia-500 via-rose-500 to-amber-400'
+                    ? 'bg-gradient-to-r from-fuchsia-500 via-rose-400 to-amber-300'
                     : bossState.phase === 2
-                    ? 'bg-gradient-to-r from-orange-500 via-red-500 to-amber-400'
-                    : 'bg-gradient-to-r from-rose-600 via-red-500 to-amber-500'
+                    ? 'bg-gradient-to-r from-orange-500 via-red-400 to-amber-300'
+                    : 'bg-gradient-to-r from-rose-600 via-rose-400 to-amber-400'
                 }`}
-              />
+              >
+                <span className="animate-hud-neon-sweep pointer-events-none absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-white/40 to-transparent" />
+              </div>
             </div>
+            {bossState.shieldActive && (bossState.shieldMaxHealth || 0) > 0 && (
+              <div className="w-full mt-1">
+                <div className="flex items-center justify-between text-[8px] sm:text-[9px] font-cyber font-bold text-cyan-300 uppercase">
+                  <span>Aegis Shield</span>
+                  <span className="tabular-nums">
+                    {bossState.shieldHealth}/{bossState.shieldMaxHealth}
+                  </span>
+                </div>
+                <div className="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden border border-cyan-800/80">
+                  <div
+                    style={{
+                      width: `${Math.max(
+                        0,
+                        ((bossState.shieldHealth || 0) / Math.max(1, bossState.shieldMaxHealth || 1)) *
+                          100
+                      )}%`,
+                    }}
+                    className="h-full bg-gradient-to-r from-cyan-400 to-sky-300 transition-all duration-150 rounded-full"
+                  />
+                </div>
+              </div>
+            )}
             <div className="flex items-center justify-between w-full gap-2 mt-0.5 text-[9px] font-cyber font-bold uppercase tracking-wider">
               <span
                 className={
@@ -595,13 +845,25 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                     ? 'text-emerald-300 animate-pulse'
                     : bossState.isStunned
                     ? 'text-amber-300 animate-pulse'
+                    : bossState.weakPointActive
+                    ? 'text-rose-300'
                     : bossState.phase >= 3
                     ? 'text-fuchsia-300'
                     : 'text-cyan-300'
                 }
               >
                 {(bossState.counterOrbsActive || 0) > 0
-                  ? '⚡ COUNTER ORB · SLASH TO PARRY!'
+                  ? '⚡ COUNTER ORB · SLASH TO PARRY SHIELD!'
+                  : bossState.isStunned
+                  ? '💥 CORE EXPOSED · 2.5X CRIT DAMAGE!'
+                  : bossState.weakPointActive
+                  ? `🎯 SHOOT ${
+                      bossState.weakPointLane === 1
+                        ? 'LEFT'
+                        : bossState.weakPointLane === -1
+                        ? 'RIGHT'
+                        : 'CENTER'
+                    } WEAK POINT!`
                   : bossState.attackPatternLabel || `Phase ${bossState.phase}/${bossState.maxPhases || 3}`}
               </span>
               <span className="text-slate-300 tabular-nums shrink-0">
@@ -610,23 +872,39 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                   : `P${bossState.phase}/${bossState.maxPhases || 3}`}
               </span>
             </div>
+            {activeBossCallout && (
+              <div
+                key={activeBossCallout.id}
+                className={`mt-1 px-2 py-0.5 rounded-lg border text-[9px] font-game font-black uppercase tracking-wider animate-milestone-pop ${
+                  activeBossCallout.tone === 'emerald'
+                    ? 'bg-emerald-950/95 border-emerald-400 text-emerald-200'
+                    : activeBossCallout.tone === 'amber'
+                    ? 'bg-amber-950/95 border-amber-400 text-amber-200'
+                    : activeBossCallout.tone === 'rose'
+                    ? 'bg-rose-950/95 border-rose-400 text-rose-200'
+                    : 'bg-cyan-950/95 border-cyan-400 text-cyan-200'
+                }`}
+              >
+                {activeBossCallout.label}
+              </div>
+            )}
           </div>
         )}
 
         {/* Right: Currencies, Weather, Audio, Pause & Telemetry */}
         <div className="flex flex-col items-end gap-1.5">
           <div className="flex items-center gap-2 sm:gap-2.5">
-            <div className="pointer-events-auto flex items-center gap-2 sm:gap-3 bg-slate-950/90 border border-slate-700/85 rounded-xl px-2.5 sm:px-3 py-1.5 shadow-xl">
+            <div className="pointer-events-auto flex items-center gap-2 sm:gap-3 hud-neon-panel-amber border rounded-xl px-2.5 sm:px-3 py-1.5 transition-all duration-200">
               <div className="flex items-center gap-1 text-amber-300 font-cyber font-bold text-xs sm:text-sm">
-                <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span className="tabular-nums text-white">{playerStats.coins}</span>
+                <Sparkles className="w-3.5 h-3.5 text-amber-300 drop-shadow-[0_0_6px_rgba(251,191,36,0.9)] shrink-0" />
+                <span className="tabular-nums text-white hud-neon-text-amber">{playerStats.coins}</span>
               </div>
 
-              <div className="h-3.5 w-[1px] bg-slate-700" />
+              <div className="h-3.5 w-[1px] bg-slate-700/90" />
 
               <div className="flex items-center gap-1 text-cyan-300 font-cyber font-bold text-xs sm:text-sm">
-                <Gem className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                <span className="tabular-nums text-white">{playerStats.crystals}</span>
+                <Gem className="w-3.5 h-3.5 text-cyan-300 drop-shadow-[0_0_6px_rgba(34,211,238,0.95)] shrink-0" />
+                <span className="tabular-nums text-white hud-neon-text-cyan">{playerStats.crystals}</span>
               </div>
             </div>
 
@@ -637,7 +915,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                   triggerHudButtonFeedback('atmo');
                   onCycleAtmosphere?.();
                 }}
-                className={`relative pointer-events-auto h-10 px-2 sm:px-2.5 rounded-xl bg-slate-950/90 border border-slate-700/85 hover:border-cyan-400 text-slate-300 hover:text-white active:scale-95 flex items-center justify-center gap-1.5 shadow-xl transition font-game font-bold text-xs shrink-0 ${
+                className={`relative pointer-events-auto h-10 px-2 sm:px-2.5 rounded-xl bg-slate-950/92 border border-cyan-500/55 hover:border-cyan-300 hover:shadow-[0_0_16px_rgba(34,211,238,0.45)] text-slate-200 hover:text-white active:scale-95 flex items-center justify-center gap-1.5 shadow-[0_0_12px_rgba(34,211,238,0.18)] transition-all duration-200 font-game font-bold text-xs shrink-0 ${
                   hudPulseBtn === 'atmo' ? 'animate-touch-press' : ''
                 }`}
                 title={`Cycle Weather: ${playerStats.atmosphereLabel || playerStats.dynamicWeather || 'Clear Sky'}`}
@@ -648,7 +926,9 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                     className="pointer-events-none absolute inset-0 rounded-xl border-2 border-cyan-300 animate-touch-ripple"
                   />
                 )}
-                {playerStats.weatherType === 'nebula' || playerStats.dynamicWeather === 'Neon Nebula' ? (
+                {playerStats.dynamicWeather === 'Aurora Borealis' ? (
+                  <Sparkles className="w-4 h-4 text-emerald-300 shrink-0" />
+                ) : playerStats.weatherType === 'nebula' || playerStats.dynamicWeather === 'Neon Nebula' ? (
                   <Sparkles className="w-4 h-4 text-fuchsia-300 shrink-0" />
                 ) : playerStats.weatherType === 'rain' || playerStats.dynamicWeather === 'Thunderstorm' ? (
                   <CloudRain className="w-4 h-4 text-sky-400 shrink-0" />
@@ -680,12 +960,12 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                 }}
                 aria-pressed={isMuted}
                 aria-label={isMuted ? 'Unmute game audio' : 'Mute game audio'}
-                className={`relative pointer-events-auto h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl border active:scale-95 flex items-center justify-center gap-1.5 shadow-xl transition font-game font-bold text-xs uppercase tracking-wider whitespace-nowrap shrink-0 ${
+                className={`relative pointer-events-auto h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl border active:scale-95 flex items-center justify-center gap-1.5 transition-all duration-200 font-game font-bold text-xs uppercase tracking-wider whitespace-nowrap shrink-0 ${
                   hudPulseBtn === 'mute' ? 'animate-touch-press' : ''
                 } ${
                   isMuted
-                    ? 'bg-rose-950/95 border-rose-400/85 text-rose-200 hover:border-rose-300 shadow-rose-500/25'
-                    : 'bg-slate-950/92 border-cyan-500/70 text-cyan-200 hover:text-white hover:border-cyan-300 shadow-cyan-500/20'
+                    ? 'hud-neon-panel-rose text-rose-100 hover:border-rose-300'
+                    : 'hud-neon-panel-cyan text-cyan-200 hover:text-white hover:border-cyan-200'
                 }`}
                 title={isMuted ? 'Sound Muted (Tap to Unmute)' : 'Quick Mute Audio & SFX'}
               >
@@ -710,7 +990,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                 triggerHudButtonFeedback('pause');
                 onPause();
               }}
-              className={`relative pointer-events-auto h-9 sm:h-10 px-2.5 sm:px-3.5 rounded-xl bg-slate-950/90 border border-slate-600 text-slate-100 hover:text-white hover:border-cyan-400 active:scale-95 flex items-center justify-center gap-1.5 shadow-xl transition font-game font-bold text-xs uppercase tracking-wider whitespace-nowrap shrink-0 ${
+              className={`relative pointer-events-auto h-9 sm:h-10 px-2.5 sm:px-3.5 rounded-xl bg-slate-950/92 border border-cyan-400/60 hover:border-cyan-200 text-white hover:shadow-[0_0_16px_rgba(34,211,238,0.45)] active:scale-95 flex items-center justify-center gap-1.5 shadow-[0_0_12px_rgba(34,211,238,0.2)] transition-all duration-200 font-game font-bold text-xs uppercase tracking-wider whitespace-nowrap shrink-0 ${
                 hudPulseBtn === 'pause' ? 'animate-touch-press' : ''
               }`}
               title="Pause Game (Esc)"
@@ -728,10 +1008,10 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
 
           {/* Compact Telemetry & Level Progress Row tucked cleanly in top-right */}
           <div className="flex flex-col items-end gap-1 pointer-events-auto">
-            <div className="flex items-center gap-1.5 sm:gap-2.5 bg-slate-950/88 border border-slate-700/80 rounded-xl px-2 sm:px-2.5 py-0.5 sm:py-1 text-[10px] sm:text-[11px] font-cyber text-slate-300 shadow">
-              <span className="hidden sm:flex items-center gap-1 text-cyan-400 font-bold max-w-[130px] truncate">
+            <div className="flex items-center gap-1.5 sm:gap-2.5 hud-neon-panel-cyan border rounded-xl px-2 sm:px-2.5 py-0.5 sm:py-1 text-[10px] sm:text-[11px] font-cyber text-slate-200 transition-all duration-200">
+              <span className="hidden sm:flex items-center gap-1 text-cyan-300 font-bold max-w-[130px] truncate hud-neon-text-cyan">
                 {isEndless ? (
-                  <InfinityIcon className="w-3 h-3 shrink-0 text-purple-400" />
+                  <InfinityIcon className="w-3 h-3 shrink-0 text-purple-300" />
                 ) : isTutorial ? (
                   <GraduationCap className="w-3 h-3 shrink-0 text-amber-300" />
                 ) : (
@@ -745,11 +1025,11 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
               </span>
               <span className="text-slate-600 hidden sm:inline">·</span>
               <span className="hidden sm:inline">
-                <strong className="text-cyan-300 tabular-nums">{playerStats.speed}m/s</strong>
+                <strong className="text-cyan-300 tabular-nums hud-neon-text-cyan">{playerStats.speed}m/s</strong>
               </span>
               <span className="text-slate-600">·</span>
               <span>
-                <strong className="text-amber-300 tabular-nums">{playerStats.score}</strong>
+                <strong className="text-amber-300 tabular-nums hud-neon-text-amber">{playerStats.score}</strong>
               </span>
               {spatial8dAudio && (
                 <>
@@ -760,7 +1040,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
               {showFPS && (
                 <>
                   <span className="text-slate-600 hidden sm:inline">·</span>
-                  <span className="hidden sm:inline font-mono text-emerald-400 tabular-nums">
+                  <span className="hidden sm:inline font-mono text-emerald-300 tabular-nums">
                     {fps} FPS
                   </span>
                 </>
@@ -771,21 +1051,23 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
             {!isEndless ? (
               <div
                 aria-label={`Track minimap: ${Math.round(progressPercent)}% complete`}
-                className="w-full min-w-[140px] sm:min-w-[190px] bg-slate-950/90 border border-slate-700/80 rounded-lg px-2 py-1 shadow"
+                className="w-full min-w-[140px] sm:min-w-[190px] hud-neon-panel-cyan border rounded-lg px-2 py-1 transition-all duration-200"
               >
-                <div className="relative h-2 bg-slate-900 rounded-full border border-slate-800 overflow-visible flex items-center">
+                <div className="relative h-2 bg-slate-900/95 rounded-full border border-cyan-900/80 overflow-visible flex items-center">
                   <div
                     style={{ width: `${progressPercent}%` }}
-                    className="h-full bg-gradient-to-r from-cyan-500 via-sky-400 to-emerald-400 transition-all duration-200 rounded-full"
-                  />
+                    className="relative h-full overflow-hidden bg-gradient-to-r from-cyan-500 via-sky-300 to-emerald-300 shadow-[0_0_10px_rgba(34,211,238,0.75)] transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] rounded-full"
+                  >
+                    <span className="animate-hud-neon-sweep pointer-events-none absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-white/50 to-transparent" />
+                  </div>
                   {/* Checkpoint Pins (25%, 50%, 75%) */}
                   {[25, 50, 75].map((cp) => (
                     <span
                       key={cp}
                       style={{ left: `${cp}%` }}
-                      className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full border ${
+                      className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full border transition-all duration-200 ${
                         progressPercent >= cp
-                          ? 'bg-emerald-300 border-emerald-100 shadow-[0_0_6px_rgba(52,211,153,0.9)]'
+                          ? 'bg-emerald-300 border-emerald-100 shadow-[0_0_8px_rgba(52,211,153,0.95)]'
                           : 'bg-slate-700 border-slate-500'
                       }`}
                     />
@@ -794,34 +1076,36 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                   <span
                     className={`absolute right-0 top-1/2 translate-x-1/3 -translate-y-1/2 w-2.5 h-2.5 rounded-full border ${
                       isBossRush || levelConfig.theme === 'guardian_arena' || Boolean(bossState?.active)
-                        ? 'bg-rose-500 border-rose-200 shadow-[0_0_8px_rgba(244,63,94,0.95)]'
-                        : 'bg-amber-400 border-amber-100 shadow-[0_0_8px_rgba(250,204,21,0.95)]'
+                        ? 'bg-rose-400 border-rose-100 shadow-[0_0_10px_rgba(244,63,94,1)]'
+                        : 'bg-amber-300 border-amber-100 shadow-[0_0_10px_rgba(250,204,21,1)]'
                     }`}
                   />
                   {/* Live Player Runner Indicator Dot */}
                   <span
                     style={{ left: `${Math.min(98, Math.max(2, progressPercent))}%` }}
-                    className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-cyan-300 border-2 border-white shadow-[0_0_10px_rgba(34,211,238,1)] transition-all duration-200"
+                    className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-cyan-200 border-2 border-white shadow-[0_0_12px_rgba(34,211,238,1)] transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]"
                   />
                 </div>
               </div>
             ) : (
               <div
                 aria-label={`Endless tier minimap: ${Math.round(((playerStats.distance % 500) / 500) * 100)}% to next tier`}
-                className="w-full min-w-[140px] sm:min-w-[190px] bg-slate-950/90 border border-purple-700/60 rounded-lg px-2 py-1 shadow"
+                className="w-full min-w-[140px] sm:min-w-[190px] hud-neon-panel-purple border rounded-lg px-2 py-1 transition-all duration-200"
               >
-                <div className="relative h-2 bg-slate-900 rounded-full border border-slate-800 overflow-visible flex items-center">
+                <div className="relative h-2 bg-slate-900/95 rounded-full border border-purple-900/80 overflow-visible flex items-center">
                   <div
                     style={{ width: `${Math.min(100, ((playerStats.distance % 500) / 500) * 100)}%` }}
-                    className="h-full bg-gradient-to-r from-purple-500 via-fuchsia-400 to-cyan-400 transition-all duration-200 rounded-full"
-                  />
+                    className="relative h-full overflow-hidden bg-gradient-to-r from-purple-500 via-fuchsia-400 to-cyan-300 shadow-[0_0_10px_rgba(217,70,239,0.75)] transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] rounded-full"
+                  >
+                    <span className="animate-hud-neon-sweep pointer-events-none absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-white/50 to-transparent" />
+                  </div>
                   <span
                     style={{
                       left: `${Math.min(98, Math.max(2, ((playerStats.distance % 500) / 500) * 100))}%`,
                     }}
-                    className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-fuchsia-300 border-2 border-white shadow-[0_0_10px_rgba(217,70,239,0.95)] transition-all duration-200"
+                    className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-fuchsia-200 border-2 border-white shadow-[0_0_12px_rgba(217,70,239,1)] transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]"
                   />
-                  <span className="absolute right-0 top-1/2 translate-x-1/3 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-amber-400 border border-amber-100 shadow-[0_0_8px_rgba(250,204,21,0.95)]" />
+                  <span className="absolute right-0 top-1/2 translate-x-1/3 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-amber-300 border border-amber-100 shadow-[0_0_10px_rgba(250,204,21,1)]" />
                 </div>
               </div>
             )}
