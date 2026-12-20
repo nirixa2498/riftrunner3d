@@ -277,9 +277,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
     }
     hero.applySwordCosmetic(selectedSword);
     hero.applyVanityAura(selectedAuraColor);
-    if (selectedDrone) {
-      hero.applyDroneCosmetic(selectedDrone);
-    }
     hero.applySkyPet(selectedSkyPet, skyPetLevel);
     if (customNeonColors?.enabled) {
       hero.applyCustomNeonColors(customNeonColors.heroAccentHex, customNeonColors.heroGlowHex);
@@ -294,9 +291,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
 
     const physics = new PhysicsEngine();
     physics.screenShakeUtil.setIntensityMode(settingsRef.current.screenShakeIntensity || 'medium');
-    if (selectedDrone) {
-      physics.setDronePerks(selectedDrone.coinPullBonus, selectedDrone.scoreBonusMult);
-    }
+    physics.setDronePerks(0, 1);
     physics.reset(hero.group.position);
     physicsRef.current = physics;
 
@@ -955,11 +950,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
   }, [selectedTrail, customNeonColors]);
 
   useEffect(() => {
-    if (heroRef.current && selectedDrone) {
-      heroRef.current.applyDroneCosmetic(selectedDrone);
-    }
-    if (physicsRef.current && selectedDrone) {
-      physicsRef.current.setDronePerks(selectedDrone.coinPullBonus, selectedDrone.scoreBonusMult);
+    if (physicsRef.current) {
+      physicsRef.current.setDronePerks(0, 1);
     }
   }, [selectedDrone]);
 

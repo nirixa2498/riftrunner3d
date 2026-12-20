@@ -44,7 +44,6 @@ export const HeroShop3DPreview: React.FC<HeroShop3DPreviewProps> = ({
   sword,
   trail,
   vanityAuraColor,
-  drone,
   customNeonColors,
   previewLabel,
   isPreviewLocked = false,
@@ -92,9 +91,6 @@ export const HeroShop3DPreview: React.FC<HeroShop3DPreviewProps> = ({
       }
       heroObj.applySwordCosmetic(sword);
       heroObj.applyVanityAura(vanityAuraColor);
-      if (drone) {
-        heroObj.applyDroneCosmetic(drone);
-      }
       if (customNeonColors?.enabled) {
         heroObj.applyCustomNeonColors(customNeonColors.heroAccentHex, customNeonColors.heroGlowHex);
       }
@@ -135,7 +131,7 @@ export const HeroShop3DPreview: React.FC<HeroShop3DPreviewProps> = ({
         trailOrbMeshRef.current.instanceColor.needsUpdate = true;
       }
     }
-  }, [hero, armor, sword, effectiveTrail, vanityAuraColor, drone, customNeonColors]);
+  }, [hero, armor, sword, effectiveTrail, vanityAuraColor, customNeonColors]);
 
   useEffect(() => {
     const container = mountRef.current;

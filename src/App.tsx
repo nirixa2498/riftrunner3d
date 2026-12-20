@@ -84,13 +84,23 @@ import { RelicForgeModal } from './components/RelicForgeModal';
 import { WorldThemeModal } from './components/WorldThemeModal';
 import { PetHatcheryModal } from './components/PetHatcheryModal';
 import { UltimateDeckModal } from './components/UltimateDeckModal';
+import { AdRewardLadderModal } from './components/AdRewardLadderModal';
 import {
+  SKY_PET_DEFINITIONS,
   SkyPetState,
   computeSkyPetModifiers,
   getSkyPetById,
+  hatchSkyPetEgg,
   loadSkyPetState,
   saveSkyPetState,
 } from './game/skyPets';
+import {
+  DailyAdRewardsState,
+  getNextAdLadderStep,
+  getUnclaimedAdActionsCount,
+  loadDailyAdRewardsState,
+  saveDailyAdRewardsState,
+} from './game/adRewards';
 import {
   UltimateDeckState,
   getUltimateById,
@@ -416,6 +426,13 @@ export default function App() {
       tier: ultimateState.tiers[ultimateState.equippedId] || 1,
     }),
     [ultimateState.equippedId, ultimateState.tiers]
+  );
+  const [adRewardsState, setAdRewardsState] = useState<DailyAdRewardsState>(() =>
+    loadDailyAdRewardsState()
+  );
+  const unclaimedAdCount = useMemo(
+    () => getUnclaimedAdActionsCount(adRewardsState),
+    [adRewardsState]
   );
   const handleSpendSharedCurrency = useCallback(
     (coinsCost: number, crystalsCost: number): boolean => {
@@ -909,6 +926,16 @@ export default function App() {
       const currentMagnetLvl = saveData.upgrades.upgrade_magnet || 1;
       const effectiveOverdrive = overdriveEnabled && mode !== 'tutorial';
       const activeDifficulty = settings.difficulty || 'medium';
+      const consumeStarterBoostAd = mode !== 'tutorial' && adRewardsState.starterBoostAdActive;
+      if (consumeStarterBoostAd) {
+        effectiveBoosters = Array.from(new Set([...effectiveBoosters, 'shield', 'magnet'])) as PreRunBoosterId[];
+        setAdRewardsState((prev) => {
+          const next = { ...prev, starterBoostAdActive: false };
+          saveDailyAdRewardsState(next);
+          return next;
+        });
+      }
+
       const freshStats = createBaseStats(
         currentMaxHp,
         currentMagnetLvl,
@@ -919,9 +946,7 @@ export default function App() {
         activeDifficulty,
         effectiveMultiplierToken,
         mode !== 'tutorial' &&
-          (masteryMods.startShield ||
-            Boolean(selectedDrone.startsWithShield) ||
-            relicMods.startShield)
+          (masteryMods.startShield || consumeStarterBoostAd || relicMods.startShield)
       );
       setRunInitialStats(freshStats);
       setPlayerStats(freshStats);
@@ -954,6 +979,7 @@ export default function App() {
     },
     [
       activeHeroMastery.modifiers,
+      adRewardsState.starterBoostAdActive,
       armedBoosters,
       clearCountdown,
       overdriveEnabled,
@@ -1318,7 +1344,7 @@ export default function App() {
             finalStats.bossesDefeated || 0,
             false,
             currentLevelId === DAILY_RAID_LEVEL_ID
-          ) + selectedDrone.passXpBonus;
+          );
         setBattlePassState((prev) => {
           const next: BattlePassState = { ...prev, xp: prev.xp + earnedPassXp };
           saveBattlePassState(next);
@@ -1579,7 +1605,7 @@ export default function App() {
             finalStats.bossesDefeated || 0,
             true,
             currentLevelId === DAILY_RAID_LEVEL_ID
-          ) + selectedDrone.passXpBonus;
+          );
         setBattlePassState((prev) => {
           const next: BattlePassState = { ...prev, xp: prev.xp + earnedPassXp };
           saveBattlePassState(next);
@@ -2083,14 +2109,89 @@ export default function App() {
       });
       soundManager.playVictory();
       vibrationManager.vibrateVictory();
+    } else if (activeType === 'ad_ladder_step') {
+      const nextStep = getNextAdLadderStep(adRewardsState);
+      if (nextStep) {
+        setAdRewardsState((prev) => {
+          const next: DailyAdRewardsState = {
+            ...prev,
+            stepsClaimed: Math.min(5, prev.stepsClaimed + 1),
+            lifetimeStepsClaimed: prev.lifetimeStepsClaimed + 1,
+          };
+          saveDailyAdRewardsState(next);
+          return next;
+        });
+        setSaveData((prev) => {
+          const next: GameSaveData = {
+            ...prev,
+            coins: prev.coins + nextStep.coins,
+            crystals: prev.crystals + nextStep.crystals,
+            totalCrystalsCollected: prev.totalCrystalsCollected + nextStep.crystals,
+            bonusSpinsAvailable:
+              (prev.bonusSpinsAvailable || 0) + (nextStep.grantsSpinAndScratch ? 1 : 0),
+            adsWatched: (prev.adsWatched || 0) + 1,
+          };
+          saveGameSave(next);
+          return next;
+        });
+        if (nextStep.grantsFreeEgg) {
+          const result = hatchSkyPetEgg(skyPetState, 'azure');
+          setSkyPetState(result.nextState);
+          saveSkyPetState(result.nextState);
+        }
+        if (nextStep.grantsSpinAndScratch) {
+          setScratchState((prev) => {
+            const next: DailyScratchCardState = prev.claimed
+              ? { ...prev, claimed: false, tiles: generateScratchCardTiles() }
+              : { ...prev, bonusCardsAvailable: (prev.bonusCardsAvailable || 0) + 1 };
+            saveDailyScratchState(next);
+            return next;
+          });
+        }
+        soundManager.playVictory();
+        vibrationManager.vibrateVictory();
+      }
+    } else if (activeType === 'free_pet_egg') {
+      if (!adRewardsState.freeEggClaimedToday) {
+        const result = hatchSkyPetEgg(skyPetState, 'azure');
+        setSkyPetState(result.nextState);
+        saveSkyPetState(result.nextState);
+        setAdRewardsState((prev) => {
+          const next = { ...prev, freeEggClaimedToday: true };
+          saveDailyAdRewardsState(next);
+          return next;
+        });
+        setSaveData((prev) => {
+          const next = { ...prev, adsWatched: (prev.adsWatched || 0) + 1 };
+          saveGameSave(next);
+          return next;
+        });
+        soundManager.playPetHatch(result.pet.rarity);
+        vibrationManager.vibrateVictory();
+      }
+    } else if (activeType === 'starter_boost_ad') {
+      setAdRewardsState((prev) => {
+        const next = { ...prev, starterBoostAdActive: true };
+        saveDailyAdRewardsState(next);
+        return next;
+      });
+      setSaveData((prev) => {
+        const next = { ...prev, adsWatched: (prev.adsWatched || 0) + 1 };
+        saveGameSave(next);
+        return next;
+      });
+      soundManager.playCrystal();
+      vibrationManager.vibrateVictory();
     }
   }, [
+    adRewardsState,
     currentLevelId,
     doubleCoinsClaimed,
     jackpotDoubled,
     pendingJackpotPrize,
     playerStats.coins,
     rewardModalType,
+    skyPetState,
     startNewRun,
   ]);
 
@@ -2926,6 +3027,8 @@ export default function App() {
           worldThemeLabel={worldThemePreset.name}
           skyPetOwnedCount={skyPetOwnedCount}
           equippedUltimateName={equippedUltimateDef.name}
+          unclaimedAdCount={unclaimedAdCount}
+          starterBoostAdActive={adRewardsState.starterBoostAdActive}
           useMultiplierToken={useMultiplierToken}
           onToggleUseMultiplierToken={handleToggleUseMultiplierToken}
           onWatchMultiplierTokenAd={() => setRewardModalType('multiplier_token_bundle')}
@@ -3185,7 +3288,7 @@ export default function App() {
         <PlayerProfileModal
           callsign={playerCallsign || selectedHero.name.split('·')[0].trim()}
           heroName={selectedHero.name}
-          droneName={selectedDrone.name}
+          droneName={selectedSkyPet ? selectedSkyPet.name : 'None Equipped'}
           highestUnlockedLevel={saveData.highestUnlockedLevel || 1}
           totalRuns={saveData.totalRuns || 0}
           totalDistance={Math.max(
@@ -3207,8 +3310,8 @@ export default function App() {
           mythicPassUnlocked={battlePassState.mythicUnlocked}
           unlockedPassBadges={battlePassState.unlockedBadges}
           unlockedRaidRelics={raidState.unlockedRelics}
-          unlockedDroneCount={droneState.unlockedDroneIds.length}
-          totalDroneCount={COMPANION_DRONES.length}
+          unlockedDroneCount={skyPetOwnedCount}
+          totalDroneCount={SKY_PET_DEFINITIONS.length}
           onOpenBattlePass={() => setGameState('battle_pass')}
           onOpenArmory={() => setGameState('shop')}
           onBack={() => setGameState('menu')}
@@ -3516,6 +3619,22 @@ export default function App() {
             saveSkyPetState(next);
           }}
           onSpendCurrency={handleSpendSharedCurrency}
+          onWatchFreeEggAd={() => setRewardModalType('free_pet_egg')}
+          freeEggAdReady={!adRewardsState.freeEggClaimedToday}
+          onBack={() => setGameState('menu')}
+        />
+      )}
+
+      {/* Daily 5-Step Ad Reward Chest Ladder Modal */}
+      {gameState === 'ad_ladder' && (
+        <AdRewardLadderModal
+          adRewardsState={adRewardsState}
+          coins={saveData.coins}
+          crystals={saveData.crystals}
+          onWatchNextLadderStep={() => setRewardModalType('ad_ladder_step')}
+          onWatchStarterBoostAd={() => setRewardModalType('starter_boost_ad')}
+          onWatchFreeEggAd={() => setRewardModalType('free_pet_egg')}
+          onWatchMysteryCrateAd={handleWatchMysteryCrateModal}
           onBack={() => setGameState('menu')}
         />
       )}

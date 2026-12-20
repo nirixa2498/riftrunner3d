@@ -15,6 +15,7 @@ import {
   Shield,
   Zap,
   Flame,
+  PlayCircle,
 } from 'lucide-react';
 import {
   SKY_PET_DEFINITIONS,
@@ -33,6 +34,8 @@ interface PetHatcheryModalProps {
   petState: SkyPetState;
   onUpdatePetState: (next: SkyPetState) => void;
   onSpendCurrency: (coinsCost: number, crystalsCost: number) => boolean;
+  onWatchFreeEggAd?: () => void;
+  freeEggAdReady?: boolean;
   onBack: () => void;
 }
 
@@ -42,6 +45,8 @@ export const PetHatcheryModal: React.FC<PetHatcheryModalProps> = ({
   petState,
   onUpdatePetState,
   onSpendCurrency,
+  onWatchFreeEggAd,
+  freeEggAdReady = false,
   onBack,
 }) => {
   const [recentHatch, setRecentHatch] = useState<{
@@ -107,9 +112,9 @@ export const PetHatcheryModal: React.FC<PetHatcheryModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/95 backdrop-blur-none p-3 sm:p-5 overflow-y-auto">
-      <div className="w-full max-w-4xl rounded-3xl border border-emerald-400/35 bg-slate-900 text-white shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+      <div className="w-full max-w-4xl cartoon-card border-emerald-300/65 bg-slate-900 text-white overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-white/10 bg-slate-950/70">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b-2 border-white/10 bg-gradient-to-r from-emerald-950/70 via-slate-900 to-sky-950/70">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -117,28 +122,28 @@ export const PetHatcheryModal: React.FC<PetHatcheryModalProps> = ({
                 soundManager.playUiClick('back');
                 onBack();
               }}
-              className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition"
+              className="cartoon-btn-secondary p-2 rounded-xl"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
             <div>
-              <h2 className="text-lg sm:text-xl font-black tracking-tight flex items-center gap-2">
+              <h2 className="font-cartoon text-lg sm:text-2xl font-bold tracking-wide flex items-center gap-2 text-emerald-200">
                 <Sparkles className="w-5 h-5 text-emerald-300" />
                 Sky Pet Hatchery
               </h2>
-              <p className="text-xs text-slate-300">
-                Visible 3D winged companions · {ownedCount}/{SKY_PET_DEFINITIONS.length} hatched · Epic pity {petState.pityEpicCounter}/10
+              <p className="text-xs text-slate-200 font-cyber">
+                Winged 3D companions · {ownedCount}/{SKY_PET_DEFINITIONS.length} hatched · Epic pity {petState.pityEpicCounter}/10
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-xs font-bold tabular-nums">
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/35 text-amber-200">
-              <Coins className="w-3.5 h-3.5" />
+          <div className="flex items-center gap-2 text-xs font-black tabular-nums">
+            <div className="cartoon-hud-chip flex items-center gap-1.5 px-3 py-1.5 border-amber-300/70 text-amber-200">
+              <Coins className="w-3.5 h-3.5 text-amber-300" />
               {coins.toLocaleString()}
             </div>
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-fuchsia-500/15 border border-fuchsia-400/35 text-fuchsia-200">
-              <Gem className="w-3.5 h-3.5" />
+            <div className="cartoon-hud-chip flex items-center gap-1.5 px-3 py-1.5 border-fuchsia-300/70 text-fuchsia-200">
+              <Gem className="w-3.5 h-3.5 text-fuchsia-300" />
               {crystals.toLocaleString()}
             </div>
           </div>
@@ -147,7 +152,7 @@ export const PetHatcheryModal: React.FC<PetHatcheryModalProps> = ({
         {/* Body */}
         <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
           {/* Egg Hatchery Banner */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className={`grid grid-cols-1 gap-3 ${onWatchFreeEggAd ? 'md:grid-cols-3' : 'md:grid-cols-2'}`}>
             {(['azure', 'mythic'] as const).map((kind) => {
               const egg = SKY_PET_EGG_COSTS[kind];
               const isMythic = kind === 'mythic';
@@ -155,44 +160,71 @@ export const PetHatcheryModal: React.FC<PetHatcheryModalProps> = ({
               return (
                 <div
                   key={kind}
-                  className={`rounded-2xl border p-4 flex items-center justify-between gap-3 ${
+                  className={`cartoon-card p-4 flex items-center justify-between gap-3 ${
                     isMythic
-                      ? 'border-fuchsia-400/45 bg-gradient-to-br from-fuchsia-950/70 via-slate-900 to-indigo-950/70'
-                      : 'border-sky-400/40 bg-gradient-to-br from-sky-950/70 via-slate-900 to-emerald-950/60'
+                      ? 'border-fuchsia-300/70 bg-gradient-to-br from-fuchsia-900/75 via-slate-900 to-indigo-950/80'
+                      : 'border-sky-300/70 bg-gradient-to-br from-sky-900/75 via-slate-900 to-emerald-950/70'
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div
-                      className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 border ${
+                      className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 border-2 ${
                         isMythic
-                          ? 'bg-fuchsia-500/20 border-fuchsia-400/50 text-fuchsia-200'
-                          : 'bg-sky-500/20 border-sky-400/50 text-sky-200'
+                          ? 'bg-fuchsia-500/25 border-fuchsia-300 text-fuchsia-200'
+                          : 'bg-sky-500/25 border-sky-300 text-sky-200'
                       } ${isHatching ? 'animate-bounce' : ''}`}
                     >
                       <Egg className="w-6 h-6" />
                     </div>
                     <div className="min-w-0">
-                      <div className="font-black text-sm text-white">{egg.name}</div>
-                      <div className="text-[11px] text-slate-300 leading-snug">{egg.oddsLabel}</div>
+                      <div className="font-game font-black text-sm uppercase text-white">{egg.name}</div>
+                      <div className="text-[11px] font-cyber text-slate-200 leading-snug">{egg.oddsLabel}</div>
                     </div>
                   </div>
                   <button
                     type="button"
                     disabled={!canAfford || isHatching}
                     onClick={() => handleHatch(kind)}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-black tabular-nums shrink-0 transition border ${
+                    className={`px-3.5 py-2 text-xs font-game font-black tabular-nums uppercase shrink-0 ${
                       canAfford && !isHatching
                         ? isMythic
-                          ? 'bg-fuchsia-500 hover:bg-fuchsia-400 text-slate-950 border-fuchsia-300'
-                          : 'bg-sky-400 hover:bg-sky-300 text-slate-950 border-sky-200'
-                        : 'bg-white/5 text-slate-500 border-white/10 cursor-not-allowed'
+                          ? 'cartoon-btn-gold'
+                          : 'cartoon-btn-primary'
+                        : 'rounded-xl bg-white/5 text-slate-500 border-2 border-white/10 cursor-not-allowed'
                     }`}
                   >
-                    {isMythic ? `${egg.crystals} Gems` : `${egg.coins} Coins`}
+                    {isMythic ? `${egg.crystals} Gems` : `${egg.coins}c`}
                   </button>
                 </div>
               );
             })}
+
+            {onWatchFreeEggAd && (
+              <div className="cartoon-card border-emerald-300/80 bg-gradient-to-br from-emerald-900/80 via-slate-900 to-amber-950/50 p-4 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-12 h-12 rounded-2xl bg-emerald-400/25 border-2 border-emerald-300 flex items-center justify-center shrink-0 text-amber-200">
+                    <Egg className="w-6 h-6" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-game font-black text-sm uppercase text-emerald-200">Daily Free Egg</div>
+                    <div className="text-[11px] font-cyber text-slate-200 leading-snug">Watch quick ad</div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={!freeEggAdReady}
+                  onClick={onWatchFreeEggAd}
+                  className={`px-3 py-2 text-xs font-game font-black uppercase shrink-0 flex items-center gap-1 ${
+                    freeEggAdReady
+                      ? 'cartoon-btn-gold'
+                      : 'rounded-xl bg-white/5 text-slate-400 border-2 border-white/10 cursor-not-allowed'
+                  }`}
+                >
+                  <PlayCircle className="w-3.5 h-3.5" />
+                  {freeEggAdReady ? 'Free' : 'Done'}
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Recent Hatch Callout */}

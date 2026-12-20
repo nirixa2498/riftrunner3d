@@ -32,7 +32,8 @@ export type GameState =
   | 'relic_forge'
   | 'world_theme'
   | 'pet_hatchery'
-  | 'ultimate_deck';
+  | 'ultimate_deck'
+  | 'ad_ladder';
 
 export type WorldThemeId =
   | 'default'

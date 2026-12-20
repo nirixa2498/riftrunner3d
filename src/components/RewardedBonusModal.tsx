@@ -34,7 +34,10 @@ export type RewardedBonusType =
   | 'battle_pass_xp'
   | 'jackpot_double_up'
   | 'treasure_hint'
-  | 'scratch_card_bonus';
+  | 'scratch_card_bonus'
+  | 'ad_ladder_step'
+  | 'free_pet_egg'
+  | 'starter_boost_ad';
 
 interface RewardedBonusModalProps {
   rewardType: RewardedBonusType;
@@ -293,6 +296,30 @@ export const RewardedBonusModal: React.FC<RewardedBonusModalProps> = ({
           cta: 'Collect Bonus Card',
           accentClass: 'bg-gradient-to-br from-fuchsia-500/25 to-amber-500/25 border-amber-300/85 text-amber-200',
           icon: <Sparkles className="w-8 h-8" />,
+        };
+      case 'ad_ladder_step':
+        return {
+          title: 'Ad Chest Ladder Unlock',
+          desc: 'Open the next treasure chest on today’s 5-Step Daily Ad Reward Ladder!',
+          cta: 'Open Treasure Chest',
+          accentClass: 'bg-gradient-to-br from-amber-500/30 to-cyan-500/25 border-amber-200 text-amber-200',
+          icon: <Gift className="w-8 h-8" />,
+        };
+      case 'free_pet_egg':
+        return {
+          title: 'Free Daily Sky Egg',
+          desc: 'Hatch a winged 3D Sky Pet companion right now (or earn evolution shards)!',
+          cta: 'Hatch Free Sky Egg',
+          accentClass: 'bg-gradient-to-br from-emerald-500/30 to-sky-500/25 border-emerald-300 text-emerald-200',
+          icon: <Sparkles className="w-8 h-8" />,
+        };
+      case 'starter_boost_ad':
+        return {
+          title: 'Free Starter Run Boost',
+          desc: 'Equip a free Energy Shield & 15-Second Coin Magnet for your very next run!',
+          cta: 'Arm Free Boost',
+          accentClass: 'bg-gradient-to-br from-emerald-500/30 to-cyan-500/25 border-emerald-200 text-emerald-200',
+          icon: <ShieldPlus className="w-8 h-8" />,
         };
     }
   })();

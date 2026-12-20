@@ -78,9 +78,9 @@ export const UltimateDeckModal: React.FC<UltimateDeckModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/95 backdrop-blur-none p-3 sm:p-5 overflow-y-auto">
-      <div className="w-full max-w-3xl rounded-3xl border border-cyan-400/35 bg-slate-900 text-white shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+      <div className="w-full max-w-3xl cartoon-card border-fuchsia-300/65 bg-slate-900 text-white overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-white/10 bg-slate-950/70">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b-2 border-white/10 bg-gradient-to-r from-violet-950/80 via-slate-900 to-cyan-950/70">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -88,28 +88,28 @@ export const UltimateDeckModal: React.FC<UltimateDeckModalProps> = ({
                 soundManager.playUiClick('back');
                 onBack();
               }}
-              className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition"
+              className="cartoon-btn-secondary p-2 rounded-xl"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
             <div>
-              <h2 className="text-lg sm:text-xl font-black tracking-tight flex items-center gap-2">
-                <Zap className="w-5 h-5 text-cyan-300" />
+              <h2 className="font-cartoon text-lg sm:text-2xl font-bold tracking-wide flex items-center gap-2 text-fuchsia-200">
+                <Zap className="w-5 h-5 text-amber-300" />
                 Active Ultimate Deck
               </h2>
-              <p className="text-xs text-slate-300">
+              <p className="text-xs text-slate-200 font-cyber">
                 Press <strong className="text-white">Q</strong> / <strong className="text-white">R</strong> or tap the Ultimate HUD button at 100% charge
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-xs font-bold tabular-nums">
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/35 text-amber-200">
-              <Coins className="w-3.5 h-3.5" />
+          <div className="flex items-center gap-2 text-xs font-black tabular-nums">
+            <div className="cartoon-hud-chip flex items-center gap-1.5 px-3 py-1.5 border-amber-300/70 text-amber-200">
+              <Coins className="w-3.5 h-3.5 text-amber-300" />
               {coins.toLocaleString()}
             </div>
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-fuchsia-500/15 border border-fuchsia-400/35 text-fuchsia-200">
-              <Gem className="w-3.5 h-3.5" />
+            <div className="cartoon-hud-chip flex items-center gap-1.5 px-3 py-1.5 border-fuchsia-300/70 text-fuchsia-200">
+              <Gem className="w-3.5 h-3.5 text-fuchsia-300" />
               {crystals.toLocaleString()}
             </div>
           </div>

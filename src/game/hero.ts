@@ -751,7 +751,8 @@ export class HeroCharacter {
     this.droneCrown.visible = false;
     this.droneGroup.add(this.droneCrown);
 
-    this.group.add(this.droneGroup);
+    this.droneGroup.visible = false;
+    // Mechanical companion drone intentionally removed; Flying Sky Pet serves as the hero's companion.
 
     // Flying Sky Pet Companion Rig (mythical winged spirit opposite drone on left shoulder)
     this.skyPetGroup = new THREE.Group();
@@ -988,16 +989,9 @@ export class HeroCharacter {
     this.vanityAuraHalo.visible = true;
   }
 
-  public applyDroneCosmetic(drone: CompanionDroneConfig) {
-    this.droneBodyMat.color.set(drone.bodyColor);
-    this.droneGlowMat.color.set(drone.glowColor);
-    this.droneWingMat.color.set(drone.wingColor);
-    this.droneCore.visible = drone.shape !== 'diamond';
-    this.droneDiamond.visible = drone.shape === 'diamond';
-    this.droneRing.visible = drone.shape === 'orb' || drone.shape === 'halo' || drone.shape === 'crown';
-    this.droneWingLeft.visible = drone.shape !== 'halo';
-    this.droneWingRight.visible = drone.shape !== 'halo';
-    this.droneCrown.visible = drone.shape === 'crown';
+  public applyDroneCosmetic(_drone: CompanionDroneConfig) {
+    // Mechanical companion drone removed by design
+    this.droneGroup.visible = false;
   }
 
   public applyCustomNeonColors(accentHex?: string, glowHex?: string) {
@@ -1069,16 +1063,7 @@ export class HeroCharacter {
       this.vanityAuraMaterial.opacity = 0.45 + Math.sin(this.animTimer * 5) * 0.2;
     }
 
-    // Hover & animate orbiting Flying Companion Drone
-    const droneBob = Math.sin(this.animTimer * 4.2) * 0.16;
-    const droneDriftX = Math.cos(this.animTimer * 1.9) * 0.12;
-    this.droneGroup.position.set(0.95 + droneDriftX, 2.02 + droneBob, 0.18 + Math.sin(this.animTimer * 2.1) * 0.1);
-    this.droneRing.rotation.z += dt * 2.6;
-    this.droneDiamond.rotation.y += dt * 2.2;
-    this.droneCrown.rotation.z -= dt * 3.0;
-    const dFlap = Math.sin(this.animTimer * 11.5) * 0.22;
-    this.droneWingLeft.rotation.z = 0.2 + dFlap;
-    this.droneWingRight.rotation.z = -0.2 - dFlap;
+    // Mechanical companion drone removed; keep Sky Pet companion active on left shoulder.
 
     // Animate Flying Sky Pet on left shoulder
     if (this.skyPetEquipped) {

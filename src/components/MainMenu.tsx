@@ -160,6 +160,8 @@ interface MainMenuProps {
   worldThemeLabel?: string;
   skyPetOwnedCount?: number;
   equippedUltimateName?: string;
+  unclaimedAdCount?: number;
+  starterBoostAdActive?: boolean;
 }
 
 const UnclaimedRewardButton: React.FC<{
@@ -249,6 +251,8 @@ export const MainMenu: React.FC<MainMenuProps> = React.memo(({
   worldThemeLabel = 'Stage Native',
   skyPetOwnedCount = 0,
   equippedUltimateName = 'Chrono Freeze',
+  unclaimedAdCount = 0,
+  starterBoostAdActive = false,
 }) => {
   const activeDifficulty = getDifficultyTuning(difficulty);
   const [isQuestWidgetExpanded, setIsQuestWidgetExpanded] = useState(false);
@@ -488,14 +492,14 @@ export const MainMenu: React.FC<MainMenuProps> = React.memo(({
             <button
               type="button"
               onClick={() => setIsHubOpen(true)}
-              className="relative flex items-center gap-1.5 px-3 py-1 min-h-[34px] rounded-xl bg-gradient-to-r from-cyan-400 via-sky-400 to-indigo-400 text-slate-950 font-game font-black text-[11px] sm:text-xs uppercase tracking-wider border border-cyan-100/90 shadow-[0_0_18px_rgba(34,211,238,0.45)] hover:brightness-110 active:scale-95 transition whitespace-nowrap shrink-0"
+              className="cartoon-btn-primary relative flex items-center gap-1.5 px-3 py-1 min-h-[34px] font-game font-black text-[11px] sm:text-xs uppercase tracking-wider whitespace-nowrap shrink-0"
               title="Open Unified Game Hub (Modes, Free Bonuses, Heroes, Ghost Ranks)"
             >
               <LayoutGrid className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
               <span>Hub</span>
-              {dailyClaimableCount + spinAvailableCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black text-[9px] leading-none tabular-nums shadow-sm">
-                  {dailyClaimableCount + spinAvailableCount}
+              {dailyClaimableCount + spinAvailableCount + unclaimedAdCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-amber-300 text-slate-950 font-black text-[9px] leading-none tabular-nums shadow-sm">
+                  {dailyClaimableCount + spinAvailableCount + unclaimedAdCount}
                 </span>
               )}
             </button>
@@ -539,17 +543,19 @@ export const MainMenu: React.FC<MainMenuProps> = React.memo(({
             </div>
           </button>
 
-          {/* Compact Free Bonus Shortcut Chip (Desktop & Tablet) */}
+          {/* Compact Free Rewards Ladder Shortcut Chip (Desktop & Tablet) */}
           <button
             type="button"
-            onClick={() => setIsHubOpen(true)}
-            className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-950/90 to-amber-950/90 border border-amber-400/70 hover:border-amber-200 text-amber-100 font-game font-bold text-[11px] uppercase tracking-wider shadow-lg active:scale-95 transition whitespace-nowrap shrink-0"
+            onClick={() => onNavigate('ad_ladder')}
+            className="cartoon-btn-gold hidden sm:flex items-center gap-1.5 px-3 py-1.5 font-game font-black text-[11px] uppercase tracking-wider whitespace-nowrap shrink-0"
           >
-            <Gift className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-            <span>Free Rewards</span>
-            <span className="px-1.5 py-0.5 rounded bg-emerald-400 text-slate-950 font-black text-[9px]">
-              +2X
-            </span>
+            <Gift className="w-3.5 h-3.5 shrink-0" />
+            <span>Ad Chests</span>
+            {unclaimedAdCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded bg-slate-950 text-amber-300 font-black text-[9px] tabular-nums">
+                {unclaimedAdCount}
+              </span>
+            )}
           </button>
         </div>
       </div>
@@ -885,6 +891,24 @@ export const MainMenu: React.FC<MainMenuProps> = React.memo(({
                     <span className="text-[9px] text-fuchsia-100 truncate max-w-[70px]">
                       {equippedUltimateName}
                     </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsHubOpen(false);
+                      onNavigate('ad_ladder');
+                    }}
+                    className="cartoon-btn-gold p-2.5 col-span-2 rounded-2xl font-game font-black text-xs uppercase tracking-wider flex items-center justify-between gap-1.5"
+                  >
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <Gift className="w-4 h-4 shrink-0" />
+                      <span className="truncate">Daily Ad Chest Ladder (5 Chests + Free Egg)</span>
+                    </span>
+                    {unclaimedAdCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-950 text-amber-300 text-[9px] tabular-nums shrink-0">
+                        {unclaimedAdCount} Ready
+                      </span>
+                    )}
                   </button>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -1641,7 +1665,7 @@ export const MainMenu: React.FC<MainMenuProps> = React.memo(({
             <button
               type="button"
               onClick={() => onStartGame('adventure', highestUnlockedLevel)}
-              className="px-4 sm:px-6 py-2 sm:py-2.5 min-h-[40px] sm:min-h-[46px] [@media(max-height:460px)]:min-h-[36px] [@media(max-height:460px)]:py-1 rounded-2xl bg-gradient-to-r from-cyan-400 via-sky-400 to-blue-500 text-slate-950 font-game font-black text-xs sm:text-sm tracking-wider uppercase flex items-center gap-2 shadow-[0_8px_24px_rgba(56,189,248,0.45)] border-2 border-cyan-100/90 hover:brightness-110 active:scale-95 transition whitespace-nowrap shrink-0"
+              className="cartoon-btn-primary px-4 sm:px-6 py-2 sm:py-2.5 min-h-[40px] sm:min-h-[46px] [@media(max-height:460px)]:min-h-[36px] [@media(max-height:460px)]:py-1 font-game font-black text-xs sm:text-sm tracking-wider uppercase flex items-center gap-2 whitespace-nowrap shrink-0"
             >
               <Play className="w-4 h-4 fill-slate-950 shrink-0" />
               <span>
@@ -1649,16 +1673,36 @@ export const MainMenu: React.FC<MainMenuProps> = React.memo(({
                   ? `Play Lvl ${highestUnlockedLevel}`
                   : 'Play · Lvl 1'}
               </span>
+              {starterBoostAdActive && (
+                <span className="px-1.5 py-0.5 rounded bg-emerald-300 text-slate-950 font-black text-[9px] leading-none uppercase">
+                  +Boost
+                </span>
+              )}
             </button>
 
             <button
               type="button"
               onClick={onStartWithHeadstart}
-              className="px-3.5 sm:px-4 py-2 sm:py-2.5 min-h-[40px] sm:min-h-[46px] [@media(max-height:460px)]:min-h-[36px] [@media(max-height:460px)]:py-1 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 font-game font-black text-xs tracking-wider uppercase flex items-center gap-1.5 shadow-[0_6px_18px_rgba(245,158,11,0.38)] border border-amber-100/90 hover:brightness-110 active:scale-95 transition whitespace-nowrap shrink-0"
+              className="cartoon-btn-gold px-3.5 sm:px-4 py-2 sm:py-2.5 min-h-[40px] sm:min-h-[46px] [@media(max-height:460px)]:min-h-[36px] [@media(max-height:460px)]:py-1 font-game font-black text-xs tracking-wider uppercase flex items-center gap-1.5 whitespace-nowrap shrink-0"
               title="Start with Shield + 12s Coin Magnet + 2x Score"
             >
               <Rocket className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
               <span>Turbo</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('ad_ladder')}
+              className="cartoon-btn-gold px-3 py-2 min-h-[40px] sm:min-h-[46px] [@media(max-height:460px)]:min-h-[36px] font-game font-black text-[11px] sm:text-xs tracking-wider uppercase flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              title="Daily 5-Step Ad Chest Ladder & Free Boosts"
+            >
+              <Gift className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span>Ad Chests</span>
+              {unclaimedAdCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-slate-950 text-amber-300 font-black text-[9px] leading-none tabular-nums">
+                  {unclaimedAdCount}
+                </span>
+              )}
             </button>
 
             <button

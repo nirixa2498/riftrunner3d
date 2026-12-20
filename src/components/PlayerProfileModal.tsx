@@ -7,7 +7,6 @@ import React from 'react';
 import {
   ArrowLeft,
   Award,
-  Bot,
   Crown,
   Flame,
   Gem,
@@ -105,12 +104,12 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
       icon: <Flame className="w-5 h-5" />,
     },
     {
-      id: 't_drone',
-      title: 'Drone Commander',
-      desc: 'Unlock 2+ flying companion drones',
+      id: 't_pet',
+      title: 'Sky Pet Tamer',
+      desc: 'Hatch 2+ winged Sky Pet companions',
       unlocked: unlockedDroneCount >= 2,
-      tone: 'cyan',
-      icon: <Bot className="w-5 h-5" />,
+      tone: 'emerald',
+      icon: <Sparkles className="w-5 h-5" />,
     },
     {
       id: 't_mythic',
@@ -190,10 +189,10 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
             </div>
             <div className="font-game font-black text-xl sm:text-2xl text-white">{heroName}</div>
             <div className="text-xs font-cyber text-cyan-200 flex items-center justify-center sm:justify-start gap-2 flex-wrap">
-              <span>Companion: {droneName}</span>
+              <span>Sky Pet: {droneName}</span>
               <span>·</span>
               <span className="tabular-nums">
-                Drones {unlockedDroneCount}/{totalDroneCount}
+                Pets {unlockedDroneCount}/{totalDroneCount}
               </span>
             </div>
           </div>

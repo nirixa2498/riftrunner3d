@@ -20,7 +20,6 @@ import {
   Orbit,
   Award,
   Lock,
-  Bot,
   Palette,
 } from 'lucide-react';
 import {
@@ -409,18 +408,6 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
         >
           <Zap className="w-4 h-4 shrink-0" />
           Upgrades
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('drones')}
-          className={`px-3.5 py-2 rounded-xl font-game font-bold text-xs sm:text-sm tracking-wider uppercase flex items-center justify-center gap-2 transition whitespace-nowrap shrink-0 ${
-            tab === 'drones'
-              ? 'bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 shadow-md shadow-emerald-500/30'
-              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
-          }`}
-        >
-          <Bot className="w-4 h-4 shrink-0" />
-          Drones
         </button>
         <button
           type="button"
@@ -1083,116 +1070,6 @@ export const HeroShopModal: React.FC<HeroShopModalProps> = ({
                       </button>
                     )}
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Flying Companion Drones Tab */}
-        {tab === 'drones' && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {COMPANION_DRONES.map((drone) => {
-              const isUnlocked =
-                (drone.costCoins === 0 && drone.costCrystals === 0) ||
-                unlockedDroneIds.includes(drone.id);
-              const isEquipped = selectedDroneId === drone.id;
-              const canAffordCoins = drone.costCoins > 0 && coins >= drone.costCoins;
-              const canAffordCrystals = drone.costCrystals > 0 && crystals >= drone.costCrystals;
-              return (
-                <div
-                  key={drone.id}
-                  className={`rounded-2xl border p-4 flex flex-col justify-between gap-3 transition ${
-                    isEquipped
-                      ? 'border-emerald-400 bg-emerald-950/30 ring-1 ring-emerald-400'
-                      : 'border-slate-800 bg-slate-900/80'
-                  }`}
-                >
-                  <div>
-                    <div
-                      className="h-20 rounded-xl border border-slate-700/80 mb-3 flex items-center justify-between px-4"
-                      style={{
-                        background: `linear-gradient(135deg, ${drone.bodyColor} 0%, #020617 65%, ${drone.glowColor}33 100%)`,
-                      }}
-                    >
-                      <div
-                        className="w-11 h-11 rounded-2xl border-2 flex items-center justify-center shadow-lg"
-                        style={{
-                          borderColor: drone.glowColor,
-                          boxShadow: `0 0 20px ${drone.glowColor}88`,
-                        }}
-                      >
-                        <Bot className="w-6 h-6" style={{ color: drone.glowColor }} />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setPreviewDroneId(drone.id)}
-                        className="px-2.5 py-1 rounded-lg bg-slate-950/85 border border-cyan-400/50 text-cyan-200 text-[10px] font-game font-bold uppercase flex items-center gap-1 hover:border-cyan-200"
-                      >
-                        <Eye className="w-3 h-3" />
-                        Preview 3D
-                      </button>
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <h4 className="font-game font-black text-base text-white">{drone.name}</h4>
-                      <span className="text-[10px] font-cyber font-bold uppercase text-cyan-300">
-                        {drone.title}
-                      </span>
-                    </div>
-                    <p className="text-[11px] font-cyber text-slate-300 mt-1">{drone.description}</p>
-                    <div className="mt-2 px-2.5 py-1 rounded-lg bg-slate-950/90 border border-emerald-500/40 text-emerald-300 text-[10px] font-cyber font-bold">
-                      {drone.perkLabel}
-                    </div>
-                  </div>
-                  {isUnlocked ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPreviewDroneId(drone.id);
-                        onEquipDrone?.(drone);
-                      }}
-                      className={`w-full py-2 rounded-xl font-game font-black text-xs uppercase tracking-wider transition ${
-                        isEquipped
-                          ? 'bg-emerald-500/25 border border-emerald-400 text-emerald-200'
-                          : 'bg-gradient-to-r from-cyan-500 to-emerald-400 text-slate-950 hover:brightness-110'
-                      }`}
-                    >
-                      {isEquipped ? 'Equipped' : 'Equip Drone'}
-                    </button>
-                  ) : (
-                    <div className="flex gap-2">
-                      {drone.costCoins > 0 && (
-                        <button
-                          type="button"
-                          disabled={!canAffordCoins}
-                          onClick={() => onBuyDrone?.(drone, 'coins')}
-                          className={`flex-1 py-2 rounded-xl font-game font-bold text-[11px] uppercase flex items-center justify-center gap-1 ${
-                            canAffordCoins
-                              ? 'bg-amber-400 text-slate-950 hover:brightness-110'
-                              : 'bg-slate-800 text-slate-500 cursor-not-allowed'
-                          }`}
-                        >
-                          <Coins className="w-3.5 h-3.5" />
-                          {drone.costCoins}
-                        </button>
-                      )}
-                      {drone.costCrystals > 0 && (
-                        <button
-                          type="button"
-                          disabled={!canAffordCrystals}
-                          onClick={() => onBuyDrone?.(drone, 'crystals')}
-                          className={`flex-1 py-2 rounded-xl font-game font-bold text-[11px] uppercase flex items-center justify-center gap-1 ${
-                            canAffordCrystals
-                              ? 'bg-cyan-400 text-slate-950 hover:brightness-110'
-                              : 'bg-slate-800 text-slate-500 cursor-not-allowed'
-                          }`}
-                        >
-                          <Gem className="w-3.5 h-3.5" />
-                          {drone.costCrystals}
-                        </button>
-                      )}
-                    </div>
-                  )}
                 </div>
               );
             })}

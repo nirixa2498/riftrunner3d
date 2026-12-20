@@ -18,7 +18,10 @@ export type RewardedAdPlacement =
   | 'battle_pass_xp'
   | 'jackpot_double_up'
   | 'treasure_hint'
-  | 'scratch_card_bonus';
+  | 'scratch_card_bonus'
+  | 'ad_ladder_step'
+  | 'free_pet_egg'
+  | 'starter_boost_ad';
 
 export interface NativeAdPayload {
   id: string;
