@@ -24,7 +24,22 @@ export type GameState =
   | 'skill_academy'
   | 'cloud_sync'
   | 'daily_raid'
-  | 'battle_pass';
+  | 'battle_pass'
+  | 'profile'
+  | 'treasure_map'
+  | 'guild_clans'
+  | 'scratch_card'
+  | 'relic_forge'
+  | 'world_theme'
+  | 'pet_hatchery'
+  | 'ultimate_deck';
+
+export type WorldThemeId =
+  | 'default'
+  | 'cyber_city'
+  | 'crystal_glacier'
+  | 'solar_mirage'
+  | 'neon_void';
 
 export type PreRunBoosterId = 'shield' | 'magnet' | 'multiplier';
 
@@ -130,10 +145,12 @@ export interface PlayerStats {
   isSliding: boolean;
   isAttacking: boolean;
   isGrinding?: boolean;
+  isZiplining?: boolean;
   isWallRunning?: boolean;
   isGliding?: boolean;
   isGrappling?: boolean;
   isGravityFlipped?: boolean;
+  isHoverBiking?: boolean;
   lastSupplyDropReward?: {
     label: string;
     tone: 'amber' | 'cyan' | 'emerald' | 'fuchsia';
@@ -169,6 +186,12 @@ export interface PlayerStats {
   difficulty?: DifficultyMode;
   crystalScoreMultiplier?: number;
   atmosphereLabel?: string;
+  skyPhaseLabel?: 'Sunset' | 'Twilight' | 'Starlight' | 'Aurora Night';
+  activeWeatherHazard?: {
+    kind: 'lightning' | 'wind';
+    label: string;
+    dir?: -1 | 1;
+  } | null;
   weatherType?: string;
   dynamicWeather?: GameplayWeatherKind;
   lightningFlash?: boolean;
@@ -192,6 +215,35 @@ export interface PlayerStats {
   lastSplitTime?: SplitTimeSnapshot;
   checkpointSplits?: number[];
   overdriveMode?: boolean;
+  bonusRealmState?: {
+    active: boolean;
+    label: string;
+    kind: 'golden_nebula' | 'crystal_aurora' | 'hyper_prism';
+    timeLeft: number;
+    maxTime: number;
+  } | null;
+  pursuitBossState?: {
+    active: boolean;
+    title: string;
+    timeLeft: number;
+    maxTime: number;
+    hits: number;
+    maxHits: number;
+    incomingLane: -1 | 0 | 1;
+  } | null;
+  worldThemeLabel?: string;
+  skyPetLabel?: string;
+  ultimateState?: {
+    id: string;
+    label: string;
+    accentHex: string;
+    charge: number;
+    isReady: boolean;
+    isActive: boolean;
+    timeLeft: number;
+    maxDuration: number;
+  } | null;
+  musicLayerLabel?: 'Cruise' | 'Momentum' | 'Overdrive' | 'Boss Combat' | 'Sky Realm';
   worldAlert?: {
     title: string;
     tone: 'cyan' | 'amber' | 'rose';

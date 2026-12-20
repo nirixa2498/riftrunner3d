@@ -18,6 +18,7 @@ import {
   ParticleLodLevel,
   TrailCosmetic,
   DifficultyMode,
+  WorldThemeId,
 } from '../types/game';
 import {
   ENDLESS_LEVEL_ID,
@@ -29,6 +30,7 @@ import {
   getBossArchetype,
   getDifficultyTuning,
 } from './levels';
+import { getWorldThemePreset } from './worldThemes';
 import { soundManager } from './audio';
 
 // Software WebGL detection - safe for mobile and desktop without false positives
@@ -270,61 +272,61 @@ interface TimeOfDayKeyframe {
 }
 
 const DAY_CYCLE_KEYFRAMES: TimeOfDayKeyframe[] = [
-  // 0: Dawn
-  {
-    top: 0x1e3a8a,
-    horizon: 0xfdba74,
-    bottom: 0x0f172a,
-    fog: 0xfed7aa,
-    sun: 0xfde68a,
-    sunDir: [0.55, 0.24, 0.79],
-    sunIntensity: 1.1,
-    starOpacity: 0.18,
-    dirIntensity: 2.25,
-    hemiSky: 0xffedd5,
-    hemiGround: 0x1e3a8a,
-  },
-  // 1: Day
-  {
-    top: 0x0369a1,
-    horizon: 0x7dd3fc,
-    bottom: 0x0c4a6e,
-    fog: 0xbae6fd,
-    sun: 0xfffbeb,
-    sunDir: [0.22, 0.72, 0.65],
-    sunIntensity: 1.0,
-    starOpacity: 0.0,
-    dirIntensity: 2.45,
-    hemiSky: 0xe0f2fe,
-    hemiGround: 0x0284c7,
-  },
-  // 2: Dusk
+  // 0: Golden Sunset
   {
     top: 0x3b0764,
     horizon: 0xf97316,
     bottom: 0x1e1b4b,
-    fog: 0xfb923c,
+    fog: 0xfdba74,
+    sun: 0xfde047,
+    sunDir: [0.58, 0.22, 0.78],
+    sunIntensity: 1.32,
+    starOpacity: 0.16,
+    dirIntensity: 2.35,
+    hemiSky: 0xffedd5,
+    hemiGround: 0x7c2d12,
+  },
+  // 1: Crimson-Violet Twilight
+  {
+    top: 0x311042,
+    horizon: 0xe11d48,
+    bottom: 0x170d2e,
+    fog: 0xfb7185,
     sun: 0xfca5a5,
-    sunDir: [-0.48, 0.22, 0.85],
-    sunIntensity: 1.25,
-    starOpacity: 0.38,
-    dirIntensity: 2.0,
+    sunDir: [-0.36, 0.18, 0.91],
+    sunIntensity: 1.15,
+    starOpacity: 0.45,
+    dirIntensity: 2.05,
     hemiSky: 0xfecdd3,
     hemiGround: 0x4c1d95,
   },
-  // 3: Night
+  // 2: Deep Starlight Indigo
   {
-    top: 0x030712,
-    horizon: 0x1e1b4b,
-    bottom: 0x020617,
-    fog: 0x1e1b4b,
+    top: 0x090d2e,
+    horizon: 0x312e81,
+    bottom: 0x030712,
+    fog: 0x312e81,
     sun: 0xe0f2fe,
-    sunDir: [-0.25, 0.56, 0.79],
-    sunIntensity: 0.75,
-    starOpacity: 0.95,
-    dirIntensity: 1.75,
-    hemiSky: 0x6366f1,
-    hemiGround: 0x090d24,
+    sunDir: [-0.28, 0.48, 0.83],
+    sunIntensity: 0.82,
+    starOpacity: 0.88,
+    dirIntensity: 1.85,
+    hemiSky: 0x818cf8,
+    hemiGround: 0x1e1b4b,
+  },
+  // 3: Vivid Aurora Night
+  {
+    top: 0x021b2b,
+    horizon: 0x0d9488,
+    bottom: 0x020617,
+    fog: 0x0f766e,
+    sun: 0x99f6e4,
+    sunDir: [0.18, 0.62, 0.76],
+    sunIntensity: 0.72,
+    starOpacity: 0.98,
+    dirIntensity: 1.8,
+    hemiSky: 0x5eead4,
+    hemiGround: 0x042f2e,
   },
 ];
 
@@ -909,6 +911,99 @@ export class WorldManager {
     crateMesh: THREE.Mesh;
     ringMesh: THREE.Mesh;
   }[] = [];
+  public hoverBikeZones: {
+    id: string;
+    zStart: number;
+    zEnd: number;
+    mesh: THREE.Group;
+    archMeshes: THREE.Mesh[];
+  }[] = [];
+  public lightningStrikes: {
+    id: string;
+    x: number;
+    z: number;
+    radius: number;
+    phase: number;
+    boltActive: boolean;
+    hitPlayer: boolean;
+    dodgedAwarded: boolean;
+    mesh: THREE.Group;
+    ringMesh: THREE.Mesh;
+    boltMesh: THREE.Mesh;
+  }[] = [];
+  public windGustZones: {
+    id: string;
+    zStart: number;
+    zEnd: number;
+    dir: -1 | 1;
+    strength: number;
+    mesh: THREE.Group;
+    ribbonMeshes: THREE.Mesh[];
+  }[] = [];
+  private skyPhaseLabel: 'Sunset' | 'Twilight' | 'Starlight' | 'Aurora Night' = 'Sunset';
+  private worldThemeId: WorldThemeId = 'default';
+  public portalGates: {
+    id: string;
+    x: number;
+    z: number;
+    entered: boolean;
+    realmKind: 'golden_nebula' | 'crystal_aurora' | 'hyper_prism';
+    mesh: THREE.Group;
+    ringMesh: THREE.Mesh;
+    vortexMesh: THREE.Mesh;
+  }[] = [];
+  public energyZiplines: {
+    id: string;
+    x: number;
+    y: number;
+    zStart: number;
+    zEnd: number;
+    colorHex: number;
+    mesh: THREE.Group;
+    chevronRings: THREE.Mesh[];
+  }[] = [];
+  private activeMeteors: {
+    mesh: THREE.Group;
+    vel: THREE.Vector3;
+    targetY: number;
+    life: number;
+  }[] = [];
+  private activeNovaRings: {
+    mesh: THREE.Mesh;
+    life: number;
+    maxLife: number;
+    speed: number;
+  }[] = [];
+  public bonusRealmTimer: number = 0;
+  public bonusRealmMaxTime: number = 7.5;
+  public bonusRealmKind: 'golden_nebula' | 'crystal_aurora' | 'hyper_prism' | null = null;
+  public bonusRealmLabel: string = '';
+  public pursuitBoss: {
+    active: boolean;
+    title: string;
+    lane: -1 | 0 | 1;
+    phaseTimer: number;
+    durationRemaining: number;
+    maxDuration: number;
+    strikeCooldown: number;
+    telegraphTimer: number;
+    projectiles: {
+      mesh: THREE.Mesh;
+      pos: THREE.Vector3;
+      speed: number;
+      active: boolean;
+    }[];
+    group: THREE.Group;
+    coreMesh: THREE.Mesh;
+    wingLeft: THREE.Mesh;
+    wingRight: THREE.Mesh;
+    auraRing: THREE.Mesh;
+    telegraphBeam: THREE.Mesh;
+    hitCount: number;
+    maxHits: number;
+  } | null = null;
+  private nextPursuitTriggerZ: number = 220;
+  private pursuitTriggeredAdventure: boolean = false;
   public glideZones: GlideThermalZone[] = [];
   public obstacles: InteractiveObstacle[] = [];
   public collectibles: CollectibleItem[] = [];
@@ -2513,7 +2608,7 @@ export class WorldManager {
     this.renderer.render(this.scene, this.camera);
   }
 
-  private emitSparkRing(
+  public emitSparkRing(
     _pos: THREE.Vector3,
     _colorHex: number,
     _maxScale: number = 2.8,
@@ -3189,6 +3284,35 @@ export class WorldManager {
       this.scene.remove(sd.mesh);
       this.disposeObject3D(sd.mesh);
     });
+    this.hoverBikeZones.forEach((hb) => {
+      this.scene.remove(hb.mesh);
+      this.disposeObject3D(hb.mesh);
+    });
+    this.lightningStrikes.forEach((ls) => {
+      this.scene.remove(ls.mesh);
+      this.disposeObject3D(ls.mesh);
+    });
+    this.windGustZones.forEach((wg) => {
+      this.scene.remove(wg.mesh);
+      this.disposeObject3D(wg.mesh);
+    });
+    this.portalGates.forEach((pg) => {
+      this.scene.remove(pg.mesh);
+      this.disposeObject3D(pg.mesh);
+    });
+    this.energyZiplines.forEach((ez) => {
+      this.scene.remove(ez.mesh);
+      this.disposeObject3D(ez.mesh);
+    });
+    this.activeMeteors.forEach((m) => {
+      this.scene.remove(m.mesh);
+      this.disposeObject3D(m.mesh);
+    });
+    this.activeNovaRings.forEach((nr) => {
+      this.scene.remove(nr.mesh);
+      this.disposeObject3D(nr.mesh);
+    });
+    this.disposePursuitBoss();
     if (this.ghostRunnerGroup) {
       this.ghostRunnerGroup.visible = false;
     }
@@ -3196,11 +3320,24 @@ export class WorldManager {
 
     this.platforms = [];
     this.skyRails = [];
+    this.energyZiplines = [];
+    this.activeMeteors = [];
+    this.activeNovaRings = [];
     this.wallRuns = [];
     this.speedGates = [];
     this.grappleAnchors = [];
     this.gravityTunnels = [];
     this.supplyDrops = [];
+    this.hoverBikeZones = [];
+    this.lightningStrikes = [];
+    this.windGustZones = [];
+    this.portalGates = [];
+    this.bonusRealmTimer = 0;
+    this.bonusRealmKind = null;
+    this.bonusRealmLabel = '';
+    this.nextPursuitTriggerZ = 210;
+    this.pursuitTriggeredAdventure = false;
+    this.skyPhaseLabel = 'Sunset';
     this.glideZones = [];
     this.obstacles = [];
     this.collectibles = [];
@@ -3367,20 +3504,26 @@ export class WorldManager {
       this.weatherPoints.visible = false;
     }
 
-    // Theme-driven luminous curb & lane guide color tuning for distinct world personality
-    if (levelConfig.theme === 'neon_citadel') {
+    // Theme-driven luminous curb & lane guide color tuning (with user-selected 3D World Theme override)
+    if (this.worldThemeId !== 'default') {
+      this.applySelectedWorldThemePalette();
+    } else if (levelConfig.theme === 'neon_citadel') {
+      this.stoneMaterial.color.setHex(0xffffff);
       this.curbMaterial.color.setHex(0x22d3ee);
       this.curbMaterial.emissive.setHex(0xd946ef);
       this.laneMarkerMaterial.color.setHex(0xf0abfc);
     } else if (levelConfig.theme === 'volcanic_forge') {
+      this.stoneMaterial.color.setHex(0xffffff);
       this.curbMaterial.color.setHex(0xf97316);
       this.curbMaterial.emissive.setHex(0xea580c);
       this.laneMarkerMaterial.color.setHex(0xfdba74);
     } else if (levelConfig.theme === 'omega_zenith') {
+      this.stoneMaterial.color.setHex(0xffffff);
       this.curbMaterial.color.setHex(0xc084fc);
       this.curbMaterial.emissive.setHex(0x9333ea);
       this.laneMarkerMaterial.color.setHex(0xfde047);
     } else {
+      this.stoneMaterial.color.setHex(0xffffff);
       this.curbMaterial.color.setHex(0x38bdf8);
       this.curbMaterial.emissive.setHex(0x0284c7);
       this.laneMarkerMaterial.color.setHex(0x22d3ee);
@@ -3867,6 +4010,67 @@ export class WorldManager {
         continue;
       }
 
+      // Signature Hover-Bike Turbo Highway Transformation Segment (Stage 2+ & Endless)
+      if (!isEasyLevel && this.spawnCounter % 13 === 9 && this.nextSpawnZ >= 160) {
+        const bikeLen = 40.0;
+        this.createPlatform(0, 0, this.nextSpawnZ + bikeLen * 0.5, 9.2, 2, bikeLen, false, false);
+        this.spawnHoverBikeZone(this.nextSpawnZ + 2, bikeLen - 4);
+        this.spawnCoinLine(-2.4, 1.0, this.nextSpawnZ + 6, 8);
+        this.spawnCoinLine(2.4, 1.0, this.nextSpawnZ + 18, 8);
+        this.nextSpawnZ += bikeLen + 2.0;
+        continue;
+      }
+
+      // Signature Storm Weather Hazard Segment: Lightning Strikes + Crosswind Gusts (Stage 2+ & Endless)
+      if (!isEasyLevel && this.spawnCounter % 10 === 6 && this.nextSpawnZ >= 100) {
+        const stormLen = 30.0;
+        const windDir: -1 | 1 = this.spawnCounter % 20 === 6 ? -1 : 1;
+        this.createPlatform(0, 0, this.nextSpawnZ + stormLen * 0.5, 8.8, 2, stormLen, false, false);
+        this.spawnWindGustZone(this.nextSpawnZ + 2, stormLen - 4, windDir);
+        const strikeLaneA = lanes[this.spawnCounter % lanes.length];
+        const strikeLaneB = lanes[(this.spawnCounter + 1) % lanes.length];
+        this.spawnLightningStrikeHazard(strikeLaneA, this.nextSpawnZ + 9);
+        this.spawnLightningStrikeHazard(strikeLaneB, this.nextSpawnZ + 20);
+        this.spawnCoinLine(-windDir * 2.4, 1.1, this.nextSpawnZ + 6, 6);
+        this.nextSpawnZ += stormLen + 2.2;
+        continue;
+      }
+
+      // Signature Portal Rift Gate: Warps Runner into a Bonus Sky Realm (Stage 2+ & Endless)
+      if (!isEasyLevel && this.spawnCounter % 12 === 8 && this.nextSpawnZ >= 130) {
+        const gateLen = 14.0;
+        const gateLane = lanes[this.spawnCounter % lanes.length];
+        this.createPlatform(0, 0, this.nextSpawnZ + gateLen * 0.5, 8.8, 2, gateLen, false, false);
+        this.spawnPortalRiftGate(gateLane, this.nextSpawnZ + 7.5);
+        this.spawnCoinLine(gateLane, 1.05, this.nextSpawnZ + 2.5, 3);
+        this.nextSpawnZ += gateLen + 2.0;
+        continue;
+      }
+
+      // Inter-Island Elevated Energy Ziplines (twin glowing sky cables with launch pylons)
+      if (!isEasyLevel && this.spawnCounter % 11 === 5 && this.nextSpawnZ >= 90) {
+        const zipSpan = 34.0;
+        const startDeckLen = 9.0;
+        const endDeckLen = 9.0;
+        const zEntry = this.nextSpawnZ + startDeckLen;
+        const zExit = zEntry + zipSpan;
+        this.createPlatform(0, 0, this.nextSpawnZ + startDeckLen * 0.5, 8.8, 2, startDeckLen, false, false);
+        this.createPlatform(0, 0, zExit + endDeckLen * 0.5, 8.8, 2, endDeckLen, false, false);
+        // Low glowing recovery bridge below so players always see the thrilling altitude safely
+        this.createPlatform(0, -1.8, zEntry + zipSpan * 0.5, 5.4, 0.8, zipSpan + 1.5, false, false);
+        const primaryLane = lanes[this.spawnCounter % 2 === 0 ? 0 : 2];
+        const secondaryLane = 0;
+        this.spawnEnergyZipline(primaryLane, 4.15, zEntry, zExit, 0x22d3ee);
+        this.spawnEnergyZipline(secondaryLane, 4.15, zEntry, zExit, 0xe879f9);
+        this.spawnJumpPad(primaryLane, 0.08, zEntry - 2.4);
+        this.spawnJumpPad(secondaryLane, 0.08, zEntry - 2.4);
+        this.spawnCoinLine(primaryLane, 3.35, zEntry + 4, 8);
+        this.spawnCoinLine(secondaryLane, 3.35, zEntry + 5, 7);
+        this.spawnCrystal(secondaryLane, 3.7, zEntry + zipSpan * 0.5);
+        this.nextSpawnZ = zExit + endDeckLen + 2.2;
+        continue;
+      }
+
       // Timed Speed-Gate Ring Bonus Lanes on regular segments
       if (!isEasyLevel && this.spawnCounter % 6 === 1 && this.nextSpawnZ >= 90) {
         const gateLane = lanes[this.spawnCounter % lanes.length];
@@ -4209,6 +4413,28 @@ export class WorldManager {
         if (g.z < cutoffZ) {
           this.scene.remove(g.mesh);
           this.disposeObject3D(g.mesh);
+          return false;
+        }
+        return true;
+      });
+    }
+
+    if (this.portalGates.length > 6) {
+      this.portalGates = this.portalGates.filter((pg) => {
+        if (pg.z < cutoffZ) {
+          this.scene.remove(pg.mesh);
+          this.disposeObject3D(pg.mesh);
+          return false;
+        }
+        return true;
+      });
+    }
+
+    if (this.energyZiplines.length > 8) {
+      this.energyZiplines = this.energyZiplines.filter((ez) => {
+        if (ez.zEnd < cutoffZ) {
+          this.scene.remove(ez.mesh);
+          this.disposeObject3D(ez.mesh);
           return false;
         }
         return true;
@@ -4767,6 +4993,544 @@ export class WorldManager {
       crateMesh,
       ringMesh,
     });
+  }
+
+  public spawnHoverBikeZone(zStart: number, length: number) {
+    const group = new THREE.Group();
+    const archMeshes: THREE.Mesh[] = [];
+    const stripMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.85,
+    });
+
+    for (const side of [-1, 1]) {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.1, length), stripMat);
+      strip.position.set(side * 4.2, 0.12, zStart + length * 0.5);
+      group.add(strip);
+    }
+
+    // Turbo neon chevrons/gates along the hover-bike highway
+    const count = 4;
+    for (let i = 0; i < count; i++) {
+      const z = zStart + (length / (count - 1)) * i;
+      const arch = new THREE.Mesh(
+        new THREE.TorusGeometry(4.4, 0.18, 8, 28, Math.PI),
+        new THREE.MeshBasicMaterial({
+          color: i === 0 ? 0xfacc15 : 0x22d3ee,
+          transparent: true,
+          opacity: 0.9,
+          blending: THREE.AdditiveBlending,
+        })
+      );
+      arch.position.set(0, 0.2, z);
+      group.add(arch);
+      archMeshes.push(arch);
+    }
+
+    this.scene.add(group);
+    this.hoverBikeZones.push({
+      id: `bike_${Math.round(zStart)}`,
+      zStart,
+      zEnd: zStart + length,
+      mesh: group,
+      archMeshes,
+    });
+  }
+
+  public spawnLightningStrikeHazard(x: number, z: number) {
+    const group = new THREE.Group();
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    const ringMesh = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.38, 24), ringMat);
+    ringMesh.rotation.x = -Math.PI * 0.5;
+    ringMesh.position.set(x, 0.14, z);
+    group.add(ringMesh);
+
+    const boltMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+    });
+    const boltMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.42, 16, 6), boltMat);
+    boltMesh.position.set(x, 8.1, z);
+    boltMesh.visible = false;
+    group.add(boltMesh);
+
+    this.scene.add(group);
+    this.lightningStrikes.push({
+      id: `bolt_${Math.round(z)}_${Math.round(x * 10)}`,
+      x,
+      z,
+      radius: 1.45,
+      phase: (z * 0.37) % (Math.PI * 2),
+      boltActive: false,
+      hitPlayer: false,
+      dodgedAwarded: false,
+      mesh: group,
+      ringMesh,
+      boltMesh,
+    });
+  }
+
+  public spawnWindGustZone(zStart: number, length: number, dir: -1 | 1) {
+    const group = new THREE.Group();
+    const ribbonMeshes: THREE.Mesh[] = [];
+    const streakMat = new THREE.MeshBasicMaterial({
+      color: 0x5eead4,
+      transparent: true,
+      opacity: 0.65,
+      blending: THREE.AdditiveBlending,
+    });
+    const streakGeo = new THREE.BoxGeometry(3.2, 0.09, 0.22);
+
+    const count = 8;
+    for (let i = 0; i < count; i++) {
+      const m = new THREE.Mesh(streakGeo, streakMat);
+      m.position.set(
+        ((i % 3) - 1) * 2.2,
+        0.95 + (i % 4) * 0.65,
+        zStart + (length / count) * i + 1.5
+      );
+      group.add(m);
+      ribbonMeshes.push(m);
+    }
+
+    this.scene.add(group);
+    this.windGustZones.push({
+      id: `wind_${Math.round(zStart)}`,
+      zStart,
+      zEnd: zStart + length,
+      dir,
+      strength: 3.1,
+      mesh: group,
+      ribbonMeshes,
+    });
+  }
+
+  public getSkyPhaseLabel(): 'Sunset' | 'Twilight' | 'Starlight' | 'Aurora Night' {
+    return this.skyPhaseLabel;
+  }
+
+  public getWorldThemeId(): WorldThemeId {
+    return this.worldThemeId;
+  }
+
+  public getWorldThemeLabel(): string {
+    return getWorldThemePreset(this.worldThemeId).name;
+  }
+
+  public setWorldTheme(themeId: WorldThemeId): void {
+    this.worldThemeId = themeId;
+    this.applySelectedWorldThemePalette();
+  }
+
+  private applySelectedWorldThemePalette(): void {
+    if (this.worldThemeId === 'default') {
+      this.stoneMaterial.color.setHex(0xffffff);
+      this.curbMaterial.color.setHex(0x38bdf8);
+      this.curbMaterial.emissive.setHex(0x0284c7);
+      this.laneMarkerMaterial.color.setHex(0x22d3ee);
+      return;
+    }
+    const preset = getWorldThemePreset(this.worldThemeId);
+    this.stoneMaterial.color.setHex(preset.deckColorHex);
+    this.curbMaterial.color.setHex(preset.curbColorHex);
+    this.curbMaterial.emissive.setHex(preset.curbEmissiveHex);
+    this.laneMarkerMaterial.color.setHex(preset.laneColorHex);
+
+    this.skyUniforms.uTopColor.value.setHex(preset.skyTopHex);
+    this.skyUniforms.uHorizonColor.value.setHex(preset.skyHorizonHex);
+    this.skyUniforms.uBottomColor.value.setHex(preset.skyBottomHex);
+    this.skyUniforms.uSunColor.value.setHex(preset.sunHex);
+    this.skyUniforms.uStarOpacity.value = preset.starOpacity;
+    if (this.scene.background instanceof THREE.Color) {
+      this.scene.background.setHex(preset.skyTopHex);
+    }
+    if (this.scene.fog instanceof THREE.Fog) {
+      this.scene.fog.color.setHex(preset.fogHex);
+    }
+    this.dirLight.color.setHex(preset.sunHex);
+    this.hemiLight.color.setHex(preset.hemiSkyHex);
+    this.hemiLight.groundColor.setHex(preset.hemiGroundHex);
+  }
+
+  public spawnPortalRiftGate(x: number, z: number) {
+    const realmOrder: Array<'golden_nebula' | 'crystal_aurora' | 'hyper_prism'> = [
+      'golden_nebula',
+      'crystal_aurora',
+      'hyper_prism',
+    ];
+    const realmKind = realmOrder[this.spawnCounter % realmOrder.length];
+    const ringHex =
+      realmKind === 'golden_nebula'
+        ? 0xfacc15
+        : realmKind === 'crystal_aurora'
+        ? 0x34d399
+        : 0xe879f9;
+
+    const group = new THREE.Group();
+
+    const pillarMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      emissive: ringHex,
+      emissiveIntensity: 0.72,
+      metalness: 0.85,
+      roughness: 0.2,
+    });
+    const leftPillar = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.3, 0.36), pillarMat);
+    leftPillar.position.set(x - 1.35, 1.65, z);
+    group.add(leftPillar);
+
+    const rightPillar = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.3, 0.36), pillarMat);
+    rightPillar.position.set(x + 1.35, 1.65, z);
+    group.add(rightPillar);
+
+    const ringMesh = new THREE.Mesh(
+      new THREE.TorusGeometry(1.45, 0.14, 12, 32),
+      new THREE.MeshBasicMaterial({ color: ringHex })
+    );
+    ringMesh.position.set(x, 1.75, z);
+    group.add(ringMesh);
+
+    const vortexMesh = new THREE.Mesh(
+      new THREE.CircleGeometry(1.28, 28),
+      this.portalVortexShaderMat
+    );
+    vortexMesh.position.set(x, 1.75, z);
+    group.add(vortexMesh);
+
+    this.scene.add(group);
+    this.portalGates.push({
+      id: `portal_${Math.round(z)}_${Math.round(x * 10)}`,
+      x,
+      z,
+      entered: false,
+      realmKind,
+      mesh: group,
+      ringMesh,
+      vortexMesh,
+    });
+  }
+
+  public spawnEnergyZipline(
+    x: number,
+    y: number,
+    zStart: number,
+    zEnd: number,
+    colorHex: number = 0x22d3ee
+  ) {
+    const length = Math.max(8, zEnd - zStart);
+    const midZ = zStart + length * 0.5;
+    const group = new THREE.Group();
+
+    // Glowing overhead plasma cable
+    const cableGeo = new THREE.CylinderGeometry(0.11, 0.11, length, 8);
+    cableGeo.rotateX(Math.PI * 0.5);
+    const cableMat = new THREE.MeshBasicMaterial({ color: colorHex });
+    const cableMesh = new THREE.Mesh(cableGeo, cableMat);
+    cableMesh.position.set(x, y, midZ);
+    group.add(cableMesh);
+
+    const haloGeo = new THREE.CylinderGeometry(0.24, 0.24, length, 8);
+    haloGeo.rotateX(Math.PI * 0.5);
+    const haloMat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.26,
+      blending: THREE.AdditiveBlending,
+    });
+    const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+    haloMesh.position.set(x, y, midZ);
+    group.add(haloMesh);
+
+    // Towering anchor pylons at start and end islands
+    const pylonMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      emissive: colorHex,
+      emissiveIntensity: 0.75,
+      metalness: 0.85,
+      roughness: 0.22,
+    });
+    const pylonGeo = new THREE.BoxGeometry(0.44, y + 0.9, 0.44);
+    const startPylon = new THREE.Mesh(pylonGeo, pylonMat);
+    startPylon.position.set(x, (y + 0.5) * 0.5, zStart);
+    const endPylon = new THREE.Mesh(pylonGeo, pylonMat);
+    endPylon.position.set(x, (y + 0.5) * 0.5, zEnd);
+    group.add(startPylon, endPylon);
+
+    // Pulsing chevron guide rings along the zipline
+    const chevronRings: THREE.Mesh[] = [];
+    const ringGeo = new THREE.TorusGeometry(0.62, 0.055, 6, 18);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.85,
+    });
+    const ringCount = Math.max(4, Math.floor(length / 5.5));
+    for (let i = 0; i < ringCount; i++) {
+      const rz = zStart + 2.2 + (i / Math.max(1, ringCount - 1)) * (length - 4.4);
+      const rMesh = new THREE.Mesh(ringGeo, ringMat);
+      rMesh.position.set(x, y, rz);
+      group.add(rMesh);
+      chevronRings.push(rMesh);
+    }
+
+    this.scene.add(group);
+    this.energyZiplines.push({
+      id: `zip_${Math.round(zStart)}_${Math.round(x * 10)}`,
+      x,
+      y,
+      zStart,
+      zEnd,
+      colorHex,
+      mesh: group,
+      chevronRings,
+    });
+  }
+
+  public spawnMeteorRainStrike(heroPos: THREE.Vector3) {
+    const laneOffset = (Math.floor(Math.random() * 3) - 1) * 2.4;
+    const targetZ = heroPos.z + 10 + Math.random() * 24;
+    const mGroup = new THREE.Group();
+    const core = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(0.68, 0),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a })
+    );
+    const shell = new THREE.Mesh(
+      new THREE.ConeGeometry(0.85, 3.6, 8),
+      new THREE.MeshBasicMaterial({
+        color: 0xf97316,
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    shell.position.set(0, 1.8, 0);
+    mGroup.add(core, shell);
+    mGroup.position.set(laneOffset + 4.5, 19.5, targetZ + 6);
+    mGroup.rotation.z = 0.25;
+    this.scene.add(mGroup);
+    this.activeMeteors.push({
+      mesh: mGroup,
+      vel: new THREE.Vector3(-9.5, -36, -12),
+      targetY: 0.6,
+      life: 1.1,
+    });
+  }
+
+  public spawnSolarNovaWave(heroPos: THREE.Vector3, colorHex: number = 0xfacc15) {
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(2.2, 0.36, 10, 32),
+      new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    ring.rotation.x = Math.PI * 0.5;
+    ring.position.set(heroPos.x, 1.2, heroPos.z);
+    this.scene.add(ring);
+    this.activeNovaRings.push({
+      mesh: ring,
+      life: 1.35,
+      maxLife: 1.35,
+      speed: 22,
+    });
+  }
+
+  public spawnChronoFreezePulse(heroPos: THREE.Vector3) {
+    this.spawnSolarNovaWave(heroPos, 0x22d3ee);
+    this.emitSparkRing(
+      new THREE.Vector3(heroPos.x, heroPos.y + 1.0, heroPos.z),
+      0x67e8f9,
+      6.4,
+      0.52
+    );
+  }
+
+  public destroyObstaclesInRange(zMin: number, zMax: number): number {
+    let count = 0;
+    for (const obs of this.obstacles) {
+      if (!obs.isActive || obs.type === 'speed_pad' || obs.type === 'jump_pad' || obs.type === 'surge_ring') {
+        continue;
+      }
+      if (obs.z >= zMin && obs.z <= zMax) {
+        obs.isActive = false;
+        obs.mesh.visible = false;
+        this.emitSparkRing(obs.mesh.position, 0xfb923c, 3.8, 0.34);
+        count++;
+      }
+    }
+    return count;
+  }
+
+  public activateBonusSkyRealm(
+    kind: 'golden_nebula' | 'crystal_aurora' | 'hyper_prism',
+    heroZ: number
+  ): string {
+    this.bonusRealmKind = kind;
+    this.bonusRealmMaxTime = 7.5;
+    this.bonusRealmTimer = this.bonusRealmMaxTime;
+    this.bonusRealmLabel =
+      kind === 'golden_nebula'
+        ? 'Golden Nebula Sky'
+        : kind === 'crystal_aurora'
+        ? 'Crystal Aurora Realm'
+        : 'Hyper-Prism Dimension';
+
+    // Spawn a high-reward Sky Realm coin & crystal runway immediately ahead
+    const spanLen = 78;
+    const baseZ = heroZ + 10;
+    this.createPlatform(0, 0.25, baseZ + spanLen * 0.5, 9.2, 1.4, spanLen, false, false);
+    this.spawnSpeedPad(0, 0.48, baseZ + 4);
+    this.spawnCoinLine(-2.6, 1.35, baseZ + 8, 8);
+    this.spawnCoinLine(0, 1.35, baseZ + 14, 9);
+    this.spawnCoinLine(2.6, 1.35, baseZ + 22, 8);
+    this.spawnCrystal(-2.6, 1.65, baseZ + 32);
+    this.spawnCrystal(0, 1.65, baseZ + 40);
+    this.spawnCrystal(2.6, 1.65, baseZ + 48);
+    this.spawnSurgeRing(0, 1.85, baseZ + 56);
+    this.spawnPowerUp(0, 1.6, baseZ + 64, 'powerup_multiplier');
+    this.nextSpawnZ = Math.max(this.nextSpawnZ, baseZ + spanLen + 2);
+
+    this.pendingWorldAlert = {
+      title: `✦ WARPED TO ${this.bonusRealmLabel.toUpperCase()} · BONUS LOOT RIVER!`,
+      tone: 'cyan',
+      id: Date.now() + 91,
+    };
+    return this.bonusRealmLabel;
+  }
+
+  public disposePursuitBoss() {
+    if (!this.pursuitBoss) return;
+    for (const p of this.pursuitBoss.projectiles) {
+      this.scene.remove(p.mesh);
+      this.disposeObject3D(p.mesh);
+    }
+    this.scene.remove(this.pursuitBoss.group);
+    this.disposeObject3D(this.pursuitBoss.group);
+    this.pursuitBoss = null;
+  }
+
+  public spawnPursuitBoss(heroZ: number) {
+    this.disposePursuitBoss();
+
+    const group = new THREE.Group();
+    const hullMat = new THREE.MeshStandardMaterial({
+      color: 0x1e1b4b,
+      emissive: 0xe11d48,
+      emissiveIntensity: 0.65,
+      metalness: 0.85,
+      roughness: 0.22,
+    });
+    const hull = new THREE.Mesh(new THREE.OctahedronGeometry(2.3, 1), hullMat);
+    hull.scale.set(1.25, 0.92, 1.4);
+    group.add(hull);
+
+    const coreMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.92, 16, 16),
+      new THREE.MeshBasicMaterial({ color: 0xfde047 })
+    );
+    coreMesh.position.set(0, 0, -1.9);
+    group.add(coreMesh);
+
+    const wingGeo = new THREE.BoxGeometry(3.5, 0.55, 1.25);
+    const wingMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      emissive: 0xf43f5e,
+      emissiveIntensity: 0.8,
+      metalness: 0.82,
+      roughness: 0.25,
+    });
+    const wingLeft = new THREE.Mesh(wingGeo, wingMat);
+    wingLeft.position.set(-3.4, 0.6, 0.4);
+    wingLeft.rotation.z = 0.35;
+    group.add(wingLeft);
+
+    const wingRight = new THREE.Mesh(wingGeo, wingMat);
+    wingRight.position.set(3.4, 0.6, 0.4);
+    wingRight.rotation.z = -0.35;
+    group.add(wingRight);
+
+    const auraRing = new THREE.Mesh(
+      new THREE.TorusGeometry(3.3, 0.14, 10, 32),
+      new THREE.MeshBasicMaterial({ color: 0xfb7185 })
+    );
+    group.add(auraRing);
+
+    const telegraphBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.24, 0.24, 24, 8),
+      new THREE.MeshBasicMaterial({
+        color: 0xf43f5e,
+        transparent: true,
+        opacity: 0.48,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    telegraphBeam.rotation.x = Math.PI * 0.5;
+    telegraphBeam.position.set(0, 1.25, heroZ + 8);
+    telegraphBeam.visible = false;
+    group.add(telegraphBeam);
+
+    group.position.set(0, 4.6, heroZ + 17.5);
+    this.scene.add(group);
+
+    const projectiles: {
+      mesh: THREE.Mesh;
+      pos: THREE.Vector3;
+      speed: number;
+      active: boolean;
+    }[] = [];
+    const boltGeo = new THREE.SphereGeometry(0.55, 12, 12);
+    for (let i = 0; i < 4; i++) {
+      const m = new THREE.Mesh(
+        boltGeo,
+        new THREE.MeshBasicMaterial({ color: 0xf43f5e })
+      );
+      m.visible = false;
+      this.scene.add(m);
+      projectiles.push({
+        mesh: m,
+        pos: new THREE.Vector3(),
+        speed: 25,
+        active: false,
+      });
+    }
+
+    this.pursuitBoss = {
+      active: true,
+      title: 'Rift Leviathan Pursuit',
+      lane: 0,
+      phaseTimer: 0,
+      durationRemaining: 13.5,
+      maxDuration: 13.5,
+      strikeCooldown: 1.6,
+      telegraphTimer: 0,
+      projectiles,
+      group,
+      coreMesh,
+      wingLeft,
+      wingRight,
+      auraRing,
+      telegraphBeam,
+      hitCount: 0,
+      maxHits: 3,
+    };
+
+    soundManager.playBossSpawn();
+    this.pendingWorldAlert = {
+      title: '⚠ GIANT SKY TITAN PURSUIT · DODGE BEAMS OR SLASH TO BANISH!',
+      tone: 'rose',
+      id: Date.now() + 92,
+    };
   }
 
   public ensureGhostRunner(colorHex: number = 0x38bdf8) {
@@ -6171,19 +6935,29 @@ export class WorldManager {
   }
 
   private updateAdventureDayCycle(dt: number, heroZ: number) {
-    if (
-      !this.activeLevelConfig ||
-      this.activeLevelConfig.id === ENDLESS_LEVEL_ID ||
-      this.activeLevelConfig.id === BOSS_RUSH_LEVEL_ID
-    ) {
+    if (!this.activeLevelConfig || this.activeLevelConfig.id === BOSS_RUSH_LEVEL_ID) {
       return;
     }
 
-    const progress = THREE.MathUtils.clamp(
-      heroZ / Math.max(200, this.activeLevelConfig.trackLength),
-      0,
-      1
-    );
+    // Smooth Sunset -> Twilight -> Starlight -> Aurora Night cycle across stage distance (or 800m loops in Endless)
+    const cycleSpan =
+      this.activeLevelConfig.id === ENDLESS_LEVEL_ID
+        ? 800
+        : Math.max(220, this.activeLevelConfig.trackLength);
+    const progress =
+      this.activeLevelConfig.id === ENDLESS_LEVEL_ID
+        ? (Math.max(0, heroZ) % cycleSpan) / cycleSpan
+        : THREE.MathUtils.clamp(heroZ / cycleSpan, 0, 1);
+
+    this.skyPhaseLabel =
+      progress < 0.25
+        ? 'Sunset'
+        : progress < 0.52
+        ? 'Twilight'
+        : progress < 0.78
+        ? 'Starlight'
+        : 'Aurora Night';
+
     const scaled = progress * (DAY_CYCLE_KEYFRAMES.length - 1);
     const idxA = Math.min(DAY_CYCLE_KEYFRAMES.length - 1, Math.floor(scaled));
     const idxB = Math.min(DAY_CYCLE_KEYFRAMES.length - 1, idxA + 1);
@@ -6192,19 +6966,56 @@ export class WorldManager {
     const kfB = DAY_CYCLE_KEYFRAMES[idxB];
 
     const blend = Math.min(1, dt * 2.0);
+    const auroraTarget = progress >= 0.65 ? Math.min(1, 0.35 + (progress - 0.65) * 1.85) : 0.14;
+    this.skyUniforms.uAuroraIntensity.value = THREE.MathUtils.lerp(
+      this.skyUniforms.uAuroraIntensity.value,
+      Math.max(this.skyUniforms.uAuroraIntensity.value, auroraTarget),
+      blend
+    );
 
-    // Blend level signature color with progressive Dawn -> Day -> Dusk -> Night skybox
+    if (this.activeLevelConfig.id === ENDLESS_LEVEL_ID || this.bonusRealmTimer > 0) {
+      return;
+    }
+
+    if (this.worldThemeId !== 'default') {
+      const preset = getWorldThemePreset(this.worldThemeId);
+      const blendTheme = Math.min(1, dt * 1.4);
+      this.skyUniforms.uTopColor.value.lerp(_targetSkyColor.setHex(preset.skyTopHex), blendTheme);
+      this.skyUniforms.uHorizonColor.value.lerp(
+        _targetHorizonColor.setHex(preset.skyHorizonHex),
+        blendTheme
+      );
+      this.skyUniforms.uBottomColor.value.lerp(
+        _targetBottomColor.setHex(preset.skyBottomHex),
+        blendTheme
+      );
+      this.skyUniforms.uSunColor.value.lerp(_targetSunColor.setHex(preset.sunHex), blendTheme);
+      this.skyUniforms.uStarOpacity.value = THREE.MathUtils.lerp(
+        this.skyUniforms.uStarOpacity.value,
+        preset.starOpacity,
+        blendTheme
+      );
+      if (this.scene.background instanceof THREE.Color) {
+        this.scene.background.lerp(_targetSkyColor, blendTheme);
+      }
+      if (this.scene.fog instanceof THREE.Fog) {
+        this.scene.fog.color.lerp(_targetFogColor.setHex(preset.fogHex), blendTheme);
+      }
+      return;
+    }
+
+    // Blend level signature color with Sunset -> Twilight -> Starlight -> Aurora Night skybox
     _lerpA.setHex(kfA.top);
     _lerpB.setHex(kfB.top);
     _targetSkyColor.copy(_lerpA).lerp(_lerpB, alpha);
     _lerpA.set(this.activeLevelConfig.skyColors.top);
-    _targetSkyColor.lerp(_lerpA, 0.28);
+    _targetSkyColor.lerp(_lerpA, 0.22);
 
     _lerpA.setHex(kfA.horizon);
     _lerpB.setHex(kfB.horizon);
     _targetHorizonColor.copy(_lerpA).lerp(_lerpB, alpha);
     _lerpA.set(this.activeLevelConfig.skyColors.bottom);
-    _targetHorizonColor.lerp(_lerpA, 0.25);
+    _targetHorizonColor.lerp(_lerpA, 0.22);
 
     _lerpA.setHex(kfA.bottom);
     _lerpB.setHex(kfB.bottom);
@@ -6218,7 +7029,7 @@ export class WorldManager {
     _lerpB.setHex(kfB.fog);
     _targetFogColor.copy(_lerpA).lerp(_lerpB, alpha);
     _lerpA.set(this.activeLevelConfig.skyColors.fog);
-    _targetFogColor.lerp(_lerpA, 0.3);
+    _targetFogColor.lerp(_lerpA, 0.25);
 
     _targetSunDir
       .set(
@@ -6410,9 +7221,113 @@ export class WorldManager {
     const now = performance.now() * 0.001;
     this.skyUniforms.uTime.value = now;
     this.skyDome.position.copy(this.camera.position);
+
+    // Bonus Sky Realm warp sky override
+    if (this.bonusRealmTimer > 0) {
+      this.bonusRealmTimer = Math.max(0, this.bonusRealmTimer - dt);
+      const blendRealm = Math.min(1, dt * 3.0);
+      const topHex =
+        this.bonusRealmKind === 'golden_nebula'
+          ? 0x451a03
+          : this.bonusRealmKind === 'crystal_aurora'
+          ? 0x064e3b
+          : 0x3b0764;
+      const horizonHex =
+        this.bonusRealmKind === 'golden_nebula'
+          ? 0xfacc15
+          : this.bonusRealmKind === 'crystal_aurora'
+          ? 0x34d399
+          : 0xe879f9;
+      this.skyUniforms.uTopColor.value.lerp(_targetSkyColor.setHex(topHex), blendRealm);
+      this.skyUniforms.uHorizonColor.value.lerp(_targetHorizonColor.setHex(horizonHex), blendRealm);
+      this.skyUniforms.uAuroraIntensity.value = THREE.MathUtils.lerp(
+        this.skyUniforms.uAuroraIntensity.value,
+        1.0,
+        blendRealm
+      );
+      if (this.scene.fog instanceof THREE.Fog) {
+        this.scene.fog.color.lerp(_targetFogColor.setHex(horizonHex), blendRealm * 0.65);
+      }
+      if (this.bonusRealmTimer <= 0) {
+        this.bonusRealmKind = null;
+        this.bonusRealmLabel = '';
+      }
+    }
+
     this.updateAdventureDayCycle(dt, heroZ);
     this.updateDynamicGameplayWeather(dt, heroZ, now);
     this.updateEndlessAtmosphere(dt, heroZ, now);
+
+    // Giant Sky Boss Pursuit trigger & update during Adventure Stage 2+ & Endless runs (when no arena boss active)
+    if (
+      this.activeLevelConfig &&
+      !this.boss &&
+      this.activeLevelConfig.id !== 0 &&
+      this.activeLevelConfig.id !== BOSS_RUSH_LEVEL_ID &&
+      this.activeLevelConfig.id !== ELITE_BOSS_LEVEL_ID &&
+      this.activeLevelConfig.id !== DAILY_RAID_LEVEL_ID
+    ) {
+      if (!this.pursuitBoss && this.bonusRealmTimer <= 0) {
+        if (this.activeLevelConfig.id === ENDLESS_LEVEL_ID) {
+          if (heroZ >= this.nextPursuitTriggerZ) {
+            this.nextPursuitTriggerZ = heroZ + 260;
+            this.spawnPursuitBoss(heroZ);
+          }
+        } else if (
+          this.activeLevelConfig.id >= 2 &&
+          !this.pursuitTriggeredAdventure &&
+          heroZ >= this.activeLevelConfig.trackLength * 0.52 &&
+          heroZ <= this.activeLevelConfig.trackLength - 65
+        ) {
+          this.pursuitTriggeredAdventure = true;
+          this.spawnPursuitBoss(heroZ);
+        }
+      }
+    }
+
+    if (this.pursuitBoss && this.pursuitBoss.active) {
+      const pb = this.pursuitBoss;
+      pb.phaseTimer += dt;
+      pb.durationRemaining = Math.max(0, pb.durationRemaining - dt);
+      const targetX = pb.lane * 2.6;
+      pb.group.position.x = THREE.MathUtils.damp(pb.group.position.x, targetX, 5.5, dt);
+      pb.group.position.y = 4.6 + Math.sin(now * 2.7) * 0.55;
+      pb.group.position.z = THREE.MathUtils.damp(pb.group.position.z, heroZ + 17.5, 12, dt);
+      pb.auraRing.rotation.z += dt * 2.8;
+      pb.wingLeft.rotation.z = 0.35 + Math.sin(now * 5.2) * 0.14;
+      pb.wingRight.rotation.z = -0.35 - Math.sin(now * 5.2) * 0.14;
+      pb.coreMesh.scale.setScalar(1 + Math.sin(now * 10) * 0.12);
+
+      if (pb.telegraphTimer > 0) {
+        pb.telegraphTimer -= dt;
+        pb.telegraphBeam.visible = true;
+        pb.telegraphBeam.position.set(0, -2.5, -10.5);
+        if (pb.telegraphTimer <= 0) {
+          pb.telegraphBeam.visible = false;
+          const freeProj = pb.projectiles.find((p) => !p.active);
+          if (freeProj) {
+            freeProj.active = true;
+            freeProj.pos.set(pb.lane * 2.6, 1.25, pb.group.position.z - 2.2);
+            freeProj.mesh.position.copy(freeProj.pos);
+            freeProj.mesh.visible = true;
+            soundManager.playBossAttack();
+          }
+          const lanes: Array<-1 | 0 | 1> = [-1, 0, 1];
+          pb.lane = lanes[(Math.floor(pb.phaseTimer * 3) + 1) % 3];
+          pb.strikeCooldown = 1.45;
+        }
+      } else {
+        pb.telegraphBeam.visible = false;
+        pb.strikeCooldown -= dt;
+        if (pb.strikeCooldown <= 0) {
+          pb.telegraphTimer = 0.85;
+        }
+      }
+
+      if (pb.durationRemaining <= 0) {
+        this.disposePursuitBoss();
+      }
+    }
 
     // Animate Tutorial semi-transparent hologram guides
     for (const guide of this.tutorialGuides) {
@@ -6494,6 +7409,83 @@ export class WorldManager {
       sd.crateMesh.rotation.x = Math.sin(now * 3.5) * 0.25;
       sd.ringMesh.rotation.z -= dt * 3.0;
       sd.mesh.position.y = sd.y + Math.sin(now * 4.5 + sd.z) * 0.28;
+    }
+    for (const hb of this.hoverBikeZones) {
+      for (let i = 0; i < hb.archMeshes.length; i++) {
+        const s = 0.96 + Math.sin(now * 8 - i * 1.1) * 0.06;
+        hb.archMeshes[i].scale.set(s, s, 1);
+      }
+    }
+
+    // Animate Storm Weather Hazards (telegraphed lightning strikes & crosswind ribbons)
+    for (const ls of this.lightningStrikes) {
+      const cycle = ((now * 1.15 + ls.phase) % 2.4 + 2.4) % 2.4;
+      ls.boltActive = cycle >= 1.85;
+      ls.boltMesh.visible = ls.boltActive;
+      const mat = ls.ringMesh.material as THREE.MeshBasicMaterial;
+      if (ls.boltActive) {
+        mat.color.setHex(0xfef08a);
+        ls.ringMesh.scale.setScalar(1.18);
+        ls.boltMesh.scale.set(0.85 + Math.sin(now * 45) * 0.25, 1, 0.85 + Math.cos(now * 45) * 0.25);
+      } else {
+        const charge = cycle / 1.85;
+        mat.color.setHex(charge > 0.72 ? 0xf59e0b : 0x38bdf8);
+        ls.ringMesh.scale.setScalar(0.65 + charge * 0.48);
+      }
+    }
+
+    for (const wg of this.windGustZones) {
+      for (let i = 0; i < wg.ribbonMeshes.length; i++) {
+        const m = wg.ribbonMeshes[i];
+        m.position.x += wg.dir * dt * 11.5;
+        if (wg.dir > 0 && m.position.x > 4.6) m.position.x = -4.6;
+        if (wg.dir < 0 && m.position.x < -4.6) m.position.x = 4.6;
+      }
+    }
+
+    for (const pg of this.portalGates) {
+      if (pg.entered) continue;
+      pg.ringMesh.rotation.z += dt * 2.8;
+      const pulse = 1 + Math.sin(now * 5 + pg.z) * 0.06;
+      pg.ringMesh.scale.setScalar(pulse);
+    }
+
+    for (const ez of this.energyZiplines) {
+      for (let i = 0; i < ez.chevronRings.length; i++) {
+        const ring = ez.chevronRings[i];
+        ring.rotation.z += dt * 2.2;
+        const p = 0.92 + Math.sin(now * 7 + i * 1.1) * 0.14;
+        ring.scale.setScalar(p);
+      }
+    }
+
+    // Update Ultimate Meteor Rain VFX
+    for (let i = this.activeMeteors.length - 1; i >= 0; i--) {
+      const m = this.activeMeteors[i];
+      m.mesh.position.addScaledVector(m.vel, dt);
+      m.life -= dt;
+      if (m.mesh.position.y <= m.targetY || m.life <= 0) {
+        this.emitSparkRing(m.mesh.position, 0xf97316, 5.2, 0.42);
+        this.scene.remove(m.mesh);
+        this.disposeObject3D(m.mesh);
+        this.activeMeteors.splice(i, 1);
+      }
+    }
+
+    // Update Ultimate Solar Nova / Chrono Pulse rings
+    for (let i = this.activeNovaRings.length - 1; i >= 0; i--) {
+      const nr = this.activeNovaRings[i];
+      nr.life -= dt;
+      const progress = 1 - Math.max(0, nr.life / nr.maxLife);
+      nr.mesh.scale.setScalar(1 + progress * nr.speed * 0.38);
+      nr.mesh.position.z += dt * 16;
+      const mat = nr.mesh.material as THREE.MeshBasicMaterial;
+      mat.opacity = Math.max(0, (1 - progress) * 0.95);
+      if (nr.life <= 0) {
+        this.scene.remove(nr.mesh);
+        this.disposeObject3D(nr.mesh);
+        this.activeNovaRings.splice(i, 1);
+      }
     }
 
     // Recycle distant floating islands ahead
@@ -6953,6 +7945,11 @@ export class WorldManager {
     this.obstacles.forEach((o) => this.disposeObject3D(o.mesh));
     this.collectibles.forEach((c) => this.disposeObject3D(c.mesh));
     this.tutorialGuides.forEach((g) => this.disposeObject3D(g));
+    this.portalGates.forEach((pg) => this.disposeObject3D(pg.mesh));
+    this.energyZiplines.forEach((ez) => this.disposeObject3D(ez.mesh));
+    this.activeMeteors.forEach((m) => this.disposeObject3D(m.mesh));
+    this.activeNovaRings.forEach((nr) => this.disposeObject3D(nr.mesh));
+    this.disposePursuitBoss();
     if (this.finishPortal) this.disposeObject3D(this.finishPortal);
     this.disposeCurrentBoss();
 

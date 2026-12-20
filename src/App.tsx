@@ -41,6 +41,7 @@ import {
 } from './game/battlePass';
 import {
   CompanionDroneConfig,
+  COMPANION_DRONES,
   DroneInventoryState,
   getDroneById,
   loadDroneState,
@@ -51,6 +52,65 @@ import {
   loadCustomNeonColors,
   saveCustomNeonColors,
 } from './game/neonStudio';
+import { PlayerProfileModal } from './components/PlayerProfileModal';
+import { TreasureMapModal } from './components/TreasureMapModal';
+import {
+  DailyTreasureMapState,
+  applyRunToTreasureMap,
+  getUnclaimedTreasureCount,
+  loadDailyTreasureMap,
+  revealNextTreasureNode,
+  saveDailyTreasureMap,
+} from './game/treasureMap';
+import { GuildClansModal } from './components/GuildClansModal';
+import { ScratchCardModal } from './components/ScratchCardModal';
+import {
+  GuildClanState,
+  applyRunToGuildClan,
+  getUnclaimedClanMissionsCount,
+  loadGuildClanState,
+  saveGuildClanState,
+  switchGuildClan,
+} from './game/guildClans';
+import {
+  DailyScratchCardState,
+  calculateScratchLoot,
+  generateScratchCardTiles,
+  hasScratchCardReady,
+  loadDailyScratchState,
+  saveDailyScratchState,
+} from './game/scratchCard';
+import { RelicForgeModal } from './components/RelicForgeModal';
+import { WorldThemeModal } from './components/WorldThemeModal';
+import { PetHatcheryModal } from './components/PetHatcheryModal';
+import { UltimateDeckModal } from './components/UltimateDeckModal';
+import {
+  SkyPetState,
+  computeSkyPetModifiers,
+  getSkyPetById,
+  loadSkyPetState,
+  saveSkyPetState,
+} from './game/skyPets';
+import {
+  UltimateDeckState,
+  getUltimateById,
+  loadUltimateDeckState,
+  saveUltimateDeckState,
+} from './game/ultimates';
+import {
+  RelicForgeState,
+  RelicId,
+  RELIC_DEFINITIONS,
+  computeRelicBuildModifiers,
+  getCraftOrUpgradeCost,
+  loadRelicForgeState,
+  saveRelicForgeState,
+} from './game/relics';
+import {
+  getWorldThemePreset,
+  loadSelectedWorldTheme,
+  saveSelectedWorldTheme,
+} from './game/worldThemes';
 import { AdMobBannerBar } from './components/AdMobBannerBar';
 import { InterstitialAdModal } from './components/InterstitialAdModal';
 import { auth, testConnection } from './firebase';
@@ -162,6 +222,7 @@ import {
   RunJitterRecord,
   PreRunBoosterId,
   CustomHudLayout,
+  WorldThemeId,
 } from './types/game';
 import { InputState } from './game/physics';
 
@@ -304,6 +365,73 @@ export default function App() {
   );
   const [customNeonColors, setCustomNeonColors] = useState<CustomNeonColors>(() =>
     loadCustomNeonColors()
+  );
+  const [treasureMapState, setTreasureMapState] = useState<DailyTreasureMapState>(() =>
+    loadDailyTreasureMap()
+  );
+  const treasureUnclaimedCount = useMemo(
+    () => getUnclaimedTreasureCount(treasureMapState),
+    [treasureMapState]
+  );
+  const [guildClanState, setGuildClanState] = useState<GuildClanState>(() =>
+    loadGuildClanState(raidState.guildId)
+  );
+  const clanUnclaimedCount = useMemo(
+    () => getUnclaimedClanMissionsCount(guildClanState),
+    [guildClanState]
+  );
+  const [scratchState, setScratchState] = useState<DailyScratchCardState>(() =>
+    loadDailyScratchState()
+  );
+  const scratchCardReady = useMemo(() => hasScratchCardReady(scratchState), [scratchState]);
+  const [relicState, setRelicState] = useState<RelicForgeState>(() => loadRelicForgeState());
+  const relicMods = useMemo(() => computeRelicBuildModifiers(relicState), [relicState]);
+  const equippedRelicCount = useMemo(
+    () => relicState.equippedSlotIds.filter(Boolean).length,
+    [relicState.equippedSlotIds]
+  );
+  const [worldThemeId, setWorldThemeId] = useState<WorldThemeId>(() => loadSelectedWorldTheme());
+  const worldThemePreset = useMemo(() => getWorldThemePreset(worldThemeId), [worldThemeId]);
+  const [skyPetState, setSkyPetState] = useState<SkyPetState>(() => loadSkyPetState());
+  const skyPetMods = useMemo(() => computeSkyPetModifiers(skyPetState), [skyPetState]);
+  const selectedSkyPet = useMemo(
+    () => getSkyPetById(skyPetState.equippedPetId),
+    [skyPetState.equippedPetId]
+  );
+  const selectedSkyPetLevel = selectedSkyPet ? skyPetState.ownedLevels[selectedSkyPet.id] || 0 : 0;
+  const skyPetOwnedCount = useMemo(
+    () => Object.keys(skyPetState.ownedLevels).length,
+    [skyPetState.ownedLevels]
+  );
+  const [ultimateState, setUltimateState] = useState<UltimateDeckState>(() =>
+    loadUltimateDeckState()
+  );
+  const equippedUltimateDef = useMemo(
+    () => getUltimateById(ultimateState.equippedId),
+    [ultimateState.equippedId]
+  );
+  const ultimateCfg = useMemo(
+    () => ({
+      id: ultimateState.equippedId,
+      tier: ultimateState.tiers[ultimateState.equippedId] || 1,
+    }),
+    [ultimateState.equippedId, ultimateState.tiers]
+  );
+  const handleSpendSharedCurrency = useCallback(
+    (coinsCost: number, crystalsCost: number): boolean => {
+      if (saveData.coins < coinsCost || saveData.crystals < crystalsCost) return false;
+      setSaveData((prev) => {
+        const next: GameSaveData = {
+          ...prev,
+          coins: Math.max(0, prev.coins - coinsCost),
+          crystals: Math.max(0, prev.crystals - crystalsCost),
+        };
+        saveGameSave(next);
+        return next;
+      });
+      return true;
+    },
+    [saveData.coins, saveData.crystals]
   );
 
   const handleJitterUpdate = useCallback((snapshot: LiveJitterSnapshot) => {
@@ -461,10 +589,13 @@ export default function App() {
     return TRAIL_COSMETICS.find((t) => t.id === saveData.selectedTrailId) || TRAIL_COSMETICS[0];
   }, [saveData.selectedTrailId]);
 
-  // Player Stats derived with Upgrades + Hero Perks + Mastery Tiers
+  // Player Stats derived with Upgrades + Hero Perks + Mastery Tiers + Passive Relics
   const magnetUpgradeLevel = saveData.upgrades.upgrade_magnet || 1;
   const maxHp =
-    100 + ((saveData.upgrades.upgrade_health || 1) - 1) * 25 + activeHeroMastery.modifiers.maxHpBonus;
+    100 +
+    ((saveData.upgrades.upgrade_health || 1) - 1) * 25 +
+    activeHeroMastery.modifiers.maxHpBonus +
+    relicMods.maxHpBonus;
   const magnetRadius = 6.5 + (magnetUpgradeLevel - 1) * 1.5;
   const energyRegenRate =
     18 *
@@ -774,7 +905,7 @@ export default function App() {
       const currentMaxHp =
         100 +
         ((saveData.upgrades.upgrade_health || 1) - 1) * 25 +
-        (mode === 'tutorial' ? 0 : masteryMods.maxHpBonus);
+        (mode === 'tutorial' ? 0 : masteryMods.maxHpBonus + relicMods.maxHpBonus);
       const currentMagnetLvl = saveData.upgrades.upgrade_magnet || 1;
       const effectiveOverdrive = overdriveEnabled && mode !== 'tutorial';
       const activeDifficulty = settings.difficulty || 'medium';
@@ -787,7 +918,10 @@ export default function App() {
         effectiveOverdrive,
         activeDifficulty,
         effectiveMultiplierToken,
-        mode !== 'tutorial' && (masteryMods.startShield || Boolean(selectedDrone.startsWithShield))
+        mode !== 'tutorial' &&
+          (masteryMods.startShield ||
+            Boolean(selectedDrone.startsWithShield) ||
+            relicMods.startShield)
       );
       setRunInitialStats(freshStats);
       setPlayerStats(freshStats);
@@ -993,6 +1127,8 @@ export default function App() {
       } else if (e.code === 'KeyJ' || e.code === 'KeyF' || e.code === 'KeyE') {
         inputStateRef.current.attack = true;
         if (!e.repeat) inputStateRef.current.attackPressed = true;
+      } else if (e.code === 'KeyQ' || e.code === 'KeyR') {
+        if (!e.repeat) inputStateRef.current.ultimatePressed = true;
       }
     };
 
@@ -1186,6 +1322,28 @@ export default function App() {
         setBattlePassState((prev) => {
           const next: BattlePassState = { ...prev, xp: prev.xp + earnedPassXp };
           saveBattlePassState(next);
+          return next;
+        });
+        setTreasureMapState((prev) => {
+          const next = applyRunToTreasureMap(
+            prev,
+            finalStats.distance,
+            finalStats.coins,
+            finalStats.maxCombo || 0,
+            finalStats.obstaclesCleared
+          );
+          saveDailyTreasureMap(next);
+          return next;
+        });
+        setGuildClanState((prev) => {
+          const next = applyRunToGuildClan(
+            prev,
+            finalStats.distance,
+            finalStats.coins,
+            finalStats.crystals,
+            (finalStats.obstaclesCleared || 0) + (finalStats.bossesDefeated || 0) * 5
+          );
+          saveGuildClanState(next);
           return next;
         });
       }
@@ -1425,6 +1583,28 @@ export default function App() {
         setBattlePassState((prev) => {
           const next: BattlePassState = { ...prev, xp: prev.xp + earnedPassXp };
           saveBattlePassState(next);
+          return next;
+        });
+        setTreasureMapState((prev) => {
+          const next = applyRunToTreasureMap(
+            prev,
+            finalStats.distance,
+            finalStats.coins,
+            finalStats.maxCombo || 0,
+            finalStats.obstaclesCleared
+          );
+          saveDailyTreasureMap(next);
+          return next;
+        });
+        setGuildClanState((prev) => {
+          const next = applyRunToGuildClan(
+            prev,
+            finalStats.distance,
+            finalStats.coins,
+            finalStats.crystals,
+            (finalStats.obstaclesCleared || 0) + Math.max(1, finalStats.bossesDefeated || 0) * 5
+          );
+          saveGuildClanState(next);
           return next;
         });
         if (isBossVictory) {
@@ -1868,6 +2048,41 @@ export default function App() {
         soundManager.playVictory();
         vibrationManager.vibrateVictory();
       }
+    } else if (activeType === 'treasure_hint') {
+      setTreasureMapState((prev) => {
+        const next = revealNextTreasureNode(prev);
+        saveDailyTreasureMap(next);
+        return next;
+      });
+      setSaveData((prev) => {
+        const next = { ...prev, adsWatched: (prev.adsWatched || 0) + 1 };
+        saveGameSave(next);
+        return next;
+      });
+      soundManager.playCrystal();
+      vibrationManager.vibrateVictory();
+    } else if (activeType === 'scratch_card_bonus') {
+      setScratchState((prev) => {
+        const next: DailyScratchCardState = prev.claimed
+          ? {
+              ...prev,
+              claimed: false,
+              tiles: generateScratchCardTiles(),
+            }
+          : {
+              ...prev,
+              bonusCardsAvailable: (prev.bonusCardsAvailable || 0) + 1,
+            };
+        saveDailyScratchState(next);
+        return next;
+      });
+      setSaveData((prev) => {
+        const next = { ...prev, adsWatched: (prev.adsWatched || 0) + 1 };
+        saveGameSave(next);
+        return next;
+      });
+      soundManager.playVictory();
+      vibrationManager.vibrateVictory();
     }
   }, [
     currentLevelId,
@@ -2605,6 +2820,12 @@ export default function App() {
         heroMasteryMods={activeHeroMastery.modifiers}
         selectedDrone={selectedDrone}
         customNeonColors={customNeonColors}
+        relicMods={relicMods}
+        worldThemeId={worldThemeId}
+        selectedSkyPet={selectedSkyPet}
+        skyPetLevel={selectedSkyPetLevel}
+        skyPetMods={skyPetMods}
+        ultimateCfg={ultimateCfg}
       />
 
       {/* Main HUD overlay + Live Daily Missions Progress during gameplay */}
@@ -2625,6 +2846,9 @@ export default function App() {
             onPause={handlePause}
             onCycleAtmosphere={handleCycleAtmosphere}
             onSkipTutorial={gameMode === 'tutorial' ? handleSkipTutorial : undefined}
+            onTriggerUltimate={() => {
+              inputStateRef.current.ultimatePressed = true;
+            }}
           />
           {gameState === 'running' && gameMode !== 'tutorial' && (
             <DailyMissionsHUD
@@ -2695,6 +2919,13 @@ export default function App() {
           dailyRaidTitle={todayRaidBoss.title}
           battlePassUnclaimedCount={battlePassProgress.unclaimedTotal}
           battlePassTier={battlePassProgress.currentTier}
+          treasureUnclaimedCount={treasureUnclaimedCount}
+          clanUnclaimedCount={clanUnclaimedCount}
+          scratchCardReady={scratchCardReady}
+          equippedRelicCount={equippedRelicCount}
+          worldThemeLabel={worldThemePreset.name}
+          skyPetOwnedCount={skyPetOwnedCount}
+          equippedUltimateName={equippedUltimateDef.name}
           useMultiplierToken={useMultiplierToken}
           onToggleUseMultiplierToken={handleToggleUseMultiplierToken}
           onWatchMultiplierTokenAd={() => setRewardModalType('multiplier_token_bundle')}
@@ -2946,6 +3177,361 @@ export default function App() {
             setPendingJackpotPrize(null);
             setJackpotDoubled(false);
           }}
+        />
+      )}
+
+      {/* Player Profile Badge Wall & Trophy Showcase */}
+      {gameState === 'profile' && (
+        <PlayerProfileModal
+          callsign={playerCallsign || selectedHero.name.split('·')[0].trim()}
+          heroName={selectedHero.name}
+          droneName={selectedDrone.name}
+          highestUnlockedLevel={saveData.highestUnlockedLevel || 1}
+          totalRuns={saveData.totalRuns || 0}
+          totalDistance={Math.max(
+            saveData.endlessBestDistance || 0,
+            syncedDailyState.dailyCheckpoint?.bestSingleRunDistance || 0
+          )}
+          highScore={Math.max(
+            saveData.endlessHighScore || 0,
+            saveData.bossRushHighScore || 0,
+            ...saveData.levelProgress.map((lp) => lp.highScore || 0)
+          )}
+          bossesDefeated={Math.max(
+            raidState.lifetimeDefeats || 0,
+            saveData.bossRushBestCount || 0
+          )}
+          loginStreak={syncedDailyState.loginStreak}
+          crystals={saveData.crystals}
+          battlePassTier={battlePassProgress.currentTier}
+          mythicPassUnlocked={battlePassState.mythicUnlocked}
+          unlockedPassBadges={battlePassState.unlockedBadges}
+          unlockedRaidRelics={raidState.unlockedRelics}
+          unlockedDroneCount={droneState.unlockedDroneIds.length}
+          totalDroneCount={COMPANION_DRONES.length}
+          onOpenBattlePass={() => setGameState('battle_pass')}
+          onOpenArmory={() => setGameState('shop')}
+          onBack={() => setGameState('menu')}
+        />
+      )}
+
+      {/* Daily Secret Sky Treasure Map */}
+      {gameState === 'treasure_map' && (
+        <TreasureMapModal
+          state={treasureMapState}
+          onClaimNode={(nodeId: string) => {
+            const targetNode = treasureMapState.nodes.find((n) => n.id === nodeId);
+            if (!targetNode || targetNode.claimed || targetNode.progress < targetNode.target) {
+              return;
+            }
+            setTreasureMapState((prev) => {
+              const next: DailyTreasureMapState = {
+                ...prev,
+                nodes: prev.nodes.map((n) => (n.id === nodeId ? { ...n, claimed: true } : n)),
+              };
+              saveDailyTreasureMap(next);
+              return next;
+            });
+            setSaveData((prev) => {
+              const next: GameSaveData = {
+                ...prev,
+                coins: prev.coins + targetNode.rewardCoins,
+                crystals: prev.crystals + targetNode.rewardCrystals,
+                totalCrystalsCollected: prev.totalCrystalsCollected + targetNode.rewardCrystals,
+                bonusSpinsAvailable:
+                  (prev.bonusSpinsAvailable || 0) + (targetNode.rewardSpins || 0),
+                multiplierTokens: Math.min(
+                  999,
+                  (prev.multiplierTokens || 0) + (targetNode.rewardTokens || 0)
+                ),
+              };
+              saveGameSave(next);
+              return next;
+            });
+            if (targetNode.rewardPassXp > 0) {
+              setBattlePassState((prev) => {
+                const next: BattlePassState = { ...prev, xp: prev.xp + targetNode.rewardPassXp };
+                saveBattlePassState(next);
+                return next;
+              });
+            }
+            soundManager.playVictory();
+            vibrationManager.vibrateVictory();
+          }}
+          onWatchHintAd={() => setRewardModalType('treasure_hint')}
+          onPlayNow={() => startNewRun('adventure', saveData.highestUnlockedLevel || 1)}
+          onBack={() => setGameState('menu')}
+        />
+      )}
+
+      {/* Guild Clans & Weekly Co-Op Missions */}
+      {gameState === 'guild_clans' && (
+        <GuildClansModal
+          clanState={guildClanState}
+          playerName={playerCallsign || selectedHero.name.split('·')[0].trim()}
+          onSwitchClan={(guildId: RaidGuildId) => {
+            setGuildClanState((prev) => {
+              const next = switchGuildClan(prev, guildId);
+              saveGuildClanState(next);
+              return next;
+            });
+            setRaidState((prev) => {
+              const next: LocalRaidState = { ...prev, guildId };
+              saveLocalRaidState(next);
+              return next;
+            });
+            soundManager.playUiClick();
+          }}
+          onClaimMission={(missionId: string) => {
+            const target = guildClanState.missions.find((m) => m.id === missionId);
+            if (
+              !target ||
+              target.claimed ||
+              target.playerContribution + target.clanmateBaseContribution < target.target
+            ) {
+              return;
+            }
+            setGuildClanState((prev) => {
+              const next: GuildClanState = {
+                ...prev,
+                missions: prev.missions.map((m) =>
+                  m.id === missionId ? { ...m, claimed: true } : m
+                ),
+              };
+              saveGuildClanState(next);
+              return next;
+            });
+            setSaveData((prev) => {
+              const next: GameSaveData = {
+                ...prev,
+                coins: prev.coins + target.rewardCoins,
+                crystals: prev.crystals + target.rewardCrystals,
+                totalCrystalsCollected: prev.totalCrystalsCollected + target.rewardCrystals,
+                multiplierTokens: Math.min(
+                  999,
+                  (prev.multiplierTokens || 0) + (target.rewardTokens || 0)
+                ),
+              };
+              saveGameSave(next);
+              return next;
+            });
+            if (target.rewardPassXp > 0) {
+              setBattlePassState((prev) => {
+                const next: BattlePassState = { ...prev, xp: prev.xp + target.rewardPassXp };
+                saveBattlePassState(next);
+                return next;
+              });
+            }
+            soundManager.playVictory();
+            vibrationManager.vibrateVictory();
+          }}
+          onPlayNow={() => startNewRun('adventure', saveData.highestUnlockedLevel || 1)}
+          onBack={() => setGameState('menu')}
+        />
+      )}
+
+      {/* Daily Lucky Scratch Card */}
+      {gameState === 'scratch_card' && (
+        <ScratchCardModal
+          state={scratchState}
+          onScratchTile={(tileIdx: number) => {
+            setScratchState((prev) => {
+              const next: DailyScratchCardState = {
+                ...prev,
+                tiles: prev.tiles.map((t) =>
+                  t.index === tileIdx ? { ...t, revealed: true } : t
+                ),
+              };
+              saveDailyScratchState(next);
+              return next;
+            });
+            soundManager.playCoin();
+            vibrationManager.vibrateCoinPickup();
+          }}
+          onScratchAll={() => {
+            setScratchState((prev) => {
+              const next: DailyScratchCardState = {
+                ...prev,
+                tiles: prev.tiles.map((t) => ({ ...t, revealed: true })),
+              };
+              saveDailyScratchState(next);
+              return next;
+            });
+            soundManager.playCrystal();
+            vibrationManager.vibrateCrystalPickup();
+          }}
+          onClaimCard={() => {
+            if (scratchState.claimed || !scratchState.tiles.every((t) => t.revealed)) return;
+            const loot = calculateScratchLoot(scratchState.tiles);
+            setScratchState((prev) => {
+              const next: DailyScratchCardState = {
+                ...prev,
+                claimed: true,
+                freeCardUsedToday: true,
+                cardsCompletedToday: prev.cardsCompletedToday + 1,
+              };
+              saveDailyScratchState(next);
+              return next;
+            });
+            setSaveData((prev) => {
+              const next: GameSaveData = {
+                ...prev,
+                coins: prev.coins + loot.coins,
+                crystals: prev.crystals + loot.crystals,
+                totalCrystalsCollected: prev.totalCrystalsCollected + loot.crystals,
+                multiplierTokens: Math.min(999, (prev.multiplierTokens || 0) + loot.tokens),
+              };
+              saveGameSave(next);
+              return next;
+            });
+            if (loot.passXp > 0) {
+              setBattlePassState((prev) => {
+                const next: BattlePassState = { ...prev, xp: prev.xp + loot.passXp };
+                saveBattlePassState(next);
+                return next;
+              });
+            }
+            soundManager.playVictory();
+            vibrationManager.vibrateVictory();
+          }}
+          onStartBonusCard={() => {
+            if (scratchState.bonusCardsAvailable <= 0) return;
+            setScratchState((prev) => {
+              const next: DailyScratchCardState = {
+                ...prev,
+                bonusCardsAvailable: Math.max(0, prev.bonusCardsAvailable - 1),
+                claimed: false,
+                tiles: generateScratchCardTiles(),
+              };
+              saveDailyScratchState(next);
+              return next;
+            });
+            soundManager.playCrystal();
+          }}
+          onWatchAdForCard={() => setRewardModalType('scratch_card_bonus')}
+          onBack={() => setGameState('menu')}
+        />
+      )}
+
+      {/* Passive Relic Forge Modal */}
+      {gameState === 'relic_forge' && (
+        <RelicForgeModal
+          relicState={relicState}
+          coins={saveData.coins}
+          crystals={saveData.crystals}
+          onCraftOrUpgrade={(relicId: RelicId) => {
+            const def = RELIC_DEFINITIONS.find((r) => r.id === relicId);
+            if (!def) return;
+            const currentTier = relicState.relicTiers[relicId] || 0;
+            const step = getCraftOrUpgradeCost(def, currentTier);
+            if (!step) return;
+            if (saveData.coins < step.coins || saveData.crystals < step.crystals) return;
+
+            setSaveData((prev) => {
+              const next: GameSaveData = {
+                ...prev,
+                coins: Math.max(0, prev.coins - step.coins),
+                crystals: Math.max(0, prev.crystals - step.crystals),
+              };
+              saveGameSave(next);
+              return next;
+            });
+            setRelicState((prev) => {
+              const nextSlots: [RelicId | null, RelicId | null] = [...prev.equippedSlotIds] as [
+                RelicId | null,
+                RelicId | null
+              ];
+              if (!nextSlots.includes(relicId)) {
+                if (nextSlots[0] === null) nextSlots[0] = relicId;
+                else if (nextSlots[1] === null) nextSlots[1] = relicId;
+              }
+              const next: RelicForgeState = {
+                relicTiers: {
+                  ...prev.relicTiers,
+                  [relicId]: step.nextTier,
+                },
+                equippedSlotIds: nextSlots,
+              };
+              saveRelicForgeState(next);
+              return next;
+            });
+            soundManager.playCrystal();
+            vibrationManager.vibrateCrystalPickup();
+          }}
+          onEquipToSlot={(slotIndex: 0 | 1, relicId: RelicId) => {
+            if ((relicState.relicTiers[relicId] || 0) < 1) return;
+            setRelicState((prev) => {
+              const nextSlots: [RelicId | null, RelicId | null] = [...prev.equippedSlotIds] as [
+                RelicId | null,
+                RelicId | null
+              ];
+              const otherSlot: 0 | 1 = slotIndex === 0 ? 1 : 0;
+              if (nextSlots[otherSlot] === relicId) {
+                nextSlots[otherSlot] = nextSlots[slotIndex];
+              }
+              nextSlots[slotIndex] = relicId;
+              const next: RelicForgeState = { ...prev, equippedSlotIds: nextSlots };
+              saveRelicForgeState(next);
+              return next;
+            });
+            soundManager.playLaneShift();
+          }}
+          onUnequipSlot={(slotIndex: 0 | 1) => {
+            setRelicState((prev) => {
+              const nextSlots: [RelicId | null, RelicId | null] = [...prev.equippedSlotIds] as [
+                RelicId | null,
+                RelicId | null
+              ];
+              nextSlots[slotIndex] = null;
+              const next: RelicForgeState = { ...prev, equippedSlotIds: nextSlots };
+              saveRelicForgeState(next);
+              return next;
+            });
+          }}
+          onClose={() => setGameState('menu')}
+        />
+      )}
+
+      {/* Selectable 3D World Themes Modal */}
+      {gameState === 'world_theme' && (
+        <WorldThemeModal
+          selectedThemeId={worldThemeId}
+          onSelectTheme={(nextTheme) => {
+            setWorldThemeId(nextTheme);
+            saveSelectedWorldTheme(nextTheme);
+            soundManager.playCrystal();
+          }}
+          onClose={() => setGameState('menu')}
+        />
+      )}
+
+      {/* Flying Sky Pet Hatchery Modal */}
+      {gameState === 'pet_hatchery' && (
+        <PetHatcheryModal
+          coins={saveData.coins}
+          crystals={saveData.crystals}
+          petState={skyPetState}
+          onUpdatePetState={(next) => {
+            setSkyPetState(next);
+            saveSkyPetState(next);
+          }}
+          onSpendCurrency={handleSpendSharedCurrency}
+          onBack={() => setGameState('menu')}
+        />
+      )}
+
+      {/* Active Ultimate Ability Deck Modal */}
+      {gameState === 'ultimate_deck' && (
+        <UltimateDeckModal
+          coins={saveData.coins}
+          crystals={saveData.crystals}
+          ultimateState={ultimateState}
+          onUpdateUltimateState={(next) => {
+            setUltimateState(next);
+            saveUltimateDeckState(next);
+          }}
+          onSpendCurrency={handleSpendSharedCurrency}
+          onBack={() => setGameState('menu')}
         />
       )}
 

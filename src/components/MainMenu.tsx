@@ -40,6 +40,10 @@ import {
   LayoutGrid,
   Ghost,
   PlayCircle,
+  Users,
+  Ticket,
+  Globe2,
+  Hammer,
 } from 'lucide-react';
 import heroKeyArt from '../assets/images/rift_runner_hero_art_1797675601473.jpg';
 import confetti from 'canvas-confetti';
@@ -149,6 +153,13 @@ interface MainMenuProps {
   dailyRaidTitle?: string;
   battlePassUnclaimedCount?: number;
   battlePassTier?: number;
+  treasureUnclaimedCount?: number;
+  clanUnclaimedCount?: number;
+  scratchCardReady?: boolean;
+  equippedRelicCount?: number;
+  worldThemeLabel?: string;
+  skyPetOwnedCount?: number;
+  equippedUltimateName?: string;
 }
 
 const UnclaimedRewardButton: React.FC<{
@@ -231,6 +242,13 @@ export const MainMenu: React.FC<MainMenuProps> = React.memo(({
   dailyRaidTitle = 'Daily Raid Boss',
   battlePassUnclaimedCount = 0,
   battlePassTier = 0,
+  treasureUnclaimedCount = 0,
+  clanUnclaimedCount = 0,
+  scratchCardReady = false,
+  equippedRelicCount = 0,
+  worldThemeLabel = 'Stage Native',
+  skyPetOwnedCount = 0,
+  equippedUltimateName = 'Chrono Freeze',
 }) => {
   const activeDifficulty = getDifficultyTuning(difficulty);
   const [isQuestWidgetExpanded, setIsQuestWidgetExpanded] = useState(false);
@@ -738,6 +756,137 @@ export const MainMenu: React.FC<MainMenuProps> = React.memo(({
                     </span>
                   )}
                 </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsHubOpen(false);
+                      onNavigate('treasure_map');
+                    }}
+                    className="p-2.5 rounded-2xl bg-gradient-to-r from-amber-500/90 to-emerald-500/90 border border-amber-200/80 text-slate-950 font-game font-black text-xs uppercase tracking-wider flex items-center justify-between gap-1.5 active:scale-95 transition"
+                  >
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <Compass className="w-4 h-4 shrink-0" />
+                      <span className="truncate">Treasure Map</span>
+                    </span>
+                    {treasureUnclaimedCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-950 text-amber-300 text-[9px] tabular-nums shrink-0">
+                        {treasureUnclaimedCount}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsHubOpen(false);
+                      onNavigate('profile');
+                    }}
+                    className="p-2.5 rounded-2xl bg-gradient-to-r from-indigo-700/95 to-cyan-700/95 border border-cyan-300/75 text-white font-game font-black text-xs uppercase tracking-wider flex items-center gap-1.5 active:scale-95 transition"
+                  >
+                    <Award className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span className="truncate">Profile Badges</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsHubOpen(false);
+                      onNavigate('guild_clans');
+                    }}
+                    className="p-2.5 rounded-2xl bg-gradient-to-r from-sky-700/95 to-emerald-700/95 border border-emerald-300/75 text-white font-game font-black text-xs uppercase tracking-wider flex items-center justify-between gap-1.5 active:scale-95 transition"
+                  >
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <Users className="w-4 h-4 text-cyan-200 shrink-0" />
+                      <span className="truncate">Guild Clans</span>
+                    </span>
+                    {clanUnclaimedCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-300 text-slate-950 text-[9px] tabular-nums shrink-0">
+                        {clanUnclaimedCount}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsHubOpen(false);
+                      onNavigate('scratch_card');
+                    }}
+                    className="p-2.5 rounded-2xl bg-gradient-to-r from-amber-500/95 to-fuchsia-600/95 border border-amber-200/80 text-white font-game font-black text-xs uppercase tracking-wider flex items-center justify-between gap-1.5 active:scale-95 transition"
+                  >
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <Ticket className="w-4 h-4 text-amber-100 shrink-0" />
+                      <span className="truncate">Scratch Card</span>
+                    </span>
+                    {scratchCardReady && (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-950 text-amber-300 text-[9px] uppercase shrink-0">
+                        Free
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsHubOpen(false);
+                      onNavigate('relic_forge');
+                    }}
+                    className="p-2.5 rounded-2xl bg-gradient-to-r from-orange-600/95 to-rose-600/95 border border-amber-300/75 text-white font-game font-black text-xs uppercase tracking-wider flex items-center justify-between gap-1.5 active:scale-95 transition"
+                  >
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <Hammer className="w-4 h-4 text-amber-200 shrink-0" />
+                      <span className="truncate">Relic Forge</span>
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-slate-950 text-amber-200 text-[9px] tabular-nums shrink-0">
+                      {equippedRelicCount}/2
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsHubOpen(false);
+                      onNavigate('world_theme');
+                    }}
+                    className="p-2.5 rounded-2xl bg-gradient-to-r from-cyan-700/95 to-indigo-700/95 border border-cyan-300/75 text-white font-game font-black text-xs uppercase tracking-wider flex items-center justify-between gap-1.5 active:scale-95 transition"
+                  >
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <Globe2 className="w-4 h-4 text-cyan-200 shrink-0" />
+                      <span className="truncate">World Theme</span>
+                    </span>
+                    <span className="text-[9px] text-cyan-200 truncate max-w-[68px]">
+                      {worldThemeLabel}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsHubOpen(false);
+                      onNavigate('pet_hatchery');
+                    }}
+                    className="p-2.5 rounded-2xl bg-gradient-to-r from-emerald-700/95 to-teal-700/95 border border-emerald-300/75 text-white font-game font-black text-xs uppercase tracking-wider flex items-center justify-between gap-1.5 active:scale-95 transition"
+                  >
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <Sparkles className="w-4 h-4 text-emerald-200 shrink-0" />
+                      <span className="truncate">Sky Pets</span>
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-slate-950 text-emerald-200 text-[9px] tabular-nums shrink-0">
+                      {skyPetOwnedCount}/6
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsHubOpen(false);
+                      onNavigate('ultimate_deck');
+                    }}
+                    className="p-2.5 rounded-2xl bg-gradient-to-r from-violet-700/95 to-fuchsia-700/95 border border-fuchsia-300/75 text-white font-game font-black text-xs uppercase tracking-wider flex items-center justify-between gap-1.5 active:scale-95 transition"
+                  >
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <Zap className="w-4 h-4 text-amber-200 shrink-0" />
+                      <span className="truncate">Ultimates</span>
+                    </span>
+                    <span className="text-[9px] text-fuchsia-100 truncate max-w-[70px]">
+                      {equippedUltimateName}
+                    </span>
+                  </button>
+                </div>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -1558,6 +1707,103 @@ export const MainMenu: React.FC<MainMenuProps> = React.memo(({
             >
               <Ghost className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-300 shrink-0" />
               <span>Ghosts</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('treasure_map')}
+              className="relative px-3 py-2 min-h-[40px] sm:min-h-[46px] [@media(max-height:460px)]:min-h-[36px] rounded-2xl bg-gradient-to-r from-amber-500/95 to-emerald-500/95 border border-amber-200/85 hover:brightness-110 text-slate-950 font-game font-black text-[11px] sm:text-xs tracking-wider uppercase flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap shrink-0"
+              title="Daily Secret Sky Treasure Map"
+            >
+              <Compass className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span>Map</span>
+              {treasureUnclaimedCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-slate-950 text-amber-300 font-black text-[9px] leading-none tabular-nums">
+                  {treasureUnclaimedCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('guild_clans')}
+              className="relative px-3 py-2 min-h-[40px] sm:min-h-[46px] [@media(max-height:460px)]:min-h-[36px] rounded-2xl bg-sky-950/92 border border-emerald-400/65 hover:border-emerald-200 text-emerald-100 font-game font-bold text-[11px] sm:text-xs tracking-wider uppercase flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap shrink-0"
+              title="Guild Clans & Weekly Co-Op Missions"
+            >
+              <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-300 shrink-0" />
+              <span>Clan</span>
+              {clanUnclaimedCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-amber-300 text-slate-950 font-black text-[9px] leading-none tabular-nums">
+                  {clanUnclaimedCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('scratch_card')}
+              className="relative px-3 py-2 min-h-[40px] sm:min-h-[46px] [@media(max-height:460px)]:min-h-[36px] rounded-2xl bg-gradient-to-r from-fuchsia-600/95 to-amber-500/95 border border-amber-200/85 hover:brightness-110 text-white font-game font-black text-[11px] sm:text-xs tracking-wider uppercase flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap shrink-0"
+              title="Daily Lucky Scratch Card"
+            >
+              <Ticket className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-100 shrink-0" />
+              <span>Scratch</span>
+              {scratchCardReady && (
+                <span className="px-1.5 py-0.5 rounded bg-slate-950 text-amber-300 font-black text-[9px] leading-none uppercase">
+                  Free
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('relic_forge')}
+              className="relative px-3 py-2 min-h-[40px] sm:min-h-[46px] [@media(max-height:460px)]:min-h-[36px] rounded-2xl bg-orange-950/92 border border-amber-400/65 hover:border-amber-200 text-amber-100 font-game font-bold text-[11px] sm:text-xs tracking-wider uppercase flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap shrink-0"
+              title="Craftable Passive Relics & 2-Slot Build Loadout"
+            >
+              <Hammer className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300 shrink-0" />
+              <span>Relics</span>
+              <span className="text-[10px] text-amber-300 tabular-nums">{equippedRelicCount}/2</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('world_theme')}
+              className="relative px-3 py-2 min-h-[40px] sm:min-h-[46px] [@media(max-height:460px)]:min-h-[36px] rounded-2xl bg-cyan-950/92 border border-cyan-400/65 hover:border-cyan-200 text-cyan-100 font-game font-bold text-[11px] sm:text-xs tracking-wider uppercase flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap shrink-0"
+              title="Selectable 3D World Themes"
+            >
+              <Globe2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-300 shrink-0" />
+              <span>Worlds</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('pet_hatchery')}
+              className="relative px-3 py-2 min-h-[40px] sm:min-h-[46px] [@media(max-height:460px)]:min-h-[36px] rounded-2xl bg-emerald-950/92 border border-emerald-400/65 hover:border-emerald-200 text-emerald-100 font-game font-bold text-[11px] sm:text-xs tracking-wider uppercase flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap shrink-0"
+              title="Flying Sky Pet Hatchery"
+            >
+              <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-300 shrink-0" />
+              <span>Pets</span>
+              <span className="text-[10px] text-emerald-300 tabular-nums">{skyPetOwnedCount}/6</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('ultimate_deck')}
+              className="relative px-3 py-2 min-h-[40px] sm:min-h-[46px] [@media(max-height:460px)]:min-h-[36px] rounded-2xl bg-violet-950/92 border border-fuchsia-400/65 hover:border-fuchsia-200 text-fuchsia-100 font-game font-bold text-[11px] sm:text-xs tracking-wider uppercase flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap shrink-0"
+              title="Active Ultimate Ability Deck"
+            >
+              <Zap className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300 shrink-0" />
+              <span>Ultimates</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('profile')}
+              className="px-3 py-2 min-h-[40px] sm:min-h-[46px] [@media(max-height:460px)]:min-h-[36px] rounded-2xl bg-indigo-950/92 border border-cyan-400/65 hover:border-cyan-200 text-cyan-100 font-game font-bold text-[11px] sm:text-xs tracking-wider uppercase flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap shrink-0"
+              title="Player Profile Badge Wall & Trophy Showcase"
+            >
+              <Award className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300 shrink-0" />
+              <span>Profile</span>
             </button>
 
             <button

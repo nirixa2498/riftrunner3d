@@ -43,6 +43,13 @@ class GameAudioEngine {
   private bgmStep: number = 0;
   private comboEscalationMultiplier: number = 1.0;
   private runSpeedRatio: number = 1.0;
+  private musicBossActive: boolean = false;
+  private musicPursuitActive: boolean = false;
+  private musicBonusRealmActive: boolean = false;
+  private musicFeverActive: boolean = false;
+  private musicZipliningActive: boolean = false;
+  private musicUltimateActive: boolean = false;
+  private musicActiveLayerLabel: 'Cruise' | 'Momentum' | 'Overdrive' | 'Boss Combat' | 'Sky Realm' = 'Cruise';
 
   constructor() {
     // Initialized lazily on first user interaction to comply with browser autoplay policies
@@ -346,6 +353,140 @@ class GameAudioEngine {
     this.runSpeedRatio = Number.isFinite(ratio)
       ? Math.max(0.85, Math.min(1.65, ratio))
       : 1.0;
+  }
+
+  public setMusicIntensityState(opts: {
+    bossActive?: boolean;
+    pursuitActive?: boolean;
+    bonusRealmActive?: boolean;
+    feverActive?: boolean;
+    zipliningActive?: boolean;
+    ultimateActive?: boolean;
+  }): 'Cruise' | 'Momentum' | 'Overdrive' | 'Boss Combat' | 'Sky Realm' {
+    this.musicBossActive = Boolean(opts.bossActive);
+    this.musicPursuitActive = Boolean(opts.pursuitActive);
+    this.musicBonusRealmActive = Boolean(opts.bonusRealmActive);
+    this.musicFeverActive = Boolean(opts.feverActive);
+    this.musicZipliningActive = Boolean(opts.zipliningActive);
+    this.musicUltimateActive = Boolean(opts.ultimateActive);
+
+    if (this.musicBossActive || this.musicPursuitActive) {
+      this.musicActiveLayerLabel = 'Boss Combat';
+    } else if (this.musicBonusRealmActive) {
+      this.musicActiveLayerLabel = 'Sky Realm';
+    } else if (this.musicUltimateActive || this.musicFeverActive || this.runSpeedRatio >= 1.38) {
+      this.musicActiveLayerLabel = 'Overdrive';
+    } else if (this.comboEscalationMultiplier >= 2.0 || this.musicZipliningActive) {
+      this.musicActiveLayerLabel = 'Momentum';
+    } else {
+      this.musicActiveLayerLabel = 'Cruise';
+    }
+    return this.musicActiveLayerLabel;
+  }
+
+  public getMusicLayerLabel(): 'Cruise' | 'Momentum' | 'Overdrive' | 'Boss Combat' | 'Sky Realm' {
+    return this.musicActiveLayerLabel;
+  }
+
+  public playUltimateActivate(kind: 'chrono_freeze' | 'meteor_rain' | 'phantom_surge' | 'solar_nova') {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx || !this.sfxGain) return;
+    const t = this.ctx.currentTime;
+
+    if (kind === 'chrono_freeze') {
+      const notes = [1046.5, 880, 659.25, 523.25, 392.0];
+      notes.forEach((f, idx) => {
+        const osc = this.ctx!.createOscillator();
+        const g = this.ctx!.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, t + idx * 0.045);
+        osc.frequency.exponentialRampToValueAtTime(f * 0.55, t + idx * 0.045 + 0.4);
+        g.gain.setValueAtTime(0.26, t + idx * 0.045);
+        g.gain.exponentialRampToValueAtTime(0.001, t + idx * 0.045 + 0.45);
+        osc.connect(g);
+        g.connect(this.sfxGain!);
+        osc.start(t + idx * 0.045);
+        osc.stop(t + idx * 0.045 + 0.48);
+      });
+    } else if (kind === 'meteor_rain') {
+      for (let i = 0; i < 4; i++) {
+        const s = t + i * 0.09;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(480 - i * 45, s);
+        osc.frequency.exponentialRampToValueAtTime(52, s + 0.34);
+        g.gain.setValueAtTime(0.32, s);
+        g.gain.exponentialRampToValueAtTime(0.001, s + 0.36);
+        osc.connect(g);
+        g.connect(this.sfxGain);
+        osc.start(s);
+        osc.stop(s + 0.38);
+      }
+    } else if (kind === 'phantom_surge') {
+      const osc = this.ctx.createOscillator();
+      const osc2 = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc2.type = 'sine';
+      osc.frequency.setValueAtTime(220, t);
+      osc.frequency.exponentialRampToValueAtTime(1180, t + 0.38);
+      osc2.frequency.setValueAtTime(330, t);
+      osc2.frequency.exponentialRampToValueAtTime(1760, t + 0.38);
+      g.gain.setValueAtTime(0.3, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+      osc.connect(g);
+      osc2.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(t);
+      osc2.start(t);
+      osc.stop(t + 0.52);
+      osc2.stop(t + 0.52);
+    } else {
+      const chord = [261.63, 392.0, 523.25, 783.99, 1046.5];
+      chord.forEach((f, idx) => {
+        const osc = this.ctx!.createOscillator();
+        const g = this.ctx!.createGain();
+        osc.type = idx % 2 === 0 ? 'sawtooth' : 'triangle';
+        osc.frequency.setValueAtTime(f * 0.5, t);
+        osc.frequency.exponentialRampToValueAtTime(f, t + 0.14);
+        g.gain.setValueAtTime(0.22, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.65);
+        osc.connect(g);
+        g.connect(this.sfxGain!);
+        osc.start(t);
+        osc.stop(t + 0.68);
+      });
+    }
+  }
+
+  public playPetHatch(rarity: 'common' | 'rare' | 'epic' | 'legendary') {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx || !this.sfxGain) return;
+    const t = this.ctx.currentTime;
+    const notes =
+      rarity === 'legendary'
+        ? [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98]
+        : rarity === 'epic'
+        ? [440, 554.37, 659.25, 880, 1108.73]
+        : rarity === 'rare'
+        ? [392, 493.88, 587.33, 783.99]
+        : [392, 523.25, 659.25];
+    notes.forEach((f, idx) => {
+      const osc = this.ctx!.createOscillator();
+      const g = this.ctx!.createGain();
+      osc.type = rarity === 'legendary' || rarity === 'epic' ? 'triangle' : 'sine';
+      const s = t + idx * 0.065;
+      osc.frequency.setValueAtTime(f, s);
+      g.gain.setValueAtTime(0.24, s);
+      g.gain.exponentialRampToValueAtTime(0.001, s + 0.36);
+      osc.connect(g);
+      g.connect(this.sfxGain!);
+      osc.start(s);
+      osc.stop(s + 0.38);
+    });
   }
 
   public playComboEscalation(multiplier: number) {
@@ -1260,8 +1401,9 @@ class GameAudioEngine {
 
     const playStep = () => {
       if (!this.isBgmPlaying) return;
-      const dynamicBpm = 124 + Math.max(0, Math.min(34, (this.runSpeedRatio - 1.0) * 52 + (this.comboEscalationMultiplier - 1.0) * 2.5));
-      const dynamicInterval = (60 / dynamicBpm) / 4; // 16th notes reactive to run speed
+      const combatBoostBpm = (this.musicBossActive || this.musicPursuitActive) ? 14 : this.musicUltimateActive ? 10 : 0;
+      const dynamicBpm = 124 + combatBoostBpm + Math.max(0, Math.min(30, (this.runSpeedRatio - 1.0) * 48 + (this.comboEscalationMultiplier - 1.0) * 2.5));
+      const dynamicInterval = (60 / dynamicBpm) / 4; // 16th notes reactive to run speed & combat intensity
       if (!this.ctx || !this.bgmGain) {
         this.bgmTimer = window.setTimeout(playStep, dynamicInterval * 1000);
         return;
@@ -1408,7 +1550,7 @@ class GameAudioEngine {
         }
 
         // Hyper-drive sub-pulse layer when dashing / speed-gating / blazing speed (>= 1.4x)
-        if (this.runSpeedRatio >= 1.4 && step % 4 === 2) {
+        if ((this.runSpeedRatio >= 1.4 || this.musicUltimateActive) && step % 4 === 2) {
           const pulseOsc = this.ctx.createOscillator();
           const pulseGain = this.ctx.createGain();
           pulseOsc.type = 'triangle';
@@ -1420,6 +1562,77 @@ class GameAudioEngine {
           pulseGain.connect(this.bgmGain);
           pulseOsc.start(t);
           pulseOsc.stop(t + 0.1);
+        }
+
+        // ADAPTIVE LAYER: Combat Ostinato Bass + Brass Stabs during Boss / Pursuit encounters
+        if (this.musicBossActive || this.musicPursuitActive) {
+          const combatNotes = [73.42, 73.42, 82.41, 87.31, 73.42, 73.42, 110.0, 98.0];
+          const cFreq = combatNotes[step % combatNotes.length] * (this.musicPursuitActive ? 1.06 : 1.0);
+          const ostOsc = this.ctx.createOscillator();
+          const ostFilter = this.ctx.createBiquadFilter();
+          const ostGain = this.ctx.createGain();
+          ostOsc.type = 'sawtooth';
+          ostOsc.frequency.setValueAtTime(cFreq * (step % 2 === 0 ? 1 : 2), t);
+          ostFilter.type = 'lowpass';
+          ostFilter.frequency.setValueAtTime(step % 4 === 0 ? 1150 : 620, t);
+          ostGain.gain.setValueAtTime(Math.max(0.001, 0.11 * this.bgmVol), t);
+          ostGain.gain.exponentialRampToValueAtTime(0.001, t + dynamicInterval * 1.1);
+          ostOsc.connect(ostFilter);
+          ostFilter.connect(ostGain);
+          ostGain.connect(this.bgmGain);
+          ostOsc.start(t);
+          ostOsc.stop(t + dynamicInterval * 1.2);
+
+          if (step % 8 === 0) {
+            const stabOsc = this.ctx.createOscillator();
+            const stabGain = this.ctx.createGain();
+            stabOsc.type = 'sawtooth';
+            stabOsc.frequency.setValueAtTime(293.66 * (step % 16 === 0 ? 1 : 1.189), t);
+            stabGain.gain.setValueAtTime(Math.max(0.001, 0.08 * this.bgmVol), t);
+            stabGain.gain.exponentialRampToValueAtTime(0.001, t + dynamicInterval * 3.2);
+            const sFilter = this.ctx.createBiquadFilter();
+            sFilter.type = 'bandpass';
+            sFilter.frequency.setValueAtTime(1050, t);
+            sFilter.Q.setValueAtTime(1.8, t);
+            stabOsc.connect(sFilter);
+            sFilter.connect(stabGain);
+            stabGain.connect(this.bgmGain);
+            stabOsc.start(t);
+            stabOsc.stop(t + dynamicInterval * 3.4);
+          }
+        }
+
+        // ADAPTIVE LAYER: Celestial Shimmer Choir Pad in Bonus Sky Realms
+        if (this.musicBonusRealmActive && step % 8 === 0) {
+          const padFreqs = [523.25, 659.25, 783.99, 987.77];
+          const pFreq = padFreqs[(Math.floor(step / 8)) % padFreqs.length];
+          const padOsc = this.ctx.createOscillator();
+          const padGain = this.ctx.createGain();
+          padOsc.type = 'sine';
+          padOsc.frequency.setValueAtTime(pFreq, t);
+          padGain.gain.setValueAtTime(0.001, t);
+          padGain.gain.linearRampToValueAtTime(Math.max(0.002, 0.085 * this.bgmVol), t + 0.14);
+          padGain.gain.exponentialRampToValueAtTime(0.001, t + dynamicInterval * 7.5);
+          padOsc.connect(padGain);
+          padGain.connect(this.bgmGain);
+          padOsc.start(t);
+          padOsc.stop(t + dynamicInterval * 7.8);
+        }
+
+        // ADAPTIVE LAYER: Electric Zipline / Fever Counter-Melody
+        if ((this.musicZipliningActive || this.musicFeverActive || this.musicUltimateActive) && step % 4 === 1) {
+          const leadCounter = [587.33, 698.46, 880.0, 1046.5];
+          const lFreq = leadCounter[Math.floor(step / 4) % leadCounter.length];
+          const lcOsc = this.ctx.createOscillator();
+          const lcGain = this.ctx.createGain();
+          lcOsc.type = 'triangle';
+          lcOsc.frequency.setValueAtTime(lFreq, t);
+          lcGain.gain.setValueAtTime(Math.max(0.001, 0.065 * this.bgmVol), t);
+          lcGain.gain.exponentialRampToValueAtTime(0.001, t + dynamicInterval * 2.2);
+          lcOsc.connect(lcGain);
+          lcGain.connect(this.bgmGain);
+          lcOsc.start(t);
+          lcOsc.stop(t + dynamicInterval * 2.4);
         }
 
         this.bgmStep++;

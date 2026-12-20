@@ -32,9 +32,13 @@ import {
   BossState,
   LiveJitterSnapshot,
   HeroMasteryModifiers,
+  WorldThemeId,
 } from '../types/game';
+import { SkyPetDefinition, SkyPetModifiers } from '../game/skyPets';
+import { UltimateId } from '../game/ultimates';
 import { CompanionDroneConfig } from '../game/drones';
 import { CustomNeonColors, applyNeonOverrideToTrail } from '../game/neonStudio';
+import { RelicBuildModifiers } from '../game/relics';
 
 interface GameCanvasProps {
   gameState: GameState;
@@ -64,6 +68,12 @@ interface GameCanvasProps {
   heroMasteryMods?: HeroMasteryModifiers;
   selectedDrone?: CompanionDroneConfig;
   customNeonColors?: CustomNeonColors;
+  relicMods?: RelicBuildModifiers;
+  worldThemeId?: WorldThemeId;
+  selectedSkyPet?: SkyPetDefinition | null;
+  skyPetLevel?: number;
+  skyPetMods?: SkyPetModifiers;
+  ultimateCfg?: { id: UltimateId; tier: number };
 }
 
 interface JitterAccumulator {
@@ -137,6 +147,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
   heroMasteryMods,
   selectedDrone,
   customNeonColors,
+  relicMods,
+  worldThemeId = 'default',
+  selectedSkyPet = null,
+  skyPetLevel = 0,
+  skyPetMods,
+  ultimateCfg,
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
 
@@ -184,6 +200,15 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
 
   const masteryModsRef = useRef<HeroMasteryModifiers | undefined>(heroMasteryMods);
   masteryModsRef.current = heroMasteryMods;
+
+  const relicModsRef = useRef<RelicBuildModifiers | undefined>(relicMods);
+  relicModsRef.current = relicMods;
+
+  const skyPetModsRef = useRef<SkyPetModifiers | undefined>(skyPetMods);
+  skyPetModsRef.current = skyPetMods;
+
+  const ultimateCfgRef = useRef<{ id: UltimateId; tier: number } | undefined>(ultimateCfg);
+  ultimateCfgRef.current = ultimateCfg;
 
   const onGoalReachedRef = useRef(onGoalReached);
   onGoalReachedRef.current = onGoalReached;
@@ -241,6 +266,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
     const world = new WorldManager(canvas, settingsRef.current.graphicsQuality);
     world.setParticleLod(settingsRef.current.particleLod || 'auto');
     world.setDifficultyMode(settingsRef.current.difficulty || 'medium');
+    world.setWorldTheme(worldThemeId);
     worldRef.current = world;
 
     const hero = new HeroCharacter();
@@ -254,6 +280,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
     if (selectedDrone) {
       hero.applyDroneCosmetic(selectedDrone);
     }
+    hero.applySkyPet(selectedSkyPet, skyPetLevel);
     if (customNeonColors?.enabled) {
       hero.applyCustomNeonColors(customNeonColors.heroAccentHex, customNeonColors.heroGlowHex);
     }
@@ -333,6 +360,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
     let lastWallRunning = false;
     let lastGliding = false;
     let lastGateChain = 0;
+    let lastHazardKind = '';
+    let lastBonusRealm = false;
+    let lastPursuitActive = false;
+    let lastZiplining = false;
+    let lastUltReady = false;
+    let lastUltActive = false;
+    let lastMusicLayer = 'Cruise';
     let isDisposed = false;
 
     // Rolling frame-time window for >33ms adaptive particle/shadow auto-adjustment
@@ -465,13 +499,28 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
           isTutorialRef.current,
           jumpBoostRef.current,
           isBossRushRef.current,
-          masteryModsRef.current
+          masteryModsRef.current,
+          relicModsRef.current,
+          skyPetModsRef.current,
+          ultimateCfgRef.current
         );
+        if (inputRef.current.ultimatePressed) {
+          inputRef.current.ultimatePressed = false;
+        }
 
         world.update(dt, heroPos.z);
 
-        // Speed-reactive dynamic synth music tempo & layers
+        // Speed-reactive & combat-adaptive multi-layer synth music
         soundManager.setRunSpeedRatio(THREE.MathUtils.clamp(stats.speed / 16, 0.88, 1.62));
+        const activeLayer = soundManager.setMusicIntensityState({
+          bossActive: Boolean(world.boss && world.boss.state.active),
+          pursuitActive: Boolean(world.pursuitBoss && world.pursuitBoss.active),
+          bonusRealmActive: Boolean(stats.bonusRealmState?.active),
+          feverActive: stats.feverTimer > 0,
+          zipliningActive: Boolean(stats.isZiplining),
+          ultimateActive: Boolean(stats.ultimateState?.isActive),
+        });
+        stats.musicLayerLabel = activeLayer;
 
         // Record player ghost frame & replay holographic rival ghost live
         const elapsedMs = runElapsedSecRef.current * 1000;
@@ -519,7 +568,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
         const isGlidingNow = Boolean(stats.isGliding);
         const currentGateChain = stats.speedGateChain || 0;
 
-        // Push immediate HUD update on important collectible/stat/milestone/boss/low-energy/rail/glide threshold change, or ~12Hz for smooth telemetry without React churn
+        const currentHazardKind = stats.activeWeatherHazard?.kind || '';
+        const isBonusRealmNow = Boolean(stats.bonusRealmState?.active);
+        const isPursuitActiveNow = Boolean(stats.pursuitBossState?.active);
+        const isZipliningNow = Boolean(stats.isZiplining);
+        const isUltReadyNow = Boolean(stats.ultimateState?.isReady);
+        const isUltActiveNow = Boolean(stats.ultimateState?.isActive);
+        const musicLayerNow = stats.musicLayerLabel || 'Cruise';
         const importantChanged =
           stats.coins !== lastCoins ||
           stats.crystals !== lastCrystals ||
@@ -530,10 +585,17 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
           stats.hasShield !== lastShield ||
           isLowEnergyNow !== lastLowEnergy ||
           isGrindingNow !== lastGrinding ||
+          isZipliningNow !== lastZiplining ||
+          isUltReadyNow !== lastUltReady ||
+          isUltActiveNow !== lastUltActive ||
+          musicLayerNow !== lastMusicLayer ||
           isWallRunningNow !== lastWallRunning ||
           isGlidingNow !== lastGliding ||
           currentGateChain !== lastGateChain ||
           atmoInfo.label !== lastAtmosphere ||
+          currentHazardKind !== lastHazardKind ||
+          isBonusRealmNow !== lastBonusRealm ||
+          isPursuitActiveNow !== lastPursuitActive ||
           (stats.tutorialStep || -1) !== lastTutorialStep ||
           currentBossesDefeated !== lastBossesDefeated ||
           currentMilestoneId !== lastMilestoneId ||
@@ -552,10 +614,17 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
           lastShield = stats.hasShield;
           lastLowEnergy = isLowEnergyNow;
           lastGrinding = isGrindingNow;
+          lastZiplining = isZipliningNow;
+          lastUltReady = isUltReadyNow;
+          lastUltActive = isUltActiveNow;
+          lastMusicLayer = musicLayerNow;
           lastWallRunning = isWallRunningNow;
           lastGliding = isGlidingNow;
           lastGateChain = currentGateChain;
           lastAtmosphere = atmoInfo.label;
+          lastHazardKind = currentHazardKind;
+          lastBonusRealm = isBonusRealmNow;
+          lastPursuitActive = isPursuitActiveNow;
           lastTutorialStep = stats.tutorialStep || -1;
           lastBossesDefeated = currentBossesDefeated;
           lastMilestoneId = currentMilestoneId;
@@ -896,6 +965,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
 
   useEffect(() => {
     if (heroRef.current) {
+      heroRef.current.applySkyPet(selectedSkyPet, skyPetLevel);
+    }
+  }, [selectedSkyPet, skyPetLevel]);
+
+  useEffect(() => {
+    if (heroRef.current) {
       heroRef.current.applySwordCosmetic(selectedSword);
     }
   }, [selectedSword]);
@@ -930,6 +1005,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(({
   useEffect(() => {
     worldRef.current?.setDifficultyMode(settings.difficulty || 'medium');
   }, [settings.difficulty]);
+
+  useEffect(() => {
+    worldRef.current?.setWorldTheme(worldThemeId);
+  }, [worldThemeId]);
 
   // Dynamic atmosphere / weather manual toggle
   useEffect(() => {

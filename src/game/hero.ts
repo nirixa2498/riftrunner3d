@@ -12,6 +12,7 @@ import {
   SwordCosmetic,
 } from '../types/game';
 import { CompanionDroneConfig } from './drones';
+import { SkyPetDefinition } from './skyPets';
 
 // Pre-allocated math variables for zero-GC in render loop
 const _v1 = new THREE.Vector3();
@@ -98,6 +99,30 @@ export class HeroCharacter {
   private droneBodyMat: THREE.MeshStandardMaterial;
   private droneGlowMat: THREE.MeshBasicMaterial;
   private droneWingMat: THREE.MeshBasicMaterial;
+
+  // Hover-Bike Turbo Transformation Rig
+  private hoverBikeGroup: THREE.Group;
+  private hoverBikeFlameLeft: THREE.Mesh;
+  private hoverBikeFlameRight: THREE.Mesh;
+
+  // Flying Sky Pet Companion Rig (left shoulder opposite drone)
+  private skyPetGroup: THREE.Group;
+  private skyPetWingLeft: THREE.Mesh;
+  private skyPetWingRight: THREE.Mesh;
+  private skyPetTail: THREE.Mesh;
+  private skyPetHalo: THREE.Mesh;
+  private skyPetCrest: THREE.Mesh;
+  private skyPetBodyMat: THREE.MeshStandardMaterial;
+  private skyPetWingMat: THREE.MeshStandardMaterial;
+  private skyPetGlowMat: THREE.MeshBasicMaterial;
+  private skyPetLevel: number = 1;
+  private skyPetEquipped: boolean = false;
+
+  // Overhead Zipline Hook Beam
+  private ziplineHookBeam: THREE.Mesh;
+  private phantomAuraRing: THREE.Mesh;
+  private isZipliningVisual: boolean = false;
+  private isPhantomActive: boolean = false;
 
   // Animation timeline state
   public animState: HeroAnimationState = 'idle';
@@ -727,6 +752,143 @@ export class HeroCharacter {
     this.droneGroup.add(this.droneCrown);
 
     this.group.add(this.droneGroup);
+
+    // Flying Sky Pet Companion Rig (mythical winged spirit opposite drone on left shoulder)
+    this.skyPetGroup = new THREE.Group();
+    this.skyPetGroup.position.set(-1.05, 2.15, 0.25);
+    this.skyPetGroup.visible = false;
+
+    this.skyPetBodyMat = new THREE.MeshStandardMaterial({
+      color: 0x1e3a8a,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.45,
+      roughness: 0.28,
+      metalness: 0.4,
+    });
+    this.skyPetWingMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x67e8f9,
+      emissiveIntensity: 0.65,
+      roughness: 0.22,
+      metalness: 0.25,
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+    });
+    this.skyPetGlowMat = new THREE.MeshBasicMaterial({ color: 0x67e8f9 });
+
+    const petBody = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), this.skyPetBodyMat);
+    petBody.scale.set(0.95, 0.85, 1.32);
+    this.skyPetGroup.add(petBody);
+
+    const petHead = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), this.skyPetBodyMat);
+    petHead.position.set(0, 0.14, 0.28);
+    this.skyPetGroup.add(petHead);
+
+    const petEyeGeo = new THREE.SphereGeometry(0.036, 6, 6);
+    const petEyeL = new THREE.Mesh(petEyeGeo, this.skyPetGlowMat);
+    petEyeL.position.set(-0.075, 0.18, 0.42);
+    const petEyeR = new THREE.Mesh(petEyeGeo, this.skyPetGlowMat);
+    petEyeR.position.set(0.075, 0.18, 0.42);
+    this.skyPetGroup.add(petEyeL, petEyeR);
+
+    this.skyPetCrest = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.22, 5), this.skyPetGlowMat);
+    this.skyPetCrest.position.set(0, 0.34, 0.25);
+    this.skyPetCrest.rotation.x = -0.35;
+    this.skyPetGroup.add(this.skyPetCrest);
+
+    const petWingGeo = new THREE.BoxGeometry(0.62, 0.04, 0.34);
+    petWingGeo.translate(-0.31, 0, -0.05);
+    this.skyPetWingLeft = new THREE.Mesh(petWingGeo, this.skyPetWingMat);
+    this.skyPetWingLeft.position.set(-0.18, 0.08, 0.04);
+    this.skyPetGroup.add(this.skyPetWingLeft);
+
+    const petWingRightGeo = new THREE.BoxGeometry(0.62, 0.04, 0.34);
+    petWingRightGeo.translate(0.31, 0, -0.05);
+    this.skyPetWingRight = new THREE.Mesh(petWingRightGeo, this.skyPetWingMat);
+    this.skyPetWingRight.position.set(0.18, 0.08, 0.04);
+    this.skyPetGroup.add(this.skyPetWingRight);
+
+    this.skyPetTail = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.56, 6), this.skyPetWingMat);
+    this.skyPetTail.rotation.x = -Math.PI * 0.5;
+    this.skyPetTail.position.set(0, -0.03, -0.45);
+    this.skyPetGroup.add(this.skyPetTail);
+
+    this.skyPetHalo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.34, 0.025, 6, 20),
+      new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.72 })
+    );
+    this.skyPetHalo.rotation.x = Math.PI * 0.5;
+    this.skyPetHalo.position.set(0, 0.38, 0);
+    this.skyPetGroup.add(this.skyPetHalo);
+
+    this.group.add(this.skyPetGroup);
+
+    // Overhead Zipline Hook Beam (visible when latched onto an inter-island plasma zipline)
+    this.ziplineHookBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.045, 0.045, 1.45, 8),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.9 })
+    );
+    this.ziplineHookBeam.position.set(0, 2.38, 0);
+    this.ziplineHookBeam.visible = false;
+    this.group.add(this.ziplineHookBeam);
+
+    // Phantom Surge / Ultimate Aura Ring
+    this.phantomAuraRing = new THREE.Mesh(
+      new THREE.TorusGeometry(1.18, 0.06, 8, 28),
+      new THREE.MeshBasicMaterial({ color: 0xc084fc, transparent: true, opacity: 0.85 })
+    );
+    this.phantomAuraRing.rotation.x = Math.PI * 0.5;
+    this.phantomAuraRing.position.set(0, 1.05, 0);
+    this.phantomAuraRing.visible = false;
+    this.group.add(this.phantomAuraRing);
+
+    // Hover-Bike Turbo Transformation Rig (appears beneath hero during Hover-Bike segments)
+    this.hoverBikeGroup = new THREE.Group();
+    const bikeDeckMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      emissive: 0x0369a1,
+      emissiveIntensity: 0.65,
+      roughness: 0.25,
+      metalness: 0.85,
+    });
+    const bikeNeonMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    const bikeDeck = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.24, 2.55), bikeDeckMat);
+    bikeDeck.position.set(0, 0.26, 0.15);
+    this.hoverBikeGroup.add(bikeDeck);
+
+    const bikeNose = new THREE.Mesh(new THREE.ConeGeometry(0.46, 0.85, 6), bikeNeonMat);
+    bikeNose.rotation.x = Math.PI * 0.5;
+    bikeNose.position.set(0, 0.32, 1.65);
+    this.hoverBikeGroup.add(bikeNose);
+
+    const railTrimGeo = new THREE.BoxGeometry(0.1, 0.08, 2.45);
+    const leftTrim = new THREE.Mesh(railTrimGeo, bikeNeonMat);
+    leftTrim.position.set(-0.48, 0.34, 0.12);
+    this.hoverBikeGroup.add(leftTrim);
+    const rightTrim = new THREE.Mesh(railTrimGeo, bikeNeonMat);
+    rightTrim.position.set(0.48, 0.34, 0.12);
+    this.hoverBikeGroup.add(rightTrim);
+
+    const flameGeo = new THREE.ConeGeometry(0.16, 1.25, 8);
+    const flameMat = new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+    });
+    this.hoverBikeFlameLeft = new THREE.Mesh(flameGeo, flameMat);
+    this.hoverBikeFlameLeft.rotation.x = -Math.PI * 0.5;
+    this.hoverBikeFlameLeft.position.set(-0.28, 0.28, -1.6);
+    this.hoverBikeGroup.add(this.hoverBikeFlameLeft);
+
+    this.hoverBikeFlameRight = new THREE.Mesh(flameGeo, flameMat);
+    this.hoverBikeFlameRight.rotation.x = -Math.PI * 0.5;
+    this.hoverBikeFlameRight.position.set(0.28, 0.28, -1.6);
+    this.hoverBikeGroup.add(this.hoverBikeFlameRight);
+
+    this.hoverBikeGroup.visible = false;
+    this.group.add(this.hoverBikeGroup);
   }
 
   // Live cosmetic customization
@@ -849,6 +1011,48 @@ export class HeroCharacter {
     }
   }
 
+  public setHoverBikeActive(active: boolean) {
+    this.hoverBikeGroup.visible = active;
+    if (active) {
+      const flick = 0.85 + Math.sin(this.animTimer * 36) * 0.25;
+      this.hoverBikeFlameLeft.scale.set(1, flick, 1);
+      this.hoverBikeFlameRight.scale.set(1, flick, 1);
+    }
+  }
+
+  public applySkyPet(pet: SkyPetDefinition | null, level: number = 1) {
+    if (!pet || level < 1) {
+      this.skyPetEquipped = false;
+      this.skyPetGroup.visible = false;
+      return;
+    }
+    this.skyPetEquipped = true;
+    this.skyPetLevel = Math.max(1, Math.min(5, level));
+    this.skyPetGroup.visible = true;
+    this.skyPetBodyMat.color.set(pet.bodyColor);
+    this.skyPetBodyMat.emissive.set(pet.glowColor);
+    this.skyPetWingMat.color.set(pet.wingColor);
+    this.skyPetWingMat.emissive.set(pet.glowColor);
+    this.skyPetGlowMat.color.set(pet.accentColor);
+    const scaleBoost = 0.92 + (this.skyPetLevel - 1) * 0.08;
+    this.skyPetGroup.scale.setScalar(scaleBoost);
+    this.skyPetHalo.visible = this.skyPetLevel >= 2 || pet.rarity === 'epic' || pet.rarity === 'legendary';
+    this.skyPetCrest.visible = pet.species !== 'owl';
+  }
+
+  public setZipliningActive(active: boolean) {
+    this.isZipliningVisual = active;
+    this.ziplineHookBeam.visible = active;
+  }
+
+  public setUltimateAuraActive(active: boolean, colorHex: string = '#c084fc') {
+    this.isPhantomActive = active;
+    this.phantomAuraRing.visible = active;
+    if (active) {
+      (this.phantomAuraRing.material as THREE.MeshBasicMaterial).color.set(colorHex);
+    }
+  }
+
   public triggerAttack() {
     this.animState = 'attack';
     this.attackPhase = 0;
@@ -875,6 +1079,35 @@ export class HeroCharacter {
     const dFlap = Math.sin(this.animTimer * 11.5) * 0.22;
     this.droneWingLeft.rotation.z = 0.2 + dFlap;
     this.droneWingRight.rotation.z = -0.2 - dFlap;
+
+    // Animate Flying Sky Pet on left shoulder
+    if (this.skyPetEquipped) {
+      const pBob = Math.sin(this.animTimer * 3.8 + 1.2) * 0.2;
+      const pDrift = Math.sin(this.animTimer * 1.7) * 0.14;
+      this.skyPetGroup.position.set(
+        -1.08 + pDrift,
+        2.12 + pBob,
+        0.24 + Math.cos(this.animTimer * 2.0) * 0.12
+      );
+      const wingRate = speedForward > 10 ? 15 : 9;
+      const pFlap = Math.sin(this.animTimer * wingRate) * 0.58;
+      this.skyPetWingLeft.rotation.z = 0.12 + pFlap;
+      this.skyPetWingRight.rotation.z = -0.12 - pFlap;
+      this.skyPetTail.rotation.y = Math.sin(this.animTimer * 8) * 0.28;
+      this.skyPetHalo.rotation.z += dt * (2.4 + this.skyPetLevel * 0.4);
+    }
+
+    if (this.isZipliningVisual) {
+      const pulseHook = 0.88 + Math.sin(this.animTimer * 26) * 0.18;
+      this.ziplineHookBeam.scale.set(pulseHook, 1, pulseHook);
+    }
+
+    if (this.isPhantomActive) {
+      this.phantomAuraRing.rotation.z += dt * 7.5;
+      const pScale = 0.92 + Math.sin(this.animTimer * 12) * 0.16;
+      this.phantomAuraRing.scale.setScalar(pScale);
+      this.phantomAuraRing.position.y = 0.8 + Math.sin(this.animTimer * 6) * 0.35;
+    }
 
     // Pulse glowing visor and core
     const pulse = 0.85 + Math.sin(this.animTimer * 5) * 0.15;

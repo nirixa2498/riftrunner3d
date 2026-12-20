@@ -32,7 +32,9 @@ export type RewardedBonusType =
   | 'mystery_crate'
   | 'refresh_daily_quests'
   | 'battle_pass_xp'
-  | 'jackpot_double_up';
+  | 'jackpot_double_up'
+  | 'treasure_hint'
+  | 'scratch_card_bonus';
 
 interface RewardedBonusModalProps {
   rewardType: RewardedBonusType;
@@ -274,6 +276,22 @@ export const RewardedBonusModal: React.FC<RewardedBonusModalProps> = ({
           desc: 'Sponsor Jackpot Boost: Receive a full SECOND copy of your Boss Victory Jackpot Wheel prize!',
           cta: 'Double My Jackpot (2x)!',
           accentClass: 'bg-gradient-to-br from-amber-500/30 to-rose-500/25 border-amber-300/85 text-amber-200',
+          icon: <Sparkles className="w-8 h-8" />,
+        };
+      case 'treasure_hint':
+        return {
+          title: 'Instant Compass Reveal',
+          desc: 'Break the seal on your next locked Daily Treasure Map island chest immediately!',
+          cta: 'Unlock Next Sky Chest',
+          accentClass: 'bg-gradient-to-br from-amber-500/25 to-emerald-500/25 border-amber-300/85 text-amber-200',
+          icon: <Gift className="w-8 h-8" />,
+        };
+      case 'scratch_card_bonus':
+        return {
+          title: 'Bonus Lucky Scratch Card',
+          desc: 'Claim an extra 3x3 foil Scratch Card with guaranteed coins, crystals, and triple-match prizes!',
+          cta: 'Collect Bonus Card',
+          accentClass: 'bg-gradient-to-br from-fuchsia-500/25 to-amber-500/25 border-amber-300/85 text-amber-200',
           icon: <Sparkles className="w-8 h-8" />,
         };
     }

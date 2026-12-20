@@ -11,6 +11,9 @@ import { soundManager } from './audio';
 import { vibrationManager } from './vibration';
 import { ScreenShakeUtility } from './screenShake';
 import { getDifficultyTuning } from './levels';
+import { RelicBuildModifiers } from './relics';
+import { SkyPetModifiers } from './skyPets';
+import { getUltimateStats, UltimateId } from './ultimates';
 
 export interface InputState {
   moveX: number; // -1 (left) to 1 (right) continuous joystick / held key
@@ -24,6 +27,7 @@ export interface InputState {
   dashPressed: boolean;
   attack: boolean;
   attackPressed: boolean;
+  ultimatePressed?: boolean;
 }
 
 const _heroCenter = new THREE.Vector3();
@@ -99,6 +103,24 @@ export class PhysicsEngine {
   private lastSupplyDropMilestone: number = 0;
   private droneCoinPullBonus: number = 0;
   private droneScoreBonusMult: number = 0;
+  private activeHoverBikeZoneId: string | null = null;
+  private activeComboBonusSec: number = 0;
+  private activeDodgeEnergyRestore: number = 0;
+
+  // Inter-Island Energy Zipline state
+  private activeZiplineId: string | null = null;
+  private ziplineScoreAccum: number = 0;
+  private ziplineSparkAccum: number = 0;
+
+  // Active Ultimate Ability Deck runtime
+  private ultimateCharge: number = 35;
+  private ultimateActiveTimer: number = 0;
+  private ultimateActiveMax: number = 5.0;
+  private ultimateMeteorAccum: number = 0;
+
+  // Sky Pet active timers
+  private petShieldTimer: number = 0;
+  private petBossBoltTimer: number = 0;
 
   // Hero Bounding Box
   public heroBox: THREE.Box3 = new THREE.Box3();
@@ -138,6 +160,17 @@ export class PhysicsEngine {
     this.grappleStartY = 0;
     this.activeGravityTunnelId = null;
     this.lastSupplyDropMilestone = 0;
+    this.activeHoverBikeZoneId = null;
+    this.activeZiplineId = null;
+    this.ziplineScoreAccum = 0;
+    this.ziplineSparkAccum = 0;
+    this.ultimateCharge = 35;
+    this.ultimateActiveTimer = 0;
+    this.ultimateMeteorAccum = 0;
+    this.petShieldTimer = 0;
+    this.petBossBoltTimer = 0;
+    this.activeComboBonusSec = 0;
+    this.activeDodgeEnergyRestore = 0;
     this.screenShakeUtil.reset();
     this.currentLane = 0;
     this.laneCooldownTimer = 0;
@@ -186,8 +219,19 @@ export class PhysicsEngine {
     this.activeGrappleId = null;
     this.grappleCooldown = 0;
     this.activeGravityTunnelId = null;
+    this.activeHoverBikeZoneId = null;
     stats.isGrappling = false;
     stats.isGravityFlipped = false;
+    stats.isHoverBiking = false;
+    stats.activeWeatherHazard = null;
+    stats.bonusRealmState = null;
+    stats.pursuitBossState = null;
+    stats.isZiplining = false;
+    this.activeZiplineId = null;
+    this.ultimateActiveTimer = 0;
+    hero.setHoverBikeActive(false);
+    hero.setZipliningActive(false);
+    hero.setUltimateAuraActive(false);
     world.hideGrappleRope();
   }
 
@@ -247,7 +291,8 @@ export class PhysicsEngine {
       5.0,
       Number((1.0 + Math.floor(stats.comboCount / 4) * 0.5).toFixed(1))
     );
-    stats.comboMaxTime = Math.max(2.0, 3.2 - Math.min(1.0, stats.difficultyTier * 0.15));
+    stats.comboMaxTime =
+      Math.max(2.0, 3.2 - Math.min(1.0, stats.difficultyTier * 0.15)) + this.activeComboBonusSec;
     stats.comboTimer = stats.comboMaxTime;
 
     soundManager.setComboMultiplier(stats.comboMultiplier);
@@ -378,21 +423,59 @@ export class PhysicsEngine {
     isTutorial: boolean = false,
     jumpBoostMultiplier: number = 1.0,
     isBossRush: boolean = false,
-    masteryMods?: HeroMasteryModifiers
+    masteryMods?: HeroMasteryModifiers,
+    relicMods?: RelicBuildModifiers,
+    petMods?: SkyPetModifiers,
+    ultimateCfg?: { id: UltimateId; tier: number }
   ): { died: boolean; reachedGoal: boolean; bossDefeated: boolean } {
     let died = false;
     let reachedGoal = false;
     let bossDefeated = false;
 
-    const mDamageMult = masteryMods?.damageMult ?? 1.0;
+    const pComboBonus = petMods?.comboTimeBonusSec ?? 0;
+    const pUltChargeMult = petMods?.ultChargeMult ?? 1.0;
+    const pEnergyRegen = petMods?.energyRegenPerSec ?? 0;
+    const pBossBoltDmg = petMods?.bossBoltDamage ?? 0;
+    const pShieldSec = petMods?.periodicShieldSec ?? 0;
+    const pCoinPull = petMods?.coinPulseRadius ?? 0;
+
+    this.activeComboBonusSec = (relicMods?.comboTimeBonusSec ?? 0) + pComboBonus;
+    this.activeDodgeEnergyRestore = relicMods?.dodgeEnergyRestore ?? 0;
+    const rComboScoreMult = relicMods?.comboScoreMult ?? 1.0;
+    const rEnergyRegenMult = relicMods?.energyRegenMult ?? 1.0;
+    const rBossDamageMult = relicMods?.bossDamageMult ?? 1.0;
+    const rPursuitDmgBonus = relicMods?.pursuitDamageBonus ?? 0;
+    const rBossHealOnDefeat = relicMods?.bossHealOnDefeat ?? 0;
+    const rBonusRealmLootMult = relicMods?.bonusRealmLootMult ?? 1.0;
+    const effectiveJumpBoost = jumpBoostMultiplier + (relicMods?.jumpBoostBonus ?? 0);
+    const effectiveEnergyRegen = energyRegenRate * rEnergyRegenMult + pEnergyRegen;
+
+    const ultSpec = getUltimateStats(
+      ultimateCfg?.id ?? 'chrono_freeze',
+      ultimateCfg?.tier ?? 1
+    );
+    const isUltActiveBefore = this.ultimateActiveTimer > 0;
+    if (isUltActiveBefore) {
+      this.ultimateActiveTimer = Math.max(0, this.ultimateActiveTimer - dt);
+      if (ultSpec.def.id === 'chrono_freeze') {
+        dt = dt * ultSpec.timeScale;
+      }
+    }
+    const effectiveMagnetBonus =
+      pCoinPull + (isUltActiveBefore && ultSpec.def.id === 'phantom_surge' ? ultSpec.magnetBonus : 0);
+    if (effectiveMagnetBonus > 0) {
+      magnetRadius += effectiveMagnetBonus;
+    }
+
+    const mDamageMult = (masteryMods?.damageMult ?? 1.0) * rBossDamageMult;
     const mWeakPointCritMult = masteryMods?.weakPointCritMult ?? 1.0;
     const mParryBonus = masteryMods?.parryWindowBonus ?? 0;
-    const mGlideFuelMult = masteryMods?.glideFuelMult ?? 1.0;
-    const mMagnetBonus = masteryMods?.magnetBonusRadius ?? 0;
-    const mCoinMult = masteryMods?.coinMult ?? 1.0;
-    const mCrystalMult = masteryMods?.crystalMult ?? 1.0;
+    const mGlideFuelMult = (masteryMods?.glideFuelMult ?? 1.0) * (relicMods?.glideFuelMult ?? 1.0);
+    const mMagnetBonus = (masteryMods?.magnetBonusRadius ?? 0) + (relicMods?.magnetBonusRadius ?? 0);
+    const mCoinMult = (masteryMods?.coinMult ?? 1.0) * (relicMods?.coinYieldMult ?? 1.0);
+    const mCrystalMult = (masteryMods?.crystalMult ?? 1.0) * (relicMods?.crystalYieldMult ?? 1.0);
     const mGrindEnergyRegen = masteryMods?.grindEnergyRegenPerSec ?? 0;
-    const mDamageTakenMult = masteryMods?.damageTakenMult ?? 1.0;
+    const mDamageTakenMult = (masteryMods?.damageTakenMult ?? 1.0) * (relicMods?.damageTakenMult ?? 1.0);
     const mDashSmashRefund = masteryMods?.dashSmashRefund ?? 0;
     const mBossPhaseHeal = masteryMods?.bossPhaseHeal ?? 0;
     const effectiveSwordMult = swordDamageMultiplier * mDamageMult;
@@ -442,9 +525,9 @@ export class PhysicsEngine {
       this.speedBoostTimer -= dt;
     }
 
-    // 3. Recharge Dash Energy dynamically using upgraded capacitor rate
+    // 3. Recharge Dash Energy dynamically using upgraded capacitor rate + relic boost
     if (stats.currentEnergy < stats.maxEnergy && !stats.isDashing) {
-      stats.currentEnergy = Math.min(stats.maxEnergy, stats.currentEnergy + dt * energyRegenRate);
+      stats.currentEnergy = Math.min(stats.maxEnergy, stats.currentEnergy + dt * effectiveEnergyRegen);
     }
 
     // 3b. Combo timer decay & Power-Up timers decay
@@ -577,7 +660,8 @@ export class PhysicsEngine {
       activeOrbMult *
       (stats.feverTimer > 0 ? 2 : 1) *
       permanentStreakMult *
-      overdriveScoreBoost;
+      overdriveScoreBoost *
+      rComboScoreMult;
 
     if (wantsAttack && !stats.isAttacking) {
       stats.isAttacking = true;
@@ -692,6 +776,39 @@ export class PhysicsEngine {
             if (this.handleBossDefeat(world, stats, pos, activeScoreBoost, isBossRush)) {
               bossDefeated = true;
             }
+          }
+        }
+      }
+
+      // Launch Blade Wave against Giant Sky Boss Pursuit if active
+      if (world.pursuitBoss && world.pursuitBoss.active && !(world.boss && world.boss.state.active)) {
+        const pb = world.pursuitBoss;
+        const shotLane: -1 | 0 | 1 = pos.x < -1.3 ? -1 : pos.x > 1.3 ? 1 : 0;
+        world.launchBladeWave(pos, 0xf43f5e, effectiveSwordMult, shotLane);
+        if (shotLane === pb.lane) {
+          pb.hitCount += 1 + rPursuitDmgBonus;
+          world.spawnBossHitExplosion(pb.group.position, 0xf43f5e, false);
+          soundManager.playHit();
+          vibrationManager.vibrateBossHit();
+          this.triggerHitStop(0.045);
+          stats.score += Math.round(220 * stats.comboMultiplier * activeScoreBoost);
+          this.registerCombo(stats, 2, world, pos);
+          if (pb.hitCount >= pb.maxHits) {
+            const banishPos = pb.group.position.clone();
+            world.spawnBossHitExplosion(banishPos, 0xfde047, true);
+            world.disposePursuitBoss();
+            stats.crystals += 2;
+            stats.score += Math.round(850 * stats.comboMultiplier * activeScoreBoost);
+            if (rBossHealOnDefeat > 0) {
+              stats.currentHealth = Math.min(stats.maxHealth, stats.currentHealth + rBossHealOnDefeat);
+            }
+            stats.worldAlert = {
+              title: '⚔ SKY TITAN BANISHED! +2 CRYSTALS & MASSIVE BONUS!',
+              tone: 'amber',
+              id: Math.round(nowMs) + 93,
+            };
+            soundManager.playBossDefeat();
+            vibrationManager.vibrateVictory();
           }
         }
       }
@@ -917,7 +1034,7 @@ export class PhysicsEngine {
 
     if (this.jumpBufferTimer > 0) {
       if (this.coyoteTimer > 0 || stats.isGrinding || stats.isWallRunning) {
-        this.velocity.y = this.jumpVelocity * jumpBoostMultiplier;
+        this.velocity.y = this.jumpVelocity * effectiveJumpBoost;
         this.coyoteTimer = 0;
         this.jumpBufferTimer = 0;
         stats.grounded = false;
@@ -939,7 +1056,7 @@ export class PhysicsEngine {
         vibrationManager.vibrateJump();
         this.recordReactionIfDodging(world, pos.z, stats);
       } else if (stats.canDoubleJump && !stats.grounded) {
-        this.velocity.y = this.doubleJumpVelocity * jumpBoostMultiplier;
+        this.velocity.y = this.doubleJumpVelocity * effectiveJumpBoost;
         stats.canDoubleJump = false;
         stats.isGliding = false;
         this.jumpBufferTimer = 0;
@@ -1108,8 +1225,15 @@ export class PhysicsEngine {
     pos.z += this.velocity.z * dt;
     pos.y += this.velocity.y * dt;
 
-    // Map currentLane (-1 = Left, 0 = Center, +1 = Right) to (-currentLane * laneWidth) + subtle weather wind gust offset
-    const targetLaneX = -this.currentLane * this.laneWidth + weatherMod.windForceX;
+    // Map currentLane (-1 = Left, 0 = Center, +1 = Right) to (-currentLane * laneWidth) + weather & storm wind gust push
+    const activeWindZone = world.windGustZones.find(
+      (wg) => pos.z >= wg.zStart && pos.z <= wg.zEnd
+    );
+    const stormWindShift =
+      activeWindZone && !stats.isHoverBiking && !stats.isGrinding && !stats.isWallRunning && !stats.isGrappling
+        ? activeWindZone.dir * 0.92
+        : 0;
+    const targetLaneX = -this.currentLane * this.laneWidth + weatherMod.windForceX + stormWindShift;
     const dxToLane = targetLaneX - pos.x;
     pos.x = THREE.MathUtils.damp(pos.x, targetLaneX, 15, dt);
 
@@ -1481,7 +1605,300 @@ export class PhysicsEngine {
       }
     }
 
-    if (!onSkyRail && !isGrapplingNow && !matchedTunnel) {
+    // 10g. Hover-Bike Turbo Transformation Segments
+    const matchedBike = world.hoverBikeZones.find(
+      (hb) => pos.z >= hb.zStart - 0.5 && pos.z <= hb.zEnd + 0.5
+    );
+    if (matchedBike) {
+      if (this.activeHoverBikeZoneId !== matchedBike.id) {
+        this.activeHoverBikeZoneId = matchedBike.id;
+        this.speedBoostTimer = Math.max(this.speedBoostTimer, 2.2);
+        stats.score += Math.round(
+          160 * stats.comboMultiplier * activeScoreBoost * (1 + this.droneScoreBonusMult)
+        );
+        this.registerCombo(stats, 1, world, pos);
+        this.triggerHitStop(0.03);
+        soundManager.playRiftDash();
+        vibrationManager.vibrateSkyFever();
+      }
+      this.speedBoostTimer = Math.max(this.speedBoostTimer, 0.55);
+      stats.currentEnergy = Math.min(stats.maxEnergy, stats.currentEnergy + dt * 18);
+      stats.isHoverBiking = true;
+      hero.setHoverBikeActive(true);
+    } else {
+      this.activeHoverBikeZoneId = null;
+      stats.isHoverBiking = false;
+      hero.setHoverBikeActive(false);
+    }
+
+    // 10h. Storm Weather Hazards (Lightning Strike telegraphs & Crosswind Gust alerts)
+    let nextHazardAlert: PlayerStats['activeWeatherHazard'] = null;
+    const insideWindZone = world.windGustZones.find(
+      (wg) => pos.z >= wg.zStart && pos.z <= wg.zEnd
+    );
+    if (insideWindZone) {
+      nextHazardAlert = {
+        kind: 'wind',
+        label: insideWindZone.dir > 0 ? 'CROSSWIND GUST →' : '← CROSSWIND GUST',
+        dir: insideWindZone.dir,
+      };
+    }
+
+    for (const ls of world.lightningStrikes) {
+      const dz = ls.z - pos.z;
+      if (dz < 18 && dz > -1.5) {
+        if (!nextHazardAlert || ls.boltActive) {
+          nextHazardAlert = {
+            kind: 'lightning',
+            label: ls.boltActive ? '⚡ LIGHTNING STRIKE!' : '⚡ LIGHTNING TARGET AHEAD',
+          };
+        }
+      }
+      if (Math.abs(pos.z - ls.z) <= ls.radius && Math.abs(pos.x - ls.x) <= ls.radius && pos.y < 3.2) {
+        if (ls.boltActive && !ls.hitPlayer && !stats.isInvulnerable && !stats.isDashing) {
+          ls.hitPlayer = true;
+          world.spawnPickupBurst(pos, 0xfef08a);
+          this.applyObstacleDamage(stats, isTutorial ? 5 : 22, pos, world, mDamageTakenMult);
+        }
+      } else if (pos.z > ls.z + 1.8 && !ls.hitPlayer && !ls.dodgedAwarded) {
+        ls.dodgedAwarded = true;
+        stats.score += Math.round(75 * stats.comboMultiplier * activeScoreBoost);
+        this.registerCombo(stats, 1, world, pos);
+      }
+    }
+    stats.activeWeatherHazard = nextHazardAlert;
+    stats.skyPhaseLabel = world.getSkyPhaseLabel();
+    stats.worldThemeLabel = world.getWorldThemeLabel();
+
+    // 10i. Portal Rift Gates -> Bonus Sky Realms
+    for (const pg of world.portalGates) {
+      if (pg.entered) continue;
+      if (
+        Math.abs(pos.z - pg.z) < 1.35 &&
+        Math.abs(pos.x - pg.x) < 1.48 &&
+        pos.y < 3.6
+      ) {
+        pg.entered = true;
+        pg.mesh.visible = false;
+        world.activateBonusSkyRealm(pg.realmKind, pos.z);
+        this.invulnerableTimer = Math.max(this.invulnerableTimer, 1.25);
+        this.speedBoostTimer = Math.max(this.speedBoostTimer, 2.4);
+        const realmBonus = Math.round(
+          280 * rBonusRealmLootMult * stats.comboMultiplier * activeScoreBoost
+        );
+        stats.score += realmBonus;
+        stats.crystals += 1;
+        this.registerCombo(stats, 3, world, pos);
+        this.triggerHitStop(0.045);
+        this.screenShakeUtil.triggerImpact(0.28, 0.22);
+        world.spawnRiftDashShockwave(pos, true);
+        soundManager.playVictory();
+        vibrationManager.vibrateSkyFever();
+      }
+    }
+
+    if (world.bonusRealmTimer > 0 && world.bonusRealmKind) {
+      stats.bonusRealmState = {
+        active: true,
+        label: world.bonusRealmLabel || 'Bonus Sky Realm',
+        kind: world.bonusRealmKind,
+        timeLeft: Number(world.bonusRealmTimer.toFixed(1)),
+        maxTime: world.bonusRealmMaxTime,
+      };
+    } else {
+      stats.bonusRealmState = null;
+    }
+
+    // 10j. Giant Sky Boss Pursuit Projectiles & HUD Sync
+    if (world.pursuitBoss && world.pursuitBoss.active) {
+      const pb = world.pursuitBoss;
+      for (const proj of pb.projectiles) {
+        if (!proj.active) continue;
+        proj.pos.z -= proj.speed * dt;
+        proj.mesh.position.copy(proj.pos);
+        if (
+          !stats.isDashing &&
+          !stats.isInvulnerable &&
+          Math.abs(proj.pos.z - pos.z) < 1.25 &&
+          Math.abs(proj.pos.x - pos.x) < 1.15 &&
+          Math.abs(proj.pos.y - (pos.y + 0.9)) < 1.45
+        ) {
+          proj.active = false;
+          proj.mesh.visible = false;
+          world.spawnPickupBurst(proj.pos, 0xf43f5e);
+          this.applyObstacleDamage(stats, isTutorial ? 5 : 22, pos, world, mDamageTakenMult);
+        } else if (proj.pos.z < pos.z - 2.5) {
+          proj.active = false;
+          proj.mesh.visible = false;
+          stats.score += Math.round(90 * stats.comboMultiplier * activeScoreBoost);
+          this.registerCombo(stats, 1, world, pos);
+        }
+      }
+      stats.pursuitBossState = {
+        active: true,
+        title: pb.title,
+        timeLeft: Number(pb.durationRemaining.toFixed(1)),
+        maxTime: pb.maxDuration,
+        hits: pb.hitCount,
+        maxHits: pb.maxHits,
+        incomingLane: pb.lane,
+      };
+    } else {
+      stats.pursuitBossState = null;
+    }
+
+    // 10k. Inter-Island Energy Ziplines (twin glowing overhead sky cables)
+    let onEnergyZipline = false;
+    for (const ez of world.energyZiplines) {
+      if (
+        pos.z >= ez.zStart - 1.4 &&
+        pos.z <= ez.zEnd + 0.3 &&
+        Math.abs(pos.x - ez.x) <= 1.85 &&
+        pos.y >= 1.25
+      ) {
+        if (this.activeZiplineId !== ez.id) {
+          this.activeZiplineId = ez.id;
+          soundManager.playRailLatch();
+          vibrationManager.vibrateJump();
+          this.registerCombo(stats, 2, world, pos);
+          this.ultimateCharge = Math.min(100, this.ultimateCharge + 8 * pUltChargeMult);
+        }
+        onEnergyZipline = true;
+        pos.x = THREE.MathUtils.damp(pos.x, ez.x, 14, dt);
+        const rideY = ez.y - 1.75;
+        pos.y = THREE.MathUtils.damp(pos.y, rideY, 16, dt);
+        this.velocity.y = 0;
+        onPlatform = true;
+        this.ziplineScoreAccum += dt;
+        this.ziplineSparkAccum += dt;
+        if (this.ziplineScoreAccum >= 0.25) {
+          this.ziplineScoreAccum = 0;
+          stats.score += Math.round(35 * stats.comboMultiplier * activeScoreBoost);
+          this.ultimateCharge = Math.min(100, this.ultimateCharge + 2.5 * pUltChargeMult);
+        }
+        if (this.ziplineSparkAccum >= 0.08) {
+          this.ziplineSparkAccum = 0;
+          world.emitSparkRing(new THREE.Vector3(pos.x, ez.y, pos.z), ez.colorHex, 1.35, 0.22);
+          soundManager.playRailGrindSpark();
+        }
+        break;
+      }
+    }
+    if (!onEnergyZipline && this.activeZiplineId !== null) {
+      this.activeZiplineId = null;
+      this.speedBoostTimer = Math.max(this.speedBoostTimer, 1.1);
+      this.velocity.y = Math.max(this.velocity.y, 9.5);
+    }
+    stats.isZiplining = onEnergyZipline;
+    hero.setZipliningActive(onEnergyZipline);
+
+    // 10l. Sky Pet Active Perks (Periodic Shield & Auto Boss Plasma Bolt)
+    if (pShieldSec > 0 && !stats.hasShield) {
+      this.petShieldTimer += dt;
+      if (this.petShieldTimer >= pShieldSec) {
+        this.petShieldTimer = 0;
+        stats.hasShield = true;
+        world.emitSparkRing(pos, 0x34d399, 3.2, 0.35);
+        soundManager.playPowerupShield();
+      }
+    } else if (stats.hasShield) {
+      this.petShieldTimer = 0;
+    }
+
+    if (pBossBoltDmg > 0 && ((world.boss && world.boss.state.active) || (world.pursuitBoss && world.pursuitBoss.active))) {
+      this.petBossBoltTimer += dt;
+      if (this.petBossBoltTimer >= 3.8) {
+        this.petBossBoltTimer = 0;
+        if (world.boss && world.boss.state.active) {
+          world.boss.state.currentHealth = Math.max(0, world.boss.state.currentHealth - pBossBoltDmg);
+          world.emitSparkRing(world.boss.group.position, 0xe879f9, 3.6, 0.36);
+        }
+        if (world.pursuitBoss && world.pursuitBoss.active) {
+          world.pursuitBoss.hitCount = Math.min(world.pursuitBoss.maxHits, world.pursuitBoss.hitCount + 1);
+          world.emitSparkRing(world.pursuitBoss.group.position, 0xe879f9, 3.4, 0.34);
+        }
+      }
+    }
+
+    // 10m. Active Ultimate Ability Deck (charge, trigger, VFX & combat effects)
+    if (this.ultimateActiveTimer <= 0) {
+      const chargeRate =
+        (stats.isZiplining || stats.isGrinding ? 9.5 : stats.comboCount >= 5 ? 7.8 : 5.4) *
+        pUltChargeMult;
+      this.ultimateCharge = Math.min(100, this.ultimateCharge + dt * chargeRate);
+    }
+
+    if (input.ultimatePressed && this.ultimateCharge >= 100 && this.ultimateActiveTimer <= 0) {
+      this.ultimateCharge = 0;
+      this.ultimateActiveTimer = ultSpec.durationSec;
+      this.ultimateActiveMax = ultSpec.durationSec;
+      this.ultimateMeteorAccum = 0;
+      soundManager.playUltimateActivate(ultSpec.def.id);
+      vibrationManager.vibrateSkyFever();
+      this.screenShakeUtil.triggerImpact(0.36, 0.28);
+      hero.setUltimateAuraActive(true, ultSpec.def.accentHex);
+
+      if (ultSpec.def.id === 'chrono_freeze') {
+        world.spawnChronoFreezePulse(pos);
+      } else if (ultSpec.def.id === 'solar_nova') {
+        world.spawnSolarNovaWave(pos, 0xfacc15);
+        const cleared = world.destroyObstaclesInRange(pos.z - 2, pos.z + ultSpec.clearRange);
+        stats.obstaclesCleared += cleared;
+        stats.score += cleared * 120 + 400;
+        stats.currentHealth = Math.min(stats.maxHealth, stats.currentHealth + ultSpec.healAmount);
+        stats.currentEnergy = stats.maxEnergy;
+      } else if (ultSpec.def.id === 'phantom_surge') {
+        this.invulnerableTimer = Math.max(this.invulnerableTimer, ultSpec.durationSec + 0.5);
+        this.speedBoostTimer = Math.max(this.speedBoostTimer, ultSpec.durationSec);
+        world.spawnRiftDashShockwave(pos, true);
+      } else if (ultSpec.def.id === 'meteor_rain') {
+        world.spawnMeteorRainStrike(pos);
+      }
+
+      if (world.boss && world.boss.state.active) {
+        world.boss.state.currentHealth = Math.max(0, world.boss.state.currentHealth - ultSpec.bossDamage);
+        world.emitSparkRing(world.boss.group.position, ultSpec.def.accentColorNum, 5.2, 0.45);
+      }
+      if (world.pursuitBoss && world.pursuitBoss.active) {
+        world.pursuitBoss.hitCount = Math.min(
+          world.pursuitBoss.maxHits,
+          world.pursuitBoss.hitCount + (ultSpec.def.id === 'solar_nova' || ultSpec.def.id === 'meteor_rain' ? 2 : 1)
+        );
+      }
+    }
+
+    if (this.ultimateActiveTimer > 0) {
+      stats.score += Math.round(dt * 95 * ultSpec.scoreMult);
+      if (ultSpec.def.id === 'phantom_surge') {
+        this.invulnerableTimer = Math.max(this.invulnerableTimer, 0.35);
+      } else if (ultSpec.def.id === 'meteor_rain') {
+        this.ultimateMeteorAccum += dt;
+        if (this.ultimateMeteorAccum >= 0.32) {
+          this.ultimateMeteorAccum = 0;
+          world.spawnMeteorRainStrike(pos);
+          const smashed = world.destroyObstaclesInRange(pos.z + 2, pos.z + 32);
+          if (smashed > 0) {
+            stats.obstaclesCleared += smashed;
+            stats.score += smashed * 95;
+          }
+        }
+      }
+    } else if (isUltActiveBefore) {
+      hero.setUltimateAuraActive(false);
+    }
+
+    stats.ultimateState = {
+      id: ultSpec.def.id,
+      label: ultSpec.def.name,
+      accentHex: ultSpec.def.accentHex,
+      charge: Math.round(this.ultimateCharge),
+      isReady: this.ultimateCharge >= 100 && this.ultimateActiveTimer <= 0,
+      isActive: this.ultimateActiveTimer > 0,
+      timeLeft: Number(this.ultimateActiveTimer.toFixed(1)),
+      maxDuration: this.ultimateActiveMax,
+    };
+
+    if (!onSkyRail && !onEnergyZipline && !isGrapplingNow && !matchedTunnel) {
       for (const plat of world.platforms) {
         if (plat.isCollapsed) {
           if (pos.z >= plat.zCenter - 16 && pos.z <= plat.zEnd + 1) {
@@ -1796,6 +2213,12 @@ export class PhysicsEngine {
           this.nearMissIds.add(obs.id);
           const nearMissBonus = Math.round(35 * stats.comboMultiplier * activeScoreBoost);
           stats.score += nearMissBonus;
+          if (this.activeDodgeEnergyRestore > 0) {
+            stats.currentEnergy = Math.min(
+              stats.maxEnergy,
+              stats.currentEnergy + this.activeDodgeEnergyRestore
+            );
+          }
           stats.lastNearMiss = {
             bonus: nearMissBonus,
             id: Math.floor(performance.now() * 100) + this.nearMissIds.size,

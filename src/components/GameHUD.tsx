@@ -36,6 +36,7 @@ import { BOSS_RUSH_LEVEL_ID, ENDLESS_LEVEL_ID } from '../game/levels';
 import { soundManager } from '../game/audio';
 import { vibrationManager } from '../game/vibration';
 import { ComboMeter } from './ComboMeter';
+import { AnimeSpeedOverlay } from './AnimeSpeedOverlay';
 import { NeonAuraOverlay } from './NeonAuraOverlay';
 
 interface GameHUDProps {
@@ -53,6 +54,7 @@ interface GameHUDProps {
   onPause: () => void;
   onCycleAtmosphere?: () => void;
   onSkipTutorial?: () => void;
+  onTriggerUltimate?: () => void;
 }
 
 const RING_RADIUS = 14;
@@ -137,6 +139,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
   onPause,
   onCycleAtmosphere,
   onSkipTutorial,
+  onTriggerUltimate,
 }) => {
   const hpPercent = Math.max(0, Math.min(100, (playerStats.currentHealth / playerStats.maxHealth) * 100));
   const energyPercent = Math.max(0, Math.min(100, (playerStats.currentEnergy / playerStats.maxEnergy) * 100));
@@ -660,9 +663,13 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
             streakBonusPct > 0 ||
             playerStats.overdriveMode ||
             playerStats.isGrinding ||
+            playerStats.isZiplining ||
             playerStats.isWallRunning ||
             playerStats.isGrappling ||
             playerStats.isGravityFlipped ||
+            playerStats.isHoverBiking ||
+            playerStats.activeWeatherHazard ||
+            playerStats.bonusRealmState?.active ||
             (playerStats.speedGateChain || 0) > 0 ||
             playerStats.ghostActive) && (
             <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 max-w-[185px] sm:max-w-[360px]">
@@ -739,6 +746,13 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                 </div>
               )}
 
+              {playerStats.isZiplining && (
+                <div className="flex items-center gap-1 px-2 py-1 rounded-xl bg-cyan-950/92 border border-cyan-300/90 text-cyan-100 text-[10px] font-game font-black uppercase whitespace-nowrap shadow-[0_0_14px_rgba(34,211,238,0.55)] animate-pulse">
+                  <Zap className="w-3 h-3 text-amber-300" />
+                  <span>ZIPLINE · BOOST</span>
+                </div>
+              )}
+
               {playerStats.isWallRunning && (
                 <div className="flex items-center gap-1 px-2 py-1 rounded-xl bg-purple-950/92 border border-fuchsia-400/90 text-fuchsia-100 text-[10px] font-game font-black uppercase whitespace-nowrap shadow-[0_0_14px_rgba(232,121,249,0.55)] animate-pulse">
                   <Wind className="w-3 h-3 text-fuchsia-300" />
@@ -758,6 +772,45 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                   <ArrowUpDown className="w-3 h-3 text-cyan-300" />
                   <span>GRAVITY FLIP · 1.30X</span>
                 </div>
+              )}
+
+              {playerStats.isHoverBiking && (
+                <div className="flex items-center gap-1 px-2 py-1 rounded-xl bg-amber-950/95 border border-amber-300/95 text-amber-100 text-[10px] font-game font-black uppercase whitespace-nowrap shadow-[0_0_18px_rgba(250,204,21,0.7)] animate-pulse">
+                  <Zap className="w-3 h-3 text-cyan-300" />
+                  <span>HOVER-BIKE · 1.42X</span>
+                </div>
+              )}
+
+              {playerStats.activeWeatherHazard && (
+                <div
+                  className={`flex items-center gap-1 px-2 py-1 rounded-xl border text-[10px] font-game font-black uppercase whitespace-nowrap animate-pulse ${
+                    playerStats.activeWeatherHazard.kind === 'lightning'
+                      ? 'bg-amber-950/95 border-amber-300 text-amber-200 shadow-[0_0_16px_rgba(250,204,21,0.6)]'
+                      : 'bg-teal-950/95 border-teal-300 text-teal-100 shadow-[0_0_16px_rgba(45,212,191,0.55)]'
+                  }`}
+                >
+                  {playerStats.activeWeatherHazard.kind === 'lightning' ? (
+                    <Zap className="w-3 h-3 text-yellow-300" />
+                  ) : (
+                    <Wind className="w-3 h-3 text-teal-300" />
+                  )}
+                  <span>{playerStats.activeWeatherHazard.label}</span>
+                </div>
+              )}
+
+              {playerStats.bonusRealmState?.active && (
+                <PowerUpRingBadge
+                  label="SKY REALM"
+                  timerText={`${playerStats.bonusRealmState.timeLeft.toFixed(1)}s`}
+                  fraction={
+                    playerStats.bonusRealmState.timeLeft /
+                    Math.max(1, playerStats.bonusRealmState.maxTime)
+                  }
+                  trackColorClass="stroke-amber-950/90"
+                  strokeColorClass="stroke-amber-300"
+                  cardBorderClass="bg-amber-950/92 border-amber-300/85 shadow-[0_0_16px_rgba(250,204,21,0.45)]"
+                  icon={<Orbit className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300" />}
+                />
               )}
 
               {(playerStats.speedGateChain || 0) > 0 && (
@@ -891,6 +944,108 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
           </div>
         )}
 
+        {!bossState?.active && playerStats.pursuitBossState?.active && (
+          <div className="animate-hud-smooth-reveal fixed top-[max(3.1rem,calc(env(safe-area-inset-top)+2.7rem))] sm:top-[max(0.45rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-30 pointer-events-none flex flex-col items-center hud-neon-panel-rose border rounded-xl px-3 py-1.5 w-[min(78vw,17.5rem)] sm:w-[20.5rem]">
+            <div className="flex items-center justify-between w-full gap-2 text-[10px] sm:text-[11px] font-cyber font-bold text-rose-200">
+              <span className="flex items-center gap-1.5 truncate">
+                <Swords className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                {playerStats.pursuitBossState.title}
+              </span>
+              <span className="tabular-nums text-white shrink-0">
+                {playerStats.pursuitBossState.hits}/{playerStats.pursuitBossState.maxHits} Hits ·{' '}
+                {playerStats.pursuitBossState.timeLeft.toFixed(1)}s
+              </span>
+            </div>
+            <div className="w-full h-1.5 bg-slate-900/95 rounded-full overflow-hidden border border-rose-500/60 mt-1">
+              <div
+                style={{
+                  width: `${Math.max(
+                    0,
+                    ((playerStats.pursuitBossState.maxHits - playerStats.pursuitBossState.hits) /
+                      Math.max(1, playerStats.pursuitBossState.maxHits)) *
+                      100
+                  )}%`,
+                }}
+                className="h-full bg-gradient-to-r from-rose-500 to-amber-400 transition-all duration-150 rounded-full"
+              />
+            </div>
+            <div className="flex items-center justify-between w-full mt-0.5 text-[9px] font-cyber font-bold uppercase text-amber-200">
+              <span>
+                Target Lane:{' '}
+                {playerStats.pursuitBossState.incomingLane === -1
+                  ? 'Left'
+                  : playerStats.pursuitBossState.incomingLane === 1
+                  ? 'Right'
+                  : 'Center'}
+              </span>
+              <span className="text-slate-300">Slash to Banish</span>
+            </div>
+          </div>
+        )}
+
+        {/* Active Ultimate Ability Trigger Button (left-lower corner above controls) & Live Music Layer Badge */}
+        {gameState === 'running' && playerStats.ultimateState && (
+          <div className="fixed left-3 sm:left-5 bottom-[max(6.2rem,calc(env(safe-area-inset-bottom)+5.2rem))] sm:bottom-6 z-30 flex flex-col items-start gap-1.5 pointer-events-auto">
+            {playerStats.musicLayerLabel && playerStats.musicLayerLabel !== 'Cruise' && (
+              <div className="pointer-events-none px-2 py-0.5 rounded-lg bg-slate-950/88 border border-white/15 text-[9px] font-cyber font-bold uppercase tracking-wider text-cyan-200 flex items-center gap-1">
+                <Volume2 className="w-3 h-3 text-emerald-300" />
+                <span>{playerStats.musicLayerLabel}</span>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                if (playerStats.ultimateState?.isReady && onTriggerUltimate) {
+                  onTriggerUltimate();
+                }
+              }}
+              className={`relative px-3 py-2 rounded-2xl border text-left transition active:scale-95 min-w-[126px] ${
+                playerStats.ultimateState.isActive
+                  ? 'bg-amber-950/95 border-amber-300 shadow-[0_0_20px_rgba(250,204,21,0.6)] animate-pulse'
+                  : playerStats.ultimateState.isReady
+                  ? 'bg-cyan-950/95 border-cyan-300 shadow-[0_0_20px_rgba(34,211,238,0.65)] animate-pulse cursor-pointer'
+                  : 'bg-slate-950/90 border-white/20 opacity-90 cursor-default'
+              }`}
+              style={{
+                borderColor:
+                  playerStats.ultimateState.isReady || playerStats.ultimateState.isActive
+                    ? playerStats.ultimateState.accentHex
+                    : undefined,
+              }}
+              title="Trigger Active Ultimate (Q / R)"
+            >
+              <div className="flex items-center justify-between gap-2 text-[10px] font-black uppercase tracking-wider">
+                <span className="text-white truncate">{playerStats.ultimateState.label}</span>
+                <span className="tabular-nums text-amber-300 shrink-0">
+                  {playerStats.ultimateState.isActive
+                    ? `${playerStats.ultimateState.timeLeft.toFixed(1)}s`
+                    : playerStats.ultimateState.isReady
+                    ? 'Q!'
+                    : `${playerStats.ultimateState.charge}%`}
+                </span>
+              </div>
+              <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden mt-1">
+                <div
+                  className="h-full rounded-full transition-all duration-150"
+                  style={{
+                    width: `${
+                      playerStats.ultimateState.isActive
+                        ? Math.max(
+                            0,
+                            (playerStats.ultimateState.timeLeft /
+                              Math.max(0.1, playerStats.ultimateState.maxDuration)) *
+                              100
+                          )
+                        : playerStats.ultimateState.charge
+                    }%`,
+                    backgroundColor: playerStats.ultimateState.accentHex,
+                  }}
+                />
+              </div>
+            </button>
+          </div>
+        )}
+
         {/* Right: Currencies, Weather, Audio, Pause & Telemetry */}
         <div className="flex flex-col items-end gap-1.5">
           <div className="flex items-center gap-2 sm:gap-2.5">
@@ -945,8 +1100,10 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                 ) : (
                   <Sun className="w-4 h-4 text-amber-300 shrink-0" />
                 )}
-                <span className="hidden xl:inline text-[10px] uppercase font-cyber truncate max-w-[95px]">
-                  {playerStats.atmosphereLabel || playerStats.dynamicWeather || 'Clear'}
+                <span className="hidden xl:inline text-[10px] uppercase font-cyber truncate max-w-[125px]">
+                  {playerStats.skyPhaseLabel
+                    ? `${playerStats.skyPhaseLabel} · ${playerStats.dynamicWeather || 'Clear'}`
+                    : playerStats.atmosphereLabel || playerStats.dynamicWeather || 'Clear'}
                 </span>
               </button>
             )}
@@ -1155,6 +1312,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
 
       {/* Empty bottom spacer so 3D track & TouchControls remain unobstructed */}
       <div />
+      {gameState === 'running' && <AnimeSpeedOverlay playerStats={playerStats} />}
     </div>
   );
 });

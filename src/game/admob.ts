@@ -16,7 +16,9 @@ export type RewardedAdPlacement =
   | 'mystery_crate'
   | 'refresh_daily_quests'
   | 'battle_pass_xp'
-  | 'jackpot_double_up';
+  | 'jackpot_double_up'
+  | 'treasure_hint'
+  | 'scratch_card_bonus';
 
 export interface NativeAdPayload {
   id: string;
