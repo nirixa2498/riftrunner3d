@@ -85,6 +85,23 @@ import { WorldThemeModal } from './components/WorldThemeModal';
 import { PetHatcheryModal } from './components/PetHatcheryModal';
 import { UltimateDeckModal } from './components/UltimateDeckModal';
 import { AdRewardLadderModal } from './components/AdRewardLadderModal';
+import { GhostDuelModal } from './components/GhostDuelModal';
+import { VipCalendarModal } from './components/VipCalendarModal';
+import {
+  DuelRivalProfile,
+  GhostDuelState,
+  applyGhostDuelOutcome,
+  loadGhostDuelState,
+  saveGhostDuelState,
+} from './game/ghostDuel';
+import {
+  VipCalendarState,
+  VipDayReward,
+  getTodayKey,
+  isVipDailyClaimReady,
+  loadVipCalendarState,
+  saveVipCalendarState,
+} from './game/vipCalendar';
 import {
   SKY_PET_DEFINITIONS,
   SkyPetState,
@@ -434,6 +451,10 @@ export default function App() {
     () => getUnclaimedAdActionsCount(adRewardsState),
     [adRewardsState]
   );
+  const [duelState, setDuelState] = useState<GhostDuelState>(() => loadGhostDuelState());
+  const [activeDuelRival, setActiveDuelRival] = useState<DuelRivalProfile | null>(null);
+  const [vipState, setVipState] = useState<VipCalendarState>(() => loadVipCalendarState());
+  const vipClaimReady = useMemo(() => isVipDailyClaimReady(vipState), [vipState]);
   const handleSpendSharedCurrency = useCallback(
     (coinsCost: number, crystalsCost: number): boolean => {
       if (saveData.coins < coinsCost || saveData.crystals < crystalsCost) return false;
@@ -1310,6 +1331,37 @@ export default function App() {
       setGameState('gameover');
       admobManager.recordRunEndedAndMaybeShowInterstitial(gameMode === 'tutorial');
 
+      if (activeDuelRival) {
+        const wonDuel = (finalStats.ghostDeltaMeters || 0) >= 0;
+        const outcome = applyGhostDuelOutcome(
+          duelState,
+          activeDuelRival.id,
+          wonDuel,
+          finalStats.ghostDeltaMeters || 0
+        );
+        setDuelState(outcome.nextState);
+        saveGhostDuelState(outcome.nextState);
+        setActiveDuelRival(null);
+        setSaveData((prev) => {
+          const next: GameSaveData = {
+            ...prev,
+            coins: prev.coins + outcome.coinsEarned,
+            crystals: prev.crystals + outcome.crystalsEarned,
+            totalCrystalsCollected: prev.totalCrystalsCollected + outcome.crystalsEarned,
+          };
+          saveGameSave(next);
+          return next;
+        });
+        setReminderToast({
+          title: wonDuel
+            ? `Ghost Duel Victory vs ${activeDuelRival.name}!`
+            : `Ghost Duel Finished vs ${activeDuelRival.name}`,
+          body: `+${outcome.coinsEarned}c${
+            outcome.crystalsEarned > 0 ? ` · +${outcome.crystalsEarned}g` : ''
+          } · Rating ${outcome.ratingDelta >= 0 ? `+${outcome.ratingDelta}` : outcome.ratingDelta}`,
+        });
+      }
+
       if (currentLevelId === DAILY_RAID_LEVEL_ID) {
         const dmg = calculateRaidDamage(
           finalStats.score,
@@ -1545,8 +1597,10 @@ export default function App() {
       });
     },
     [
+      activeDuelRival,
       currentLevelConfig.id,
       currentLevelConfig.name,
+      duelState,
       gameMode,
       selectedHero.name,
       settings.difficulty,
@@ -1563,6 +1617,32 @@ export default function App() {
       vibrationManager.vibrateVictory();
       setGameState('victory');
       admobManager.recordRunEndedAndMaybeShowInterstitial(gameMode === 'tutorial');
+
+      if (activeDuelRival) {
+        const outcome = applyGhostDuelOutcome(
+          duelState,
+          activeDuelRival.id,
+          true,
+          Math.max(10, Math.round(finalStats.ghostDeltaMeters || 10))
+        );
+        setDuelState(outcome.nextState);
+        saveGhostDuelState(outcome.nextState);
+        setActiveDuelRival(null);
+        setSaveData((prev) => {
+          const next: GameSaveData = {
+            ...prev,
+            coins: prev.coins + outcome.coinsEarned,
+            crystals: prev.crystals + outcome.crystalsEarned,
+            totalCrystalsCollected: prev.totalCrystalsCollected + outcome.crystalsEarned,
+          };
+          saveGameSave(next);
+          return next;
+        });
+        setReminderToast({
+          title: `Ghost Duel Victory vs ${activeDuelRival.name}!`,
+          body: `+${outcome.coinsEarned}c · +${outcome.crystalsEarned}g · Rating +${outcome.ratingDelta}`,
+        });
+      }
 
       if (currentLevelId === DAILY_RAID_LEVEL_ID) {
         const dmg = calculateRaidDamage(
@@ -1866,11 +1946,13 @@ export default function App() {
       });
     },
     [
+      activeDuelRival,
       currentLevelConfig.crystalTarget,
       currentLevelConfig.id,
       currentLevelConfig.name,
       currentLevelConfig.parTime,
       currentLevelId,
+      duelState,
       elapsedSeconds,
       gameMode,
       selectedHero.name,
@@ -2182,6 +2264,22 @@ export default function App() {
       });
       soundManager.playCrystal();
       vibrationManager.vibrateVictory();
+    } else if (activeType === 'ad_skip_bundle') {
+      setVipState((prev) => {
+        const next: VipCalendarState = {
+          ...prev,
+          adSkipTickets: prev.adSkipTickets + 2,
+        };
+        saveVipCalendarState(next);
+        return next;
+      });
+      setSaveData((prev) => {
+        const next = { ...prev, adsWatched: (prev.adsWatched || 0) + 1 };
+        saveGameSave(next);
+        return next;
+      });
+      soundManager.playVictory();
+      vibrationManager.vibrateVictory();
     }
   }, [
     adRewardsState,
@@ -2194,6 +2292,19 @@ export default function App() {
     skyPetState,
     startNewRun,
   ]);
+
+  const handleUseAdSkipTicket = useCallback(() => {
+    if (vipState.adSkipTickets <= 0) return;
+    setVipState((prev) => {
+      const next: VipCalendarState = {
+        ...prev,
+        adSkipTickets: Math.max(0, prev.adSkipTickets - 1),
+      };
+      saveVipCalendarState(next);
+      return next;
+    });
+    handleRewardModalComplete();
+  }, [handleRewardModalComplete, vipState.adSkipTickets]);
 
   const handleSpinWin = useCallback(
     (reward: SpinReward, usedFreeSpin: boolean) => {
@@ -3029,6 +3140,9 @@ export default function App() {
           equippedUltimateName={equippedUltimateDef.name}
           unclaimedAdCount={unclaimedAdCount}
           starterBoostAdActive={adRewardsState.starterBoostAdActive}
+          duelStreak={duelState.winStreak}
+          vipClaimReady={vipClaimReady}
+          adSkipTickets={vipState.adSkipTickets}
           useMultiplierToken={useMultiplierToken}
           onToggleUseMultiplierToken={handleToggleUseMultiplierToken}
           onWatchMultiplierTokenAd={() => setRewardModalType('multiplier_token_bundle')}
@@ -3639,6 +3753,73 @@ export default function App() {
         />
       )}
 
+      {/* Live Multiplayer Ghost Duel Arena Modal */}
+      {gameState === 'ghost_duel' && (
+        <GhostDuelModal
+          duelState={duelState}
+          coins={saveData.coins}
+          crystals={saveData.crystals}
+          onStartDuel={(rival: DuelRivalProfile) => {
+            setActiveDuelRival(rival);
+            startNewRun('adventure', rival.targetLevelId);
+          }}
+          onBack={() => setGameState('menu')}
+        />
+      )}
+
+      {/* Monthly VIP Reward Calendar Modal */}
+      {gameState === 'vip_calendar' && (
+        <VipCalendarModal
+          vipState={vipState}
+          coins={saveData.coins}
+          crystals={saveData.crystals}
+          onClaimDay={(reward: VipDayReward) => {
+            const today = getTodayKey();
+            setVipState((prev) => {
+              if (prev.claimedDays.includes(reward.day) || prev.lastClaimDateKey === today) {
+                return prev;
+              }
+              const next: VipCalendarState = {
+                ...prev,
+                claimedDays: [...prev.claimedDays, reward.day],
+                lastClaimDateKey: today,
+                adSkipTickets: prev.adSkipTickets + reward.adSkips,
+              };
+              saveVipCalendarState(next);
+              return next;
+            });
+            setSaveData((prev) => {
+              const next: GameSaveData = {
+                ...prev,
+                coins: prev.coins + reward.coins,
+                crystals: prev.crystals + reward.crystals,
+                totalCrystalsCollected: prev.totalCrystalsCollected + reward.crystals,
+                bonusSpinsAvailable: (prev.bonusSpinsAvailable || 0) + (reward.spins || 0),
+                multiplierTokens: Math.min(999, (prev.multiplierTokens || 0) + (reward.tokens || 0)),
+              };
+              saveGameSave(next);
+              return next;
+            });
+            if (reward.scratchCards && reward.scratchCards > 0) {
+              setScratchState((prev) => {
+                const next: DailyScratchCardState = prev.claimed
+                  ? { ...prev, claimed: false, tiles: generateScratchCardTiles() }
+                  : {
+                      ...prev,
+                      bonusCardsAvailable: (prev.bonusCardsAvailable || 0) + reward.scratchCards!,
+                    };
+                saveDailyScratchState(next);
+                return next;
+              });
+            }
+            soundManager.playVictory();
+            vibrationManager.vibrateVictory();
+          }}
+          onWatchAdForSkipTicket={() => setRewardModalType('ad_skip_bundle')}
+          onBack={() => setGameState('menu')}
+        />
+      )}
+
       {/* Active Ultimate Ability Deck Modal */}
       {gameState === 'ultimate_deck' && (
         <UltimateDeckModal
@@ -3963,6 +4144,8 @@ export default function App() {
         <RewardedBonusModal
           rewardType={rewardModalType}
           coinsToDouble={playerStats.coins}
+          adSkipTickets={vipState.adSkipTickets}
+          onUseAdSkipTicket={handleUseAdSkipTicket}
           onComplete={handleRewardModalComplete}
           onCancel={handleRewardModalCancel}
         />

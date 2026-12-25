@@ -60,17 +60,17 @@ export const PauseModal: React.FC<PauseModalProps> = ({
       }`}
     >
       <div
-        className={`w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-2xl border border-slate-700/85 bg-slate-900/95 p-5 sm:p-6 shadow-2xl flex flex-col items-center text-center ${
+        className={`w-full max-w-sm max-h-[92dvh] overflow-y-auto cartoon-card border-cyan-300/75 bg-slate-900/98 p-5 sm:p-6 flex flex-col items-center text-center ${
           isClosing ? 'animate-hud-fade-out' : 'animate-hud-slide-in'
         }`}
       >
         <span className="text-[11px] font-cyber text-cyan-300 font-bold uppercase tracking-widest mb-1">
           Game Paused
         </span>
-        <h2 className="font-game font-extrabold text-2xl text-white mb-0.5">
+        <h2 className="font-cartoon font-bold text-2xl sm:text-3xl text-white mb-0.5">
           {levelConfig.name}
         </h2>
-        <p className="text-xs text-slate-400 mb-5 font-cyber">
+        <p className="text-xs text-slate-300 mb-5 font-cyber">
           {levelConfig.subtitle}
         </p>
 
@@ -79,7 +79,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
             type="button"
             disabled={isClosing}
             onClick={() => triggerExitAction(onResume, 'tap')}
-            className="w-full py-3 min-h-[44px] rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 text-slate-950 font-game font-black text-sm uppercase tracking-wider flex items-center justify-center gap-2 hover:brightness-110 active:scale-95 transition shadow-lg shadow-cyan-500/25 whitespace-nowrap"
+            className="cartoon-btn-primary w-full py-3 min-h-[44px] font-game font-black text-sm uppercase tracking-wider flex items-center justify-center gap-2 whitespace-nowrap"
           >
             <Play className="w-4 h-4 fill-slate-950" />
             Continue Run
@@ -89,7 +89,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
             type="button"
             disabled={isClosing}
             onClick={() => triggerExitAction(onRestart, 'tap')}
-            className="w-full py-2.5 min-h-[42px] rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-game font-bold text-sm uppercase tracking-wider flex items-center justify-center gap-2 active:scale-95 transition whitespace-nowrap"
+            className="cartoon-btn-secondary w-full py-2.5 min-h-[42px] font-game font-bold text-sm uppercase tracking-wider flex items-center justify-center gap-2 whitespace-nowrap"
           >
             <RotateCcw className="w-4 h-4" />
             Restart Level

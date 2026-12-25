@@ -1645,6 +1645,37 @@ class GameAudioEngine {
     playStep();
   }
 
+  public playJetpackRingCombo(combo: number = 1) {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx || !this.sfxGain) return;
+    const t = this.ctx.currentTime;
+    const semis = Math.min(14, Math.max(0, combo - 1) * 2);
+    const root = 523.25 * Math.pow(2, semis / 12);
+
+    const oscA = this.ctx.createOscillator();
+    const oscB = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    oscA.type = 'triangle';
+    oscB.type = 'sine';
+    oscA.frequency.setValueAtTime(root, t);
+    oscA.frequency.exponentialRampToValueAtTime(root * 1.5, t + 0.22);
+    oscB.frequency.setValueAtTime(root * 1.5, t + 0.04);
+    oscB.frequency.exponentialRampToValueAtTime(root * 2.0, t + 0.28);
+
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.linearRampToValueAtTime(0.28, t + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+
+    oscA.connect(gain);
+    oscB.connect(gain);
+    gain.connect(this.sfxGain);
+    oscA.start(t);
+    oscB.start(t + 0.04);
+    oscA.stop(t + 0.36);
+    oscB.stop(t + 0.36);
+  }
+
   public stopMusic() {
     this.isBgmPlaying = false;
     if (this.bgmTimer) {

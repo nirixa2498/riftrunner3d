@@ -144,7 +144,7 @@ export const DailyRaidBossModal: React.FC<DailyRaidBossModalProps> = ({
   };
 
   return (
-    <div className="absolute inset-0 z-40 flex flex-col bg-slate-950/95 text-white overflow-hidden select-none">
+    <div className="cartoon-pro-max absolute inset-0 z-40 flex flex-col bg-slate-950/95 text-white overflow-hidden select-none">
       <NeonAuraOverlay variant="raid" intensity={0.75} />
 
       {/* Header */}

@@ -84,7 +84,7 @@ export const GuildClansModal: React.FC<GuildClansModalProps> = ({
   };
 
   return (
-    <div className="absolute inset-0 z-40 bg-slate-950/96 backdrop-blur-none flex flex-col overflow-hidden select-none pointer-events-auto text-white">
+    <div className="cartoon-pro-max absolute inset-0 z-40 bg-slate-950/96 backdrop-blur-none flex flex-col overflow-hidden select-none pointer-events-auto text-white">
       <NeonAuraOverlay variant="menu" intensity={0.55} />
 
       {/* Header */}

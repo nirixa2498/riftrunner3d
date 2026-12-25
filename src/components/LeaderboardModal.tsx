@@ -148,7 +148,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   };
 
   return (
-    <div className="absolute inset-0 z-40 bg-slate-950/92 backdrop-blur-none flex flex-col p-4 sm:p-8 overflow-y-auto select-none pointer-events-auto">
+    <div className="cartoon-pro-max absolute inset-0 z-40 bg-slate-950/92 backdrop-blur-none flex flex-col p-4 sm:p-8 overflow-y-auto select-none pointer-events-auto">
       {/* Header */}
       <div className="flex items-center justify-between pb-4 border-b border-slate-800 max-w-4xl mx-auto w-full">
         <button

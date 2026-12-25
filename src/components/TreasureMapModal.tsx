@@ -60,7 +60,7 @@ export const TreasureMapModal: React.FC<TreasureMapModalProps> = ({
   };
 
   return (
-    <div className="absolute inset-0 z-40 bg-slate-950/96 backdrop-blur-none flex flex-col overflow-hidden select-none pointer-events-auto">
+    <div className="cartoon-pro-max absolute inset-0 z-40 bg-slate-950/96 backdrop-blur-none flex flex-col overflow-hidden select-none pointer-events-auto">
       <NeonAuraOverlay variant="menu" intensity={0.55} />
 
       {/* Header */}

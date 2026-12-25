@@ -112,6 +112,10 @@ export class PhysicsEngine {
   private ziplineScoreAccum: number = 0;
   private ziplineSparkAccum: number = 0;
 
+  // Jetpack Boost Rings & Mid-Air Ring Combo state
+  private ringCombo: number = 0;
+  private ringComboTimer: number = 0;
+
   // Active Ultimate Ability Deck runtime
   private ultimateCharge: number = 35;
   private ultimateActiveTimer: number = 0;
@@ -164,6 +168,8 @@ export class PhysicsEngine {
     this.activeZiplineId = null;
     this.ziplineScoreAccum = 0;
     this.ziplineSparkAccum = 0;
+    this.ringCombo = 0;
+    this.ringComboTimer = 0;
     this.ultimateCharge = 35;
     this.ultimateActiveTimer = 0;
     this.ultimateMeteorAccum = 0;
@@ -1120,9 +1126,9 @@ export class PhysicsEngine {
     const basePresetSpeed = isTutorial
       ? 11.2
       : isEasyLevel
-      ? 13.0
+      ? 12.8
       : isHardLevel && activeLevel
-      ? 18.5 + Math.min(7.0, (activeLevel.id - 5) * 0.75)
+      ? 19.5 + Math.min(7.5, (activeLevel.id - 5) * 0.8)
       : isBossRush
       ? 16.5 + Math.min(6.5, (stats.bossesDefeated || 0) * 0.8)
       : this.baseSpeed;
@@ -1792,6 +1798,44 @@ export class PhysicsEngine {
     stats.isZiplining = onEnergyZipline;
     hero.setZipliningActive(onEnergyZipline);
 
+    // 10k2. Jetpack Boost Rings & Mid-Air Ring Combos
+    if (this.ringComboTimer > 0) {
+      this.ringComboTimer -= dt;
+      if (this.ringComboTimer <= 0) {
+        this.ringCombo = 0;
+      }
+    }
+    for (const jr of world.jetpackRings) {
+      if (jr.claimed) continue;
+      if (
+        Math.abs(pos.z - jr.z) <= 1.85 &&
+        Math.abs(pos.x - jr.x) <= jr.radius + 0.55 &&
+        Math.abs(pos.y + 0.9 - jr.y) <= jr.radius + 0.9
+      ) {
+        jr.claimed = true;
+        jr.mesh.visible = false;
+        this.ringCombo += 1;
+        this.ringComboTimer = 3.8;
+        this.velocity.y = Math.max(this.velocity.y, 12.2);
+        this.speedBoostTimer = Math.max(this.speedBoostTimer, 1.35);
+        stats.currentEnergy = Math.min(stats.maxEnergy, stats.currentEnergy + 28);
+        const bonusScore = 75 * this.ringCombo;
+        const bonusCoins = 5 * this.ringCombo;
+        stats.score += Math.round(bonusScore * stats.comboMultiplier * activeScoreBoost);
+        stats.coins += bonusCoins;
+        this.ultimateCharge = Math.min(100, this.ultimateCharge + 10 * pUltChargeMult);
+        this.registerCombo(stats, 2, world, pos);
+        world.emitSparkRing(new THREE.Vector3(jr.x, jr.y, jr.z), this.ringCombo >= 3 ? 0xfacc15 : 0x38bdf8, 3.6, 0.36);
+        soundManager.playJetpackRingCombo(this.ringCombo);
+        vibrationManager.vibrateJump();
+        stats.jetpackRingCombo = {
+          count: this.ringCombo,
+          bonus: bonusScore,
+          id: Math.round(performance.now()),
+        };
+      }
+    }
+
     // 10l. Sky Pet Active Perks (Periodic Shield & Auto Boss Plasma Bolt)
     if (pShieldSec > 0 && !stats.hasShield) {
       this.petShieldTimer += dt;
@@ -1914,9 +1958,10 @@ export class PhysicsEngine {
             this.velocity.y = 0;
             onPlatform = true;
 
-            if (plat.isCollapsible && plat.collapseTimer === 0) {
-              plat.collapseTimer = 0.75;
+            if (plat.isCollapsible && !plat.isCollapsed && plat.collapseTimer === 0) {
+              plat.collapseTimer = isEasyLevel ? 0.78 : 0.42;
               vibrationManager.vibrateJump();
+              this.screenShakeUtil.triggerImpact(0.18, 0.12);
             }
             break;
           }
@@ -1924,7 +1969,7 @@ export class PhysicsEngine {
       }
     }
 
-    if ((pos.z < 75 || isTutorial || (isBossRush && !overCollapsed)) && pos.y <= 0.22) {
+    if (((pos.z < 18 && !overCollapsed) || isEasyLevel || isTutorial || (isBossRush && !overCollapsed)) && pos.y <= 0.22) {
       onPlatform = true;
     }
 

@@ -44,6 +44,7 @@ import {
   Ticket,
   Globe2,
   Hammer,
+  CalendarDays,
 } from 'lucide-react';
 import heroKeyArt from '../assets/images/rift_runner_hero_art_1797675601473.jpg';
 import confetti from 'canvas-confetti';
@@ -162,6 +163,9 @@ interface MainMenuProps {
   equippedUltimateName?: string;
   unclaimedAdCount?: number;
   starterBoostAdActive?: boolean;
+  duelStreak?: number;
+  vipClaimReady?: boolean;
+  adSkipTickets?: number;
 }
 
 const UnclaimedRewardButton: React.FC<{
@@ -253,6 +257,9 @@ export const MainMenu: React.FC<MainMenuProps> = React.memo(({
   equippedUltimateName = 'Chrono Freeze',
   unclaimedAdCount = 0,
   starterBoostAdActive = false,
+  duelStreak = 0,
+  vipClaimReady = false,
+  adSkipTickets = 0,
 }) => {
   const activeDifficulty = getDifficultyTuning(difficulty);
   const [isQuestWidgetExpanded, setIsQuestWidgetExpanded] = useState(false);
@@ -907,6 +914,46 @@ export const MainMenu: React.FC<MainMenuProps> = React.memo(({
                     {unclaimedAdCount > 0 && (
                       <span className="px-1.5 py-0.5 rounded bg-slate-950 text-amber-300 text-[9px] tabular-nums shrink-0">
                         {unclaimedAdCount} Ready
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsHubOpen(false);
+                      onNavigate('ghost_duel');
+                    }}
+                    className="p-2.5 rounded-2xl bg-gradient-to-r from-purple-700/95 to-fuchsia-600/95 border border-fuchsia-300/80 text-white font-game font-black text-xs uppercase tracking-wider flex items-center justify-between gap-1.5 active:scale-95 transition"
+                  >
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <Ghost className="w-4 h-4 text-cyan-200 shrink-0" />
+                      <span className="truncate">Ghost Duel</span>
+                    </span>
+                    {duelStreak > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-300 text-slate-950 text-[9px] tabular-nums shrink-0">
+                        {duelStreak}W
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsHubOpen(false);
+                      onNavigate('vip_calendar');
+                    }}
+                    className="p-2.5 rounded-2xl bg-gradient-to-r from-amber-600/95 to-emerald-600/95 border border-amber-200/85 text-white font-game font-black text-xs uppercase tracking-wider flex items-center justify-between gap-1.5 active:scale-95 transition"
+                  >
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <CalendarDays className="w-4 h-4 text-amber-100 shrink-0" />
+                      <span className="truncate">VIP Calendar</span>
+                    </span>
+                    {vipClaimReady ? (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-950 text-amber-300 text-[9px] uppercase shrink-0">
+                        Free
+                      </span>
+                    ) : (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-950/80 text-emerald-200 text-[9px] tabular-nums shrink-0">
+                        {adSkipTickets} Skip
                       </span>
                     )}
                   </button>
@@ -1742,6 +1789,40 @@ export const MainMenu: React.FC<MainMenuProps> = React.memo(({
                   {battlePassUnclaimedCount}
                 </span>
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('ghost_duel')}
+              className="relative px-3 py-2 min-h-[40px] sm:min-h-[46px] [@media(max-height:460px)]:min-h-[36px] rounded-2xl bg-gradient-to-r from-purple-700/95 to-fuchsia-600/95 border border-fuchsia-300/80 hover:brightness-110 text-white font-game font-black text-[11px] sm:text-xs tracking-wider uppercase flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap shrink-0"
+              title="Live Multiplayer Ghost Duels & Instant Rematch"
+            >
+              <Ghost className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-200 shrink-0" />
+              <span>Duel</span>
+              {duelStreak > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-amber-300 text-slate-950 font-black text-[9px] leading-none tabular-nums">
+                  {duelStreak}W
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('vip_calendar')}
+              className="relative px-3 py-2 min-h-[40px] sm:min-h-[46px] [@media(max-height:460px)]:min-h-[36px] rounded-2xl bg-gradient-to-r from-amber-500/95 to-emerald-500/95 border border-amber-200/85 hover:brightness-110 text-slate-950 font-game font-black text-[11px] sm:text-xs tracking-wider uppercase flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap shrink-0"
+              title="Monthly VIP Reward Calendar & Ad-Skip Tickets"
+            >
+              <CalendarDays className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span>VIP</span>
+              {vipClaimReady ? (
+                <span className="px-1.5 py-0.5 rounded bg-slate-950 text-amber-300 font-black text-[9px] leading-none uppercase">
+                  Free
+                </span>
+              ) : adSkipTickets > 0 ? (
+                <span className="px-1.5 py-0.5 rounded bg-slate-950 text-emerald-300 font-black text-[9px] leading-none tabular-nums">
+                  {adSkipTickets}
+                </span>
+              ) : null}
             </button>
 
             <button

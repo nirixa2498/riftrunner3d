@@ -21,7 +21,8 @@ export type RewardedAdPlacement =
   | 'scratch_card_bonus'
   | 'ad_ladder_step'
   | 'free_pet_egg'
-  | 'starter_boost_ad';
+  | 'starter_boost_ad'
+  | 'ad_skip_bundle';
 
 export interface NativeAdPayload {
   id: string;

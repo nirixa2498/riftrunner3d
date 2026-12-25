@@ -877,6 +877,7 @@ export class WorldManager {
   private templeDeckTexture: THREE.CanvasTexture | null = null;
   private templeBumpTexture: THREE.CanvasTexture | null = null;
   private templeRoughTexture: THREE.CanvasTexture | null = null;
+  private redGlassTexture: THREE.CanvasTexture | null = null;
 
   // Dynamic Level Items
   public platforms: PlatformSegment[] = [];
@@ -961,6 +962,17 @@ export class WorldManager {
     colorHex: number;
     mesh: THREE.Group;
     chevronRings: THREE.Mesh[];
+  }[] = [];
+  public jetpackRings: {
+    id: string;
+    x: number;
+    y: number;
+    z: number;
+    radius: number;
+    claimed: boolean;
+    mesh: THREE.Group;
+    outerRing: THREE.Mesh;
+    innerRing: THREE.Mesh;
   }[] = [];
   private activeMeteors: {
     mesh: THREE.Group;
@@ -1132,9 +1144,9 @@ export class WorldManager {
     );
     this.camera.position.set(0, 3.8, -6.8);
 
-    // 3. Scene & Ultra-Clear Distant Horizon Fog (0% haze across 0-265m active play corridor)
+    // 3. Scene — Zero fog/haze for crystal-clear Ultra-HD visibility across the entire sky corridor
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.Fog(0x93c5fd, 265, 680);
+    this.scene.fog = null;
 
     // 4. Studio Environment Reflection Map via PMREMGenerator (guarded for strict WebGL drivers)
     try {
@@ -1328,30 +1340,33 @@ export class WorldManager {
       emissiveIntensity: 0.78,
     });
 
+    this.redGlassTexture = this.createRedGlassTexture(maxAniso, quality);
+
     this.redGlassPlatformMaterial = new THREE.MeshStandardMaterial({
       color: 0xff1744,
-      emissive: 0xd50000,
-      emissiveIntensity: 0.95,
-      metalness: 0.15,
-      roughness: 0.08,
+      map: this.redGlassTexture,
+      emissive: 0xb71c1c,
+      emissiveIntensity: 0.78,
+      metalness: 0.28,
+      roughness: 0.05,
       transparent: true,
-      opacity: 0.84,
+      opacity: 0.82,
       depthWrite: true,
     });
 
     this.redGlassCurbMaterial = new THREE.MeshStandardMaterial({
       color: 0xff0055,
-      emissive: 0xff0055,
+      emissive: 0xff1744,
       emissiveIntensity: 1.25,
-      metalness: 0.85,
-      roughness: 0.12,
+      metalness: 0.82,
+      roughness: 0.1,
     });
 
     this.redGlassGridMaterial = new THREE.MeshBasicMaterial({
-      color: 0xff3366,
+      color: 0xff8a80,
       wireframe: true,
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.52,
     });
 
     this.droneMaterial = new THREE.MeshStandardMaterial({
@@ -2229,6 +2244,86 @@ export class WorldManager {
     roughnessMap.needsUpdate = true;
 
     return { map, bumpMap, roughnessMap };
+  }
+
+  private createRedGlassTexture(anisotropy: number, quality: GraphicQuality): THREE.CanvasTexture {
+    const size = quality === 'low' ? 256 : 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+
+    // Rich glossy ruby-glass base gradient
+    const bgGrad = ctx.createLinearGradient(0, 0, size, size);
+    bgGrad.addColorStop(0, '#ff1744');
+    bgGrad.addColorStop(0.5, '#d5002f');
+    bgGrad.addColorStop(1, '#ff2d55');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, size, size);
+
+    // Subtle 2x2 tiled tempered glass panes with beveled dark-crimson seams
+    const cells = 2;
+    const step = size / cells;
+    for (let gx = 0; gx < cells; gx++) {
+      for (let gy = 0; gy < cells; gy++) {
+        const px = gx * step;
+        const py = gy * step;
+
+        // Inner glossy sheen
+        const paneGrad = ctx.createLinearGradient(px, py, px + step, py + step);
+        paneGrad.addColorStop(0, 'rgba(255, 220, 228, 0.34)');
+        paneGrad.addColorStop(0.32, 'rgba(255, 80, 110, 0.08)');
+        paneGrad.addColorStop(0.68, 'rgba(120, 0, 24, 0.18)');
+        paneGrad.addColorStop(1, 'rgba(255, 190, 204, 0.24)');
+        ctx.fillStyle = paneGrad;
+        ctx.fillRect(px + 6, py + 6, step - 12, step - 12);
+
+        // Diagonal specular glass reflection streak
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(px + 6, py + 6, step - 12, step - 12);
+        ctx.clip();
+        ctx.fillStyle = 'rgba(255, 245, 248, 0.32)';
+        ctx.beginPath();
+        ctx.moveTo(px + step * 0.08, py + step * 0.72);
+        ctx.lineTo(px + step * 0.36, py + step * 0.72);
+        ctx.lineTo(px + step * 0.88, py + step * 0.06);
+        ctx.lineTo(px + step * 0.62, py + step * 0.06);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+        ctx.beginPath();
+        ctx.moveTo(px + step * 0.44, py + step * 0.96);
+        ctx.lineTo(px + step * 0.56, py + step * 0.96);
+        ctx.lineTo(px + step * 0.98, py + step * 0.36);
+        ctx.lineTo(px + step * 0.86, py + step * 0.36);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        // Dark beveled seam frame
+        ctx.strokeStyle = 'rgba(74, 0, 18, 0.88)';
+        ctx.lineWidth = Math.max(4, size * 0.018);
+        ctx.strokeRect(px + 3, py + 3, step - 6, step - 6);
+
+        // Bright ruby highlight inner rim
+        ctx.strokeStyle = 'rgba(255, 138, 155, 0.65)';
+        ctx.lineWidth = Math.max(2, size * 0.008);
+        ctx.strokeRect(px + 10, py + 10, step - 20, step - 20);
+      }
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(3, 5);
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.anisotropy = anisotropy;
+    tex.needsUpdate = true;
+    return tex;
   }
 
   private disposeComposer() {
@@ -3157,8 +3252,8 @@ export class WorldManager {
   }
 
   public spawnGlassShatterShards(pos: THREE.Vector3) {
-    const shardColors = [0xff1744, 0xff5252, 0xff8a80, 0xe11d48];
-    const targetCount = Math.max(6, Math.round(18 * this.particleComplexityScale));
+    const shardColors = [0xff1744, 0xff5252, 0xff8a80, 0xe11d48, 0xffccd5];
+    const targetCount = Math.max(12, Math.round(26 * this.particleComplexityScale));
     let spawned = 0;
     for (let i = 0; i < this.particlePool.length && spawned < targetCount; i++) {
       const p = this.particlePool[i];
@@ -3304,6 +3399,10 @@ export class WorldManager {
       this.scene.remove(ez.mesh);
       this.disposeObject3D(ez.mesh);
     });
+    this.jetpackRings.forEach((jr) => {
+      this.scene.remove(jr.mesh);
+      this.disposeObject3D(jr.mesh);
+    });
     this.activeMeteors.forEach((m) => {
       this.scene.remove(m.mesh);
       this.disposeObject3D(m.mesh);
@@ -3321,6 +3420,7 @@ export class WorldManager {
     this.platforms = [];
     this.skyRails = [];
     this.energyZiplines = [];
+    this.jetpackRings = [];
     this.activeMeteors = [];
     this.activeNovaRings = [];
     this.wallRuns = [];
@@ -3369,15 +3469,16 @@ export class WorldManager {
     this.manualAtmosphereOffset = 0;
     this.currentAtmosphereIndex = 0;
     this.dynamicWeather = 'Clear Sky';
-    this.dynamicWeatherTimer = 12 + Math.random() * 5;
-    this.lightningCooldown = 4.5;
+    this.dynamicWeatherTimer = 24 + Math.random() * 10;
+    this.lightningCooldown = 6.0;
     this.lightningFlashIntensity = 0;
     this.skyUniforms.uMeteorIntensity.value = 0;
     this.skyUniforms.uSolarStormIntensity.value = 0;
     this.skyUniforms.uNebulaIntensity.value = 0;
-    this.skyUniforms.uAuroraIntensity.value = levelConfig.id === 0 ? 0.45 : 0.28;
+    this.skyUniforms.uAuroraIntensity.value = 0;
     this.skyUniforms.uLightningFlash.value = 0;
     this.weatherMaterial.opacity = 0;
+    this.scene.fog = null;
 
     // Reset active instanced particles, neon ribbon trails, shockwaves, spark rings & blade waves
     if (this.activeParticles.length > 0) {
@@ -3442,9 +3543,9 @@ export class WorldManager {
     this.auroraCurtains.forEach((ac, i) => {
       ac.z = 30 + i * 32;
       ac.mesh.position.set(ac.baseX, ac.baseY, ac.z);
-      ac.mat.opacity = levelConfig.id === 0 ? 0.34 : 0.22;
+      ac.mat.opacity = 0;
     });
-    this.auroraCurtainGroup.visible = true;
+    this.auroraCurtainGroup.visible = false;
 
     this.nebulaClusters.forEach((nc, i) => {
       nc.z = 24 + i * 26;
@@ -3470,11 +3571,6 @@ export class WorldManager {
       this.skyUniforms.uStarOpacity.value = initialPreset.starOpacity;
 
       this.scene.background = new THREE.Color(initialPreset.skyTop);
-      if (this.scene.fog instanceof THREE.Fog) {
-        this.scene.fog.color.setHex(initialPreset.fog);
-        this.scene.fog.near = 265;
-        this.scene.fog.far = 680;
-      }
       this.dirLight.color.setHex(initialPreset.sun);
       this.dirLight.intensity = initialPreset.dirIntensity;
       this.hemiLight.color.setHex(initialPreset.hemiSky);
@@ -3492,11 +3588,6 @@ export class WorldManager {
       this.skyUniforms.uStarOpacity.value = 0.12;
 
       this.scene.background = new THREE.Color(levelConfig.skyColors.top);
-      if (this.scene.fog instanceof THREE.Fog) {
-        this.scene.fog.color.set(levelConfig.skyColors.fog);
-        this.scene.fog.near = 265;
-        this.scene.fog.far = 680;
-      }
       this.dirLight.color.set(levelConfig.skyColors.sun);
       this.dirLight.intensity = 2.65;
       this.hemiLight.color.setHex(0xe0f2fe);
@@ -3554,23 +3645,32 @@ export class WorldManager {
 
     const isEasyLevelStart = levelConfig.id >= 1 && levelConfig.id <= 5;
     if (isEasyLevelStart) {
-      const safeStartLength = 112;
-      this.createPlatform(0, 0, 36, 8.6, 2, safeStartLength, false, false);
-      this.spawnCoinLine(-2.6, 1.0, 15, 8);
-      this.spawnCoinLine(0, 1.0, 30, 8);
-      this.spawnCoinLine(2.6, 1.0, 45, 8);
-      this.spawnPowerUp(0, 1.38, 25, 'powerup_magnet');
+      // Safe solid launch deck (z = -20..+24) -> Gleaming Red Glass Bridge (z = 24..+38) -> Solid deck (z = 38..+92)
+      // Strictly ONLY coins, diamonds (crystals), and magnet power-ups!
+      this.createPlatform(0, 0, 2, 9.0, 2, 44, false, false);
+      this.createPlatform(0, 0, 31, 9.0, 2, 14, true, false);
+      this.createPlatform(0, 0, 65, 9.0, 2, 54, false, false);
+      this.spawnCoinLine(-2.6, 1.0, 14, 8);
+      this.spawnCrystal(-2.6, 1.45, 34);
+      this.spawnCoinLine(0, 1.0, 26, 8);
+      this.spawnPowerUp(0, 1.38, 22, 'powerup_magnet');
+      this.spawnCrystal(0, 1.45, 48);
+      this.spawnCoinLine(2.6, 1.0, 44, 8);
       this.spawnPowerUp(-2.6, 1.38, 60, 'powerup_magnet');
-      this.spawnPowerUp(2.6, 1.38, 85, 'powerup_magnet');
+      this.spawnCrystal(2.6, 1.45, 70);
+      this.spawnPowerUp(2.6, 1.38, 84, 'powerup_magnet');
       this.nextSpawnZ = 92;
       this.streamWorldAhead(0);
       return;
     }
 
     // 1. THRILLING OPENING RIFT LAUNCH GAUNTLET (z = -20 to +92)
-    // Immediate turbo launch pad, Hyper-Surge Ring, Sentinel Drone, Sky-Piston Slammer, Split Sky-Bridge & Rift Gate!
-    const safeStartLength = 112;
-    this.createPlatform(0, 0, 36, 8.6, 2, safeStartLength, false, false);
+    // Immediate turbo launch pad, glossy shattering Red Glass bridges, Hyper-Surge Ring, Sentinel Drone, Sky-Piston & Rift Gate!
+    this.createPlatform(0, 0, 1, 8.6, 2, 42, false, false);
+    this.createPlatform(0, 0, 31, 8.4, 2, 18, true, false);
+    this.createPlatform(0, 0, 49, 8.6, 2, 18, false, false);
+    this.createPlatform(0, 0, 67, 8.4, 2, 18, true, false);
+    this.createPlatform(0, 0, 84, 8.6, 2, 16, false, false);
 
     // Instant starting Turbo Boost + Opening Hyper-Surge Ring (+45 Dash Energy + Speed Burst!)
     this.spawnSpeedPad(0, 0.05, 12);
@@ -3817,19 +3917,11 @@ export class WorldManager {
       const diffTuning = getDifficultyTuning(this.difficultyMode);
       const adaptiveMult = this.adaptiveDensityFactor * diffTuning.densityMult;
       const obstacleFrequency = isEasyLevel
-        ? diffTuning.id === 'extreme'
-          ? 0.45
-          : diffTuning.id === 'hard'
-          ? 0.25
-          : 0
-        : Math.min(1.0, (0.88 + tierSteps * 0.15) * adaptiveMult);
+        ? 0
+        : Math.min(1.0, (0.9 + tierSteps * 0.15) * adaptiveMult);
       const extraObstacleChance = isEasyLevel
-        ? diffTuning.id === 'extreme'
-          ? 0.3
-          : diffTuning.id === 'hard'
-          ? 0.15
-          : 0
-        : Math.min(0.98, (0.72 + tierSteps * 0.18) * adaptiveMult);
+        ? 0
+        : Math.min(0.98, (0.76 + tierSteps * 0.18) * adaptiveMult);
       const baseSegmentLen = isEasyLevel
         ? Math.max(18.0, 25.0 - (diffTuning.densityMult - 1) * 6.5)
         : Math.max(9.6, 16.5 - tierSteps * 1.8 - (adaptiveMult - 1) * 3.8);
@@ -3912,23 +4004,32 @@ export class WorldManager {
       this.spawnCounter++;
 
       if (isEasyLevel) {
+        // First 5 Levels: Easy, wide & safe — glossy Red Glass every 3rd segment (shatters cleanly behind runner) + ONLY coins, diamonds, and magnet!
         const easySegLen = 25;
-        this.createPlatform(0, 0, this.nextSpawnZ + easySegLen / 2, 8.6, 2, easySegLen, false, false);
+        if (this.spawnCounter % 3 === 0) {
+          this.createPlatform(0, 0, this.nextSpawnZ + 5.5, 9.0, 2, 11, false, false);
+          this.createPlatform(0, 0, this.nextSpawnZ + 18, 9.0, 2, 14, true, false);
+        } else {
+          this.createPlatform(0, 0, this.nextSpawnZ + easySegLen / 2, 9.0, 2, easySegLen, false, false);
+        }
         const lane = lanes[this.spawnCounter % lanes.length];
         const altLane = lanes[(this.spawnCounter + 1) % lanes.length];
-        if (this.spawnCounter % 3 === 1) {
-          // Optional elevated Sky-Rail bonus route alongside coin lane
-          this.spawnSkyRail(altLane, 1.8, this.nextSpawnZ + 3, 18, 0x38bdf8);
-          this.spawnCoinLine(lane, 1.0, this.nextSpawnZ + 4, 8);
-        } else if (this.spawnCounter % 4 === 2 && levelId >= 2) {
-          // Scenic Hover-Glide aerial bonus ring over safe deck
-          this.spawnGlideSection(this.nextSpawnZ + 3, 19, true);
-        } else {
-          this.spawnCoinLine(lane, 1.0, this.nextSpawnZ + 4, 8);
-          this.spawnCoinLine(altLane, 1.0, this.nextSpawnZ + 12, 6);
-        }
+        const thirdLane = lanes[(this.spawnCounter + 2) % lanes.length];
+
+        this.spawnCoinLine(lane, 1.0, this.nextSpawnZ + 3.5, 7);
         if (this.spawnCounter % 2 === 0) {
-          this.spawnPowerUp(altLane, 1.38, this.nextSpawnZ + 15, 'powerup_magnet');
+          this.spawnCoinArc(altLane, 1.15, this.nextSpawnZ + 12, 4);
+        } else {
+          this.spawnCoinLine(altLane, 1.0, this.nextSpawnZ + 11, 5);
+        }
+        // Diamonds (crystals) along safe alternating lanes
+        this.spawnCrystal(thirdLane, 1.45, this.nextSpawnZ + 9);
+        if (this.spawnCounter % 2 === 1) {
+          this.spawnCrystal(lane, 1.45, this.nextSpawnZ + 20.5);
+        }
+        // Magnet power-up only (no shield, no multiplier, no extra hazards)
+        if (this.spawnCounter % 2 === 0) {
+          this.spawnPowerUp(altLane, 1.38, this.nextSpawnZ + 16, 'powerup_magnet');
         }
         this.nextSpawnZ += easySegLen;
         continue;
@@ -4077,8 +4178,14 @@ export class WorldManager {
         this.spawnSpeedGateRing(gateLane, 1.55, this.nextSpawnZ + 9, 0xfacc15);
       }
 
-      // Red Glass Collapsible Skybridge between major obstacle sections (Level 6+ & Endless)
-      if (!isEasyLevel && this.spawnCounter % 5 === 2) {
+      // Jetpack Boost Rings & Mid-Air Ring Combo Chain
+      if (this.spawnCounter % 8 === 3 && this.nextSpawnZ >= 48) {
+        const startLane = lanes[this.spawnCounter % lanes.length];
+        this.spawnJetpackRingCluster(startLane, this.nextSpawnZ + 6, 3);
+      }
+
+      // Original glossy Red Glass Collapsible Skybridge between major obstacle sections (Level 6+ & Endless)
+      if (!isEasyLevel && this.spawnCounter % 4 === 2) {
         const redGlassLen = 18;
         this.createPlatform(0, 0, this.nextSpawnZ + redGlassLen / 2, 8.4, 2, redGlassLen, true, false);
         this.spawnCounter++;
@@ -4087,7 +4194,7 @@ export class WorldManager {
         }
         this.spawnCrystal(0, 1.5, this.nextSpawnZ + redGlassLen * 0.5);
         this.spawnCoinLine(0, 1.0, this.nextSpawnZ + 5, 4);
-        this.nextSpawnZ += redGlassLen + 2.6;
+        this.nextSpawnZ += redGlassLen + 2.4;
         continue;
       }
 
@@ -4440,6 +4547,17 @@ export class WorldManager {
         return true;
       });
     }
+
+    if (this.jetpackRings.length > 18) {
+      this.jetpackRings = this.jetpackRings.filter((jr) => {
+        if (jr.z < cutoffZ) {
+          this.scene.remove(jr.mesh);
+          this.disposeObject3D(jr.mesh);
+          return false;
+        }
+        return true;
+      });
+    }
   }
 
   // --- Platform Creation with 3-Lane Visual Markings ---
@@ -4469,18 +4587,45 @@ export class WorldManager {
     group.add(topMesh);
 
     if (isCollapsible) {
-      // High-tech red glass glowing neon curbs with warning border
+      // High-tech glossy Red Glass neon curbs + cross-panel divider bars + center spine beam
       const leftCurb = new THREE.Mesh(this.unitBoxGeo, this.redGlassCurbMaterial);
-      leftCurb.scale.set(0.32, 0.28, d);
-      leftCurb.position.set(-w / 2 + 0.16, y + 0.22, 0);
+      leftCurb.scale.set(0.34, 0.3, d);
+      leftCurb.position.set(-w / 2 + 0.17, y + 0.22, 0);
       group.add(leftCurb);
 
       const rightCurb = new THREE.Mesh(this.unitBoxGeo, this.redGlassCurbMaterial);
-      rightCurb.scale.set(0.32, 0.28, d);
-      rightCurb.position.set(w / 2 - 0.16, y + 0.22, 0);
+      rightCurb.scale.set(0.34, 0.3, d);
+      rightCurb.position.set(w / 2 - 0.17, y + 0.22, 0);
       group.add(rightCurb);
 
-      // Warning lattice mesh beneath translucent red glass slab
+      // Front & back glowing end-cap bars so Red Glass segments pop crisply against stone
+      const frontCap = new THREE.Mesh(this.unitBoxGeo, this.redGlassCurbMaterial);
+      frontCap.scale.set(w, 0.24, 0.3);
+      frontCap.position.set(0, y + 0.18, -d / 2 + 0.15);
+      group.add(frontCap);
+
+      const backCap = new THREE.Mesh(this.unitBoxGeo, this.redGlassCurbMaterial);
+      backCap.scale.set(w, 0.24, 0.3);
+      backCap.position.set(0, y + 0.18, d / 2 - 0.15);
+      group.add(backCap);
+
+      // Center longitudinal glass spine divider
+      const spineBar = new THREE.Mesh(this.unitBoxGeo, this.redGlassCurbMaterial);
+      spineBar.scale.set(0.16, 0.12, d - 0.2);
+      spineBar.position.set(0, y + 0.18, 0);
+      group.add(spineBar);
+
+      // Crisp transverse glass panel divider bars every ~3.5m
+      const panelCount = Math.max(2, Math.round(d / 3.5));
+      for (let i = 1; i < panelCount; i++) {
+        const zOff = -d / 2 + (d * i) / panelCount;
+        const crossBar = new THREE.Mesh(this.unitBoxGeo, this.redGlassCurbMaterial);
+        crossBar.scale.set(w - 0.25, 0.12, 0.18);
+        crossBar.position.set(0, y + 0.18, zOff);
+        group.add(crossBar);
+      }
+
+      // Subtle glowing inner glass frame beneath slab
       const gridMesh = new THREE.Mesh(this.unitBoxGeo, this.redGlassGridMaterial);
       gridMesh.scale.set(w * 0.94, 0.36, d * 0.98);
       gridMesh.position.set(0, y - 0.02, 0);
@@ -4508,7 +4653,7 @@ export class WorldManager {
     }
 
     const baseMesh = new THREE.Mesh(this.unitConeGeo, isCollapsible ? this.hazardMaterial : this.stoneMaterial);
-    baseMesh.scale.set(w, h, w);
+    baseMesh.scale.set(isCollapsible ? w * 0.78 : w, h, isCollapsible ? w * 0.78 : w);
     baseMesh.position.set(0, y - h * 1.5, 0);
     group.add(baseMesh);
 
@@ -5293,6 +5438,49 @@ export class WorldManager {
       mesh: group,
       chevronRings,
     });
+  }
+
+  public spawnJetpackRingCluster(baseLaneX: number, zStart: number, count: number = 3) {
+    const laneChoices = [-2.4, 0, 2.4];
+    for (let i = 0; i < count; i++) {
+      const rx = i === 0 ? baseLaneX : laneChoices[(Math.abs(Math.round(zStart)) + i) % laneChoices.length];
+      const ry = 2.0 + Math.sin((i / Math.max(1, count - 1)) * Math.PI) * 1.45;
+      const rz = zStart + i * 7.8;
+
+      const group = new THREE.Group();
+      group.position.set(rx, ry, rz);
+
+      const outerGeo = new THREE.TorusGeometry(1.42, 0.14, 10, 28);
+      const outerMat = new THREE.MeshBasicMaterial({
+        color: i % 2 === 0 ? 0x38bdf8 : 0xfacc15,
+      });
+      const outerRing = new THREE.Mesh(outerGeo, outerMat);
+      group.add(outerRing);
+
+      const innerGeo = new THREE.TorusGeometry(1.06, 0.075, 8, 24);
+      const innerMat = new THREE.MeshBasicMaterial({
+        color: i % 2 === 0 ? 0xfef08a : 0xe879f9,
+        transparent: true,
+        opacity: 0.9,
+      });
+      const innerRing = new THREE.Mesh(innerGeo, innerMat);
+      group.add(innerRing);
+
+      this.scene.add(group);
+      this.jetpackRings.push({
+        id: `jring_${Math.round(rz)}_${i}`,
+        x: rx,
+        y: ry,
+        z: rz,
+        radius: 1.85,
+        claimed: false,
+        mesh: group,
+        outerRing,
+        innerRing,
+      });
+
+      this.spawnCoinLine(rx, ry + 0.15, rz + 3.4, 2);
+    }
   }
 
   public spawnMeteorRainStrike(heroPos: THREE.Vector3) {
@@ -6707,6 +6895,27 @@ export class WorldManager {
   private updateDynamicGameplayWeather(dt: number, heroZ: number, now: number) {
     if (!this.activeLevelConfig || this.activeLevelConfig.id === 0) return;
 
+    // Keep Levels 1–5 crystal-clear, bright & pollution/smoke-free (zero storm clouds, haze, rain or embers)
+    const isEasyClearStage =
+      this.activeLevelConfig.id >= 1 && this.activeLevelConfig.id <= 5;
+    if (isEasyClearStage) {
+      this.dynamicWeather = 'Clear Sky';
+      this.currentWeatherType = 'clear';
+      this.currentAtmosphereLabel = 'Clear Sky';
+      this.lightningFlashIntensity = 0;
+      this.skyUniforms.uMeteorIntensity.value = 0;
+      this.skyUniforms.uSolarStormIntensity.value = 0;
+      this.skyUniforms.uNebulaIntensity.value = 0;
+      this.skyUniforms.uAuroraIntensity.value = 0;
+      this.skyUniforms.uLightningFlash.value = 0;
+      this.stormCloudGroup.visible = false;
+      this.auroraCurtainGroup.visible = false;
+      this.nebulaClusterGroup.visible = false;
+      this.weatherPoints.visible = false;
+      this.hemiLight.intensity = THREE.MathUtils.lerp(this.hemiLight.intensity, 1.15, dt * 4);
+      return;
+    }
+
     this.weatherWindGustPhase += dt * 2.2;
     this.dynamicWeatherTimer -= dt;
     if (this.dynamicWeatherTimer <= 0) {
@@ -6857,7 +7066,8 @@ export class WorldManager {
     const blend = Math.min(1, dt * 2.2);
     const stormActive =
       this.dynamicWeather === 'Thunderstorm' || this.dynamicWeather === 'Solar Storm';
-    const targetStormOpacity = this.dynamicWeather === 'Thunderstorm' ? 0.86 : this.dynamicWeather === 'Solar Storm' ? 0.62 : 0;
+    // Keep volumetric haze/curtains crisp & subtle (zero smoky pollution wash)
+    const targetStormOpacity = this.dynamicWeather === 'Thunderstorm' ? 0.52 : this.dynamicWeather === 'Solar Storm' ? 0.36 : 0;
 
     let anyStormVisible = stormActive;
     for (let i = 0; i < this.stormClouds.length; i++) {
@@ -6885,7 +7095,8 @@ export class WorldManager {
     this.stormCloudGroup.visible = anyStormVisible;
 
     // 3D Aurora Ribbon Curtains along left/right sky corridors
-    const targetAuroraOp = Math.min(0.68, auroraLevel * 0.58);
+    const targetAuroraOp =
+      this.dynamicWeather === 'Clear Sky' ? 0 : Math.min(0.45, auroraLevel * 0.42);
     let anyAuroraVisible = targetAuroraOp > 0.03;
     for (let i = 0; i < this.auroraCurtains.length; i++) {
       const ac = this.auroraCurtains[i];
@@ -6906,10 +7117,10 @@ export class WorldManager {
     // 3D Starry Nebula Mist & Twinkling Star Clusters
     const targetNebulaOp =
       this.dynamicWeather === 'Neon Nebula'
-        ? 0.72
+        ? 0.34
         : this.dynamicWeather === 'Meteor Shower'
-        ? 0.48
-        : nebulaLevel * 0.5;
+        ? 0.26
+        : nebulaLevel * 0.28;
     let anyNebulaVisible = targetNebulaOp > 0.03;
     for (let i = 0; i < this.nebulaClusters.length; i++) {
       const nc = this.nebulaClusters[i];
@@ -6935,7 +7146,11 @@ export class WorldManager {
   }
 
   private updateAdventureDayCycle(dt: number, heroZ: number) {
-    if (!this.activeLevelConfig || this.activeLevelConfig.id === BOSS_RUSH_LEVEL_ID) {
+    if (
+      !this.activeLevelConfig ||
+      this.activeLevelConfig.id === BOSS_RUSH_LEVEL_ID ||
+      (this.activeLevelConfig.id >= 1 && this.activeLevelConfig.id <= 5)
+    ) {
       return;
     }
 
@@ -7274,7 +7489,7 @@ export class WorldManager {
             this.spawnPursuitBoss(heroZ);
           }
         } else if (
-          this.activeLevelConfig.id >= 2 &&
+          this.activeLevelConfig.id >= 6 &&
           !this.pursuitTriggeredAdventure &&
           heroZ >= this.activeLevelConfig.trackLength * 0.52 &&
           heroZ <= this.activeLevelConfig.trackLength - 65
@@ -7457,6 +7672,14 @@ export class WorldManager {
         const p = 0.92 + Math.sin(now * 7 + i * 1.1) * 0.14;
         ring.scale.setScalar(p);
       }
+    }
+
+    for (const jr of this.jetpackRings) {
+      if (jr.claimed) continue;
+      jr.outerRing.rotation.z += dt * 3.2;
+      jr.innerRing.rotation.z -= dt * 4.8;
+      const p = 0.96 + Math.sin(now * 6.5 + jr.z) * 0.09;
+      jr.mesh.scale.setScalar(p);
     }
 
     // Update Ultimate Meteor Rain VFX
@@ -7698,16 +7921,22 @@ export class WorldManager {
         p.box.setFromObject(p.mesh);
       }
 
-      if (p.isCollapsible && p.collapseTimer && p.collapseTimer > 0) {
+      if (p.isCollapsible && !p.isCollapsed && p.collapseTimer && p.collapseTimer > 0) {
         p.collapseTimer -= dt;
-        p.mesh.position.x = (Math.random() - 0.5) * 0.22;
-        p.mesh.position.y = (Math.random() - 0.5) * 0.08;
+        const baseX = p.initialPos ? p.initialPos.x : 0;
+        p.mesh.position.x = baseX + (Math.random() - 0.5) * 0.28;
+        p.mesh.position.y = (Math.random() - 0.5) * 0.1;
         if (p.collapseTimer <= 0) {
+          p.collapseTimer = 0;
           p.isCollapsed = true;
-          p.mesh.position.y -= dt * 26;
           p.box.makeEmpty();
           soundManager.playGlassShatter();
           this.spawnGlassShatterShards(p.mesh.position);
+        }
+      } else if (p.isCollapsible && p.isCollapsed) {
+        if (p.mesh.position.y > -120) {
+          p.mesh.position.y -= dt * 32;
+          p.mesh.rotation.x += dt * 0.55;
         }
       }
     }
@@ -7947,6 +8176,7 @@ export class WorldManager {
     this.tutorialGuides.forEach((g) => this.disposeObject3D(g));
     this.portalGates.forEach((pg) => this.disposeObject3D(pg.mesh));
     this.energyZiplines.forEach((ez) => this.disposeObject3D(ez.mesh));
+    this.jetpackRings.forEach((jr) => this.disposeObject3D(jr.mesh));
     this.activeMeteors.forEach((m) => this.disposeObject3D(m.mesh));
     this.activeNovaRings.forEach((nr) => this.disposeObject3D(nr.mesh));
     this.disposePursuitBoss();
@@ -7998,6 +8228,7 @@ export class WorldManager {
     this.templeDeckTexture?.dispose();
     this.templeBumpTexture?.dispose();
     this.templeRoughTexture?.dispose();
+    this.redGlassTexture?.dispose();
     this.disposeComposer();
     this.renderer.dispose();
   }

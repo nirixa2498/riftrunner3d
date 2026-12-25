@@ -121,7 +121,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
         ))}
       </div>
 
-      <div className="relative w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-2xl border border-cyan-400/80 bg-slate-900/98 p-4 sm:p-6 shadow-2xl flex flex-col items-center text-center z-10">
+      <div className="relative w-full max-w-sm max-h-[92dvh] overflow-y-auto cartoon-card border-cyan-300/90 bg-slate-900/98 p-4 sm:p-6 flex flex-col items-center text-center z-10">
         <div aria-hidden="true" className="absolute inset-0 pointer-events-none animate-claim-halo bg-gradient-to-r from-amber-400/25 via-cyan-400/25 to-emerald-400/25 z-0" />
         {/* Victory Badge */}
         <div className="w-12 h-12 rounded-full bg-gradient-to-tr from-amber-500 to-yellow-300 p-1 shadow-lg shadow-amber-500/40 flex items-center justify-center text-slate-950 mb-2 animate-bounce">
@@ -248,7 +248,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
             <button
               type="button"
               onClick={onNextLevel}
-              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-emerald-400 text-slate-950 font-game font-black text-sm uppercase tracking-wider flex items-center justify-center gap-2 hover:brightness-110 active:scale-95 transition"
+              className="cartoon-btn-primary w-full py-2.5 font-game font-black text-sm uppercase tracking-wider flex items-center justify-center gap-2"
             >
               <Play className="w-4 h-4 fill-slate-950" />
               Next Level

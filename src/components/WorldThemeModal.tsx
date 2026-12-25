@@ -21,7 +21,7 @@ export const WorldThemeModal: React.FC<WorldThemeModalProps> = ({
   onClose,
 }) => {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/95 backdrop-blur-none p-3 sm:p-6">
+    <div className="cartoon-pro-max fixed inset-0 z-50 flex items-center justify-center bg-slate-950/95 backdrop-blur-none p-3 sm:p-6">
       <NeonAuraOverlay variant="menu" intensity={0.45} />
 
       <div className="relative z-10 w-full max-w-4xl max-h-[90vh] flex flex-col rounded-2xl bg-slate-900 border border-slate-700/80 shadow-2xl overflow-hidden">

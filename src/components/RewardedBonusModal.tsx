@@ -16,6 +16,7 @@ import {
   Gift,
   Zap,
   Crown,
+  FastForward,
 } from 'lucide-react';
 import { admobManager } from '../game/admob';
 
@@ -37,11 +38,14 @@ export type RewardedBonusType =
   | 'scratch_card_bonus'
   | 'ad_ladder_step'
   | 'free_pet_egg'
-  | 'starter_boost_ad';
+  | 'starter_boost_ad'
+  | 'ad_skip_bundle';
 
 interface RewardedBonusModalProps {
   rewardType: RewardedBonusType;
   coinsToDouble?: number;
+  adSkipTickets?: number;
+  onUseAdSkipTicket?: () => void;
   onComplete: () => void;
   onCancel: () => void;
 }
@@ -53,6 +57,8 @@ const MANUAL_FALLBACK_SHOW_MS = 3500;
 export const RewardedBonusModal: React.FC<RewardedBonusModalProps> = ({
   rewardType,
   coinsToDouble = 0,
+  adSkipTickets = 0,
+  onUseAdSkipTicket,
   onComplete,
   onCancel,
 }) => {
@@ -321,12 +327,20 @@ export const RewardedBonusModal: React.FC<RewardedBonusModalProps> = ({
           accentClass: 'bg-gradient-to-br from-emerald-500/30 to-cyan-500/25 border-emerald-200 text-emerald-200',
           icon: <ShieldPlus className="w-8 h-8" />,
         };
+      case 'ad_skip_bundle':
+        return {
+          title: 'Bonus +2 Ad-Skip Tickets',
+          desc: 'Claim 2 instant Ad-Skip Tickets to redeem future rewarded bonuses with zero wait!',
+          cta: 'Claim +2 Ad Skips',
+          accentClass: 'bg-gradient-to-br from-emerald-500/30 to-amber-500/25 border-emerald-200 text-emerald-200',
+          icon: <FastForward className="w-8 h-8" />,
+        };
     }
   })();
 
   return (
     <div className="absolute inset-0 z-50 bg-slate-950/90 backdrop-blur-none flex items-center justify-center p-3 sm:p-4 select-none pointer-events-auto">
-      <div className="w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-2xl border border-amber-500/60 bg-slate-900 p-5 sm:p-6 shadow-2xl flex flex-col items-center text-center relative">
+      <div className="w-full max-w-sm max-h-[92dvh] overflow-y-auto cartoon-card border-amber-300/80 bg-slate-900 p-5 sm:p-6 flex flex-col items-center text-center relative">
         <button
           type="button"
           onClick={() => onCancelRef.current()}
@@ -399,6 +413,21 @@ export const RewardedBonusModal: React.FC<RewardedBonusModalProps> = ({
             </>
           )}
         </button>
+
+        {adSkipTickets > 0 && rewardType !== 'ad_skip_bundle' && onUseAdSkipTicket && (
+          <button
+            type="button"
+            onClick={() => {
+              if (completedRef.current) return;
+              completedRef.current = true;
+              onUseAdSkipTicket();
+            }}
+            className="cartoon-btn-gold w-full mt-2.5 py-2.5 text-xs font-game font-black uppercase flex items-center justify-center gap-1.5"
+          >
+            <FastForward className="w-4 h-4" />
+            Use Ad-Skip Ticket ({adSkipTickets} left) · Instant Claim
+          </button>
+        )}
 
         {awaitingNativeAd && showManualFallbackBtn && (
           <button

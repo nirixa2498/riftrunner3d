@@ -118,6 +118,33 @@
   box-shadow: 0 1px 0 rgba(2, 6, 23, 0.92);
 }
 
+/* Global Ultra HD Cartoon Pro-Max Modal Unification */
+.cartoon-pro-max h1,
+.cartoon-pro-max h2 {
+  font-family: 'Fredoka', 'Rajdhani', system-ui, sans-serif;
+  letter-spacing: 0.02em;
+  text-shadow: 0 2px 0 rgba(2, 6, 23, 0.85);
+}
+
+.cartoon-pro-max :is(.rounded-2xl, .rounded-3xl).border {
+  border-width: 2px;
+  box-shadow:
+    0 5px 0 rgba(2, 6, 23, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.cartoon-pro-max button:not(:disabled) {
+  box-shadow:
+    0 3px 0 rgba(2, 6, 23, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  transition: transform 90ms ease, filter 120ms ease, box-shadow 90ms ease;
+}
+
+.cartoon-pro-max button:not(:disabled):active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 rgba(2, 6, 23, 0.72);
+}
+
 /* Custom glow animations and HUD clips */
 .clip-chamfer {
   clip-path: polygon(10px 0%, calc(100% - 10px) 0%, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0% calc(100% - 10px), 0% 10px);

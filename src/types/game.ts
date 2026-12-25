@@ -33,7 +33,9 @@ export type GameState =
   | 'world_theme'
   | 'pet_hatchery'
   | 'ultimate_deck'
-  | 'ad_ladder';
+  | 'ad_ladder'
+  | 'vip_calendar'
+  | 'ghost_duel';
 
 export type WorldThemeId =
   | 'default'
@@ -248,6 +250,11 @@ export interface PlayerStats {
   worldAlert?: {
     title: string;
     tone: 'cyan' | 'amber' | 'rose';
+    id: number;
+  } | null;
+  jetpackRingCombo?: {
+    count: number;
+    bonus: number;
     id: number;
   } | null;
 }

@@ -274,6 +274,24 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
     return () => window.clearTimeout(timer);
   }, [worldAlertId, worldAlertTitle, worldAlertTone, gameState]);
 
+  const [activeRingCombo, setActiveRingCombo] = useState<{
+    count: number;
+    bonus: number;
+    id: number;
+  } | null>(null);
+  const ringComboId = playerStats.jetpackRingCombo?.id;
+  const ringComboCount = playerStats.jetpackRingCombo?.count || 0;
+  const ringComboBonus = playerStats.jetpackRingCombo?.bonus || 0;
+
+  useEffect(() => {
+    if (!ringComboId || ringComboCount <= 0 || gameState !== 'running') return;
+    setActiveRingCombo({ count: ringComboCount, bonus: ringComboBonus, id: ringComboId });
+    const timer = window.setTimeout(() => {
+      setActiveRingCombo((prev) => (prev?.id === ringComboId ? null : prev));
+    }, 1850);
+    return () => window.clearTimeout(timer);
+  }, [ringComboId, ringComboCount, ringComboBonus, gameState]);
+
   const [activeBossCallout, setActiveBossCallout] = useState<{
     label: string;
     tone: 'emerald' | 'amber' | 'cyan' | 'rose';
@@ -979,6 +997,24 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                   : 'Center'}
               </span>
               <span className="text-slate-300">Slash to Banish</span>
+            </div>
+          </div>
+        )}
+
+        {/* Jetpack Boost Ring Mid-Air Combo Pop */}
+        {gameState === 'running' && activeRingCombo && (
+          <div
+            key={activeRingCombo.id}
+            className="pointer-events-none fixed top-[max(5.5rem,calc(env(safe-area-inset-top)+4.8rem))] left-1/2 -translate-x-1/2 z-40 animate-milestone-pop"
+          >
+            <div className="cartoon-hud-chip border-amber-300 bg-gradient-to-r from-sky-900/95 via-indigo-900/95 to-amber-900/90 px-4 py-1.5 flex items-center gap-2">
+              <Zap className="w-4 h-4 text-amber-300 shrink-0" />
+              <span className="font-cartoon text-sm sm:text-base font-bold text-white whitespace-nowrap">
+                Ring Combo x{activeRingCombo.count}!
+              </span>
+              <span className="text-xs font-game font-black text-amber-300 tabular-nums whitespace-nowrap">
+                +{activeRingCombo.bonus}
+              </span>
             </div>
           </div>
         )}

@@ -75,7 +75,7 @@ export const ScratchCardModal: React.FC<ScratchCardModalProps> = ({
 
   return (
     <div
-      className="absolute inset-0 z-40 bg-slate-950/96 backdrop-blur-none flex flex-col overflow-hidden select-none pointer-events-auto text-white"
+      className="cartoon-pro-max absolute inset-0 z-40 bg-slate-950/96 backdrop-blur-none flex flex-col overflow-hidden select-none pointer-events-auto text-white"
       onPointerUp={() => {
         isSwipingRef.current = false;
       }}

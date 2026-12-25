@@ -95,7 +95,7 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
   };
 
   return (
-    <div className="absolute inset-0 z-40 flex flex-col bg-slate-950/96 text-white overflow-hidden select-none">
+    <div className="cartoon-pro-max absolute inset-0 z-40 flex flex-col bg-slate-950/96 text-white overflow-hidden select-none">
       <NeonAuraOverlay variant={state.mythicUnlocked ? 'raid' : 'menu'} intensity={0.72} />
 
       {/* Header */}

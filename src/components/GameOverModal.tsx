@@ -51,7 +51,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
 }) => {
   return (
     <div className="absolute inset-0 z-40 bg-slate-950/88 backdrop-blur-none flex items-center justify-center p-3 sm:p-4 select-none pointer-events-auto">
-      <div className="w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-2xl border border-rose-500/45 bg-slate-900/95 p-4 sm:p-6 shadow-2xl flex flex-col items-center text-center">
+      <div className="w-full max-w-sm max-h-[92dvh] overflow-y-auto cartoon-card border-rose-400/80 bg-slate-900/98 p-4 sm:p-6 flex flex-col items-center text-center">
         <div className="w-11 h-11 rounded-full bg-rose-500/20 border border-rose-500/50 flex items-center justify-center text-rose-400 mb-2">
           <AlertOctagon className="w-5 h-5" />
         </div>
@@ -190,7 +190,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           <button
             type="button"
             onClick={onRetry}
-            className="w-full py-2.5 rounded-xl bg-gradient-to-r from-rose-500 to-amber-500 text-slate-950 font-game font-black text-sm uppercase tracking-wider flex items-center justify-center gap-2 hover:brightness-110 active:scale-95 transition"
+            className="cartoon-btn-gold w-full py-2.5 font-game font-black text-sm uppercase tracking-wider flex items-center justify-center gap-2"
           >
             <RotateCcw className="w-4 h-4" />
             Play Again

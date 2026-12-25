@@ -128,7 +128,7 @@ export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
   }, [currentPage]);
 
   return (
-    <div className="absolute inset-0 z-40 bg-slate-950/94 backdrop-blur-none flex flex-col p-3.5 sm:p-6 overflow-y-auto select-none pointer-events-auto">
+    <div className="cartoon-pro-max absolute inset-0 z-40 bg-slate-950/94 backdrop-blur-none flex flex-col p-3.5 sm:p-6 overflow-y-auto select-none pointer-events-auto">
       <div className="max-w-6xl mx-auto w-full flex flex-col gap-3.5">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-slate-800">
